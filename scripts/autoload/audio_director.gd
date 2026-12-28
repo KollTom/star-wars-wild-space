@@ -24,6 +24,13 @@ const SFX_PATHS: Dictionary[String, String] = {
 	"grapple_fire": "res://assets/audio/grapple_fire.wav",
 	"mos_vespera_ambience": "res://assets/audio/mos_vespera_ambience.ogg",
 	"cantina_groove": "res://assets/audio/cantina_groove.ogg",
+	"ship_engine_loop": "res://assets/audio/ship_engine_loop.ogg",
+	"ship_laser": "res://assets/audio/ship_laser.wav",
+	"torpedo_lock": "res://assets/audio/torpedo_lock.wav",
+	"torpedo_fire": "res://assets/audio/torpedo_fire.wav",
+	"ship_explosion": "res://assets/audio/ship_explosion.wav",
+	"sfoil_actuate": "res://assets/audio/sfoil_actuate.wav",
+	"hyperspace_jump": "res://assets/audio/hyperspace_jump.ogg",
 }
 
 var _cache: Dictionary[String, AudioStream] = {}

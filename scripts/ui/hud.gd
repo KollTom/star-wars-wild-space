@@ -26,6 +26,7 @@ var _stamina_bar: ProgressBar
 var _fuel_bar: ProgressBar
 var _weapon_label: Label
 var _weapon_state_label: Label
+var _loc_label: Label
 var _cam_label: Label
 var _fps_label: Label
 var _room_label: Label
@@ -94,6 +95,11 @@ func _ready() -> void:
 
 func set_hero(hero: HeroController) -> void:
 	_hero_ref = hero
+
+
+func set_location_label(loc_text: String) -> void:
+	if _loc_label != null:
+		_loc_label.text = loc_text
 
 
 func _make_panel_style(bg: Color = COL_GRAPHITE, border: Color = COL_HAIRLINE, radius: int = 8) -> StyleBoxFlat:
@@ -219,13 +225,13 @@ func _build_ui() -> void:
 	top_row.add_theme_constant_override("separation", 12)
 	frame.add_child(top_row)
 
-	var loc := Label.new()
-	loc.text = "Mos Vespera · Kessara"
-	loc.add_theme_font_size_override("font_size", 13)
-	loc.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	loc.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	loc.add_theme_constant_override("shadow_offset_y", 1)
-	top_row.add_child(loc)
+	_loc_label = Label.new()
+	_loc_label.text = "Mos Vespera · Kessara"
+	_loc_label.add_theme_font_size_override("font_size", 13)
+	_loc_label.add_theme_color_override("font_color", COL_INK_PRIMARY)
+	_loc_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	_loc_label.add_theme_constant_override("shadow_offset_y", 1)
+	top_row.add_child(_loc_label)
 
 	_cam_label = Label.new()
 	_cam_label.text = "3P"

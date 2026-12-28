@@ -20,6 +20,11 @@ var _remote_heroes: Dictionary[int, RemoteHero] = {}
 var _comms_voice: CommsVoice
 var _studio: BlueprintStudio
 var _workbench: FabricationWorkbench
+var _pad_ship_node: Node3D
+var _selected_ship_id: String = "yt1300"
+var _ship_station_near: String = ""
+const PAD_TERMINAL_POS := Vector3(18.5, 0.9, 9.0)
+const PAD_BOARD_POS := Vector3(26.0, 1.4, 10.5)
 
 
 func _ready() -> void:
@@ -34,6 +39,7 @@ func _ready() -> void:
 	_spawn_npcs_and_enemies()
 	_spawn_player_and_hud()
 	_place_workbench_and_studio()
+	_setup_shipyard_pad()
 	_wire_coop_networking()
 
 	AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
@@ -413,10 +419,157 @@ func _place_workbench_and_studio() -> void:
 		_studio.set_hero(_hero)
 
 
+func _setup_shipyard_pad() -> void:
+	if _hero != null and _hero.equipped_ship_id != "":
+		_selected_ship_id = _hero.equipped_ship_id
+	# Subtle octagonal Shipyard Pad platform & walkway (separate from static freighter!)
+	var pad_mat := _make_stylized_mat(Color(0.32, 0.34, 0.37), Color(0.46, 0.44, 0.40), 0.72, 0.35, 1.8)
+	var trim_mat := _make_stylized_mat(Color(0.72, 0.50, 0.22), Color(0.48, 0.34, 0.16), 0.58, 0.45, 2.0)
+	_add_solid_box(Vector3(10.0, 0.24, 3.8), Vector3(17.5, -0.05, 9.6), pad_mat)
+	var pad_body := StaticBody3D.new()
+	pad_body.name = "ShipyardOctPad"
+	pad_body.position = Vector3(26.0, -0.15, 10.5)
+	pad_body.collision_layer = 1 << 0
+	pad_body.collision_mask = 0
+	var pad_cyl := CylinderMesh.new()
+	pad_cyl.top_radius = 9.5
+	pad_cyl.bottom_radius = 10.2
+	pad_cyl.height = 0.5
+	pad_cyl.radial_segments = 8
+	var pad_mi := MeshInstance3D.new()
+	pad_mi.mesh = pad_cyl
+	pad_mi.material_override = pad_mat
+	pad_body.add_child(pad_mi)
+	var pad_col := CollisionShape3D.new()
+	var pad_cs := CylinderShape3D.new()
+	pad_cs.radius = 9.8
+	pad_cs.height = 0.5
+	pad_col.shape = pad_cs
+	pad_body.add_child(pad_col)
+	var ring_mi := MeshInstance3D.new()
+	var ring_cyl := CylinderMesh.new()
+	ring_cyl.top_radius = 8.4
+	ring_cyl.bottom_radius = 8.4
+	ring_cyl.height = 0.54
+	ring_cyl.radial_segments = 8
+	ring_mi.mesh = ring_cyl
+	ring_mi.material_override = trim_mat
+	ring_mi.scale = Vector3(0.96, 1.0, 0.96)
+	pad_body.add_child(ring_mi)
+	add_child(pad_body)
+
+	# Subtle amber Shipyard Terminal kiosk beside octagonal pad walkway
+	var term := StaticBody3D.new()
+	term.name = "ShipyardTerminal"
+	term.position = Vector3(18.5, 0.0, 9.0)
+	var col := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.9, 1.6, 0.6)
+	col.shape = bs
+	col.position = Vector3(0, 0.8, 0)
+	term.add_child(col)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.85, 1.55, 0.5)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.22, 0.24, 0.28)
+	mat.metallic = 0.65
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = Vector3(0, 0.78, 0)
+	term.add_child(mi)
+	var scr := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(0.62, 0.42, 0.06)
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.albedo_color = Color(0.28, 0.84, 1.0)
+	sm.material = smat
+	scr.mesh = sm
+	scr.position = Vector3(0, 1.15, 0.26)
+	term.add_child(scr)
+	add_child(term)
+	_spawn_pad_ship_preview(_selected_ship_id)
+
+
+func _spawn_pad_ship_preview(ship_id: String) -> void:
+	if _pad_ship_node != null:
+		_pad_ship_node.queue_free()
+		_pad_ship_node = null
+	var spec: Dictionary = ShipCatalog.get_spec(ship_id)
+	var mpath: String = str(spec.get("model_path", ""))
+	if ship_id.begins_with("custom:") and HolonetNet != null:
+		for bp_var in HolonetNet.get_blueprints():
+			var d: Dictionary = bp_var
+			if "custom:" + str(d.get("blueprint_id", "")) == ship_id:
+				var bp := VoxelBlueprintData.from_dict(d)
+				var mres: Dictionary = VoxelPlateMesher.build_mesh(bp)
+				var mi := MeshInstance3D.new()
+				mi.mesh = mres["mesh"]
+				_pad_ship_node = mi
+				break
+	elif mpath != "" and ResourceLoader.exists(mpath):
+		var ps := load(mpath) as PackedScene
+		if ps != null:
+			_pad_ship_node = ps.instantiate() as Node3D
+	if _pad_ship_node != null:
+		_pad_ship_node.name = "ParkedShipPreview"
+		_pad_ship_node.position = Vector3(26.0, 2.35, 10.5)
+		_pad_ship_node.rotation_degrees = Vector3(0.0, 125.0, 0.0)
+		add_child(_pad_ship_node)
+
+
+func _cycle_pad_ship() -> void:
+	_selected_ship_id = ShipCatalog.get_next_ship_id(_selected_ship_id)
+	if _hero != null:
+		_hero.equipped_ship_id = _selected_ship_id
+		_hero.commit_hero_progress()
+	if HolonetNet != null:
+		HolonetNet.active_hero["equipped_ship"] = _selected_ship_id
+	_spawn_pad_ship_preview(_selected_ship_id)
+	var spec: Dictionary = ShipCatalog.get_spec(_selected_ship_id)
+	GameEvents.toast_message.emit("Docked ship: %s (%s)" % [str(spec["name"]), str(spec["class_label"])])
+
+
+func _process(_delta: float) -> void:
+	if _hero == null:
+		return
+	var next_near: String = ""
+	var prompt: String = ""
+	if _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.2:
+		next_near = "terminal"
+		var cur_spec: Dictionary = ShipCatalog.get_spec(_selected_ship_id)
+		prompt = "Cycle ship (%s)" % str(cur_spec["name"])
+	elif _hero.global_position.distance_to(PAD_BOARD_POS) <= 6.2:
+		next_near = "board"
+		var b_spec: Dictionary = ShipCatalog.get_spec(_selected_ship_id)
+		prompt = "Board %s" % str(b_spec["name"]) if bool(b_spec.get("walkable", false)) else "Launch %s to orbit" % str(b_spec["name"])
+	if next_near != _ship_station_near:
+		_ship_station_near = next_near
+		if next_near != "":
+			GameEvents.interact_prompt_changed.emit(true, prompt)
+		else:
+			GameEvents.interact_prompt_changed.emit(false, "")
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("open_studio"):
 		if _studio != null and not _studio.visible:
 			_open_studio(false)
+	elif event.is_action_pressed("interact") and _ship_station_near != "":
+		if _ship_station_near == "terminal":
+			_cycle_pad_ship()
+			var cur_spec: Dictionary = ShipCatalog.get_spec(_selected_ship_id)
+			GameEvents.interact_prompt_changed.emit(true, "Cycle ship (%s)" % str(cur_spec["name"]))
+		elif _ship_station_near == "board":
+			var b_spec: Dictionary = ShipCatalog.get_spec(_selected_ship_id)
+			if HolonetNet != null:
+				HolonetNet.active_hero["equipped_ship"] = _selected_ship_id
+			GameEvents.interact_prompt_changed.emit(false, "")
+			if bool(b_spec.get("walkable", false)):
+				get_tree().change_scene_to_file("res://scenes/ships/walkable_ship_interior.tscn")
+			else:
+				get_tree().change_scene_to_file("res://scenes/worlds/space/orbit_arena.tscn")
 
 
 func _open_studio(workbench_mode: bool) -> void:

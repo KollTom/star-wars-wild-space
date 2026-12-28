@@ -48,6 +48,9 @@ func run_all() -> void:
 		"test_hero_stats_presets_and_modifier_stack",
 		"test_studio_tech_tree_int_gating",
 		"test_custom_weapon_equip_hides_stock_and_aligns",
+		"test_ship_catalog_power_router_and_lead_computer",
+		"test_six_dof_ship_sfoils_and_custom_mesh",
+		"test_ai_starfighter_damage_and_explosion",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -464,5 +467,69 @@ func test_custom_weapon_equip_hides_stock_and_aligns() -> bool:
 	assert_true((hero.get("_custom_weapon_mesh") as MeshInstance3D).visible, "custom saber mesh visible in 3P")
 
 	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_ship_catalog_power_router_and_lead_computer() -> bool:
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	var order: PackedStringArray = cat.get("ORDER")
+	assert_eq(order.size(), 8, "8 iconic ships registered in ShipCatalog")
+	for sid in order:
+		var spec: Dictionary = cat.call("get_spec", sid)
+		assert_true(ResourceLoader.exists(str(spec["model_path"])), "ship GLB exists: %s" % sid)
+
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var viper: RefCounted = bp_cls.call("create_template", "viper_fighter")
+	var cspec: Dictionary = cat.call("from_custom_blueprint", viper.call("to_dict"))
+	assert_true(float(cspec["hull"]) > 100.0, "custom ship blueprint wraps to valid spec")
+
+	var pr_cls := load("res://scripts/flight/power_router.gd") as GDScript
+	var pr: RefCounted = pr_cls.new()
+	pr.call("set_mode", 1)  # WEP
+	assert_eq(str(pr.call("get_label")), "WEP", "power router reports WEP")
+	var m_wep: Dictionary = pr.call("get_multipliers")
+	assert_true(float(m_wep["wep"]) > 1.3 and float(m_wep["shd"]) < 1.0, "WEP boosts weapons & trades shields")
+
+	var lc := load("res://scripts/flight/lead_computer.gd") as GDScript
+	var lead: Vector3 = lc.call("compute_lead_point", Vector3.ZERO, 100.0, Vector3(0, 0, -100), Vector3(20, 0, 0))
+	assert_true(lead.x > 18.0 and lead.x < 24.0, "lead computer predicts moving target X intercept (~20m, got %.2f)" % lead.x)
+	return true
+
+
+func test_six_dof_ship_sfoils_and_custom_mesh() -> bool:
+	var ps := load("res://scenes/ships/player_ship.tscn") as PackedScene
+	var ship := ps.instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	ship.call("load_ship_spec", cat.call("get_spec", "xwing"))
+	await process_frame
+	assert_eq((ship.get("_sfoil_nodes") as Array).size(), 4, "X-Wing binds all 4 separate S-Foil wing pivots")
+	assert_true(bool(ship.call("toggle_sfoils")), "X-Wing S-Foils open into attack position")
+	ship.call("trigger_barrel_roll", 1.0)
+	assert_true(float(ship.get("_barrel_timer")) > 0.3, "barrel roll triggers cleanly")
+
+	# Load custom M3 sculpted ship ArrayMesh
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var viper: RefCounted = bp_cls.call("create_template", "viper_fighter")
+	ship.call("load_ship_spec", cat.call("from_custom_blueprint", viper.call("to_dict")))
+	assert_true(ship.get("_model_root") is MeshInstance3D, "custom M3 ship renders live ArrayMesh in 6-DOF rig")
+
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_ai_starfighter_damage_and_explosion() -> bool:
+	var ai_cls := load("res://scripts/flight/ai_starfighter.gd") as GDScript
+	var tie := ai_cls.new() as CharacterBody3D
+	root.add_child(tie)
+	await process_frame
+	assert_eq(bool(tie.call("apply_damage", 20.0)), false, "non-lethal hit leaves TIE alive")
+	assert_true(bool(tie.call("apply_damage", 120.0)), "lethal hit destroys TIE")
+	assert_true(bool(tie.get("is_dead")), "TIE enters dead/respawn state")
+	tie.queue_free()
 	await process_frame
 	return true

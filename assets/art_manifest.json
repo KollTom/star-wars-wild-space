@@ -171,6 +171,86 @@
       "source": "blender_5.3_mcp_procedural",
       "license": "CC0-1.0",
       "type": "glb_model"
+    },
+    "assets/audio/ship_laser.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/torpedo_lock.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/torpedo_fire.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/ship_explosion.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/sfoil_actuate.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/ship_engine_loop.ogg": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "loop"
+    },
+    "assets/audio/hyperspace_jump.ogg": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/models/ships/ship_tie_ln.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_tie_in.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_xwing.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_delta7.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_firespray.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_yt1300.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_uwing.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_wildspace_custom.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_interior_freighter.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
     }
   }
 }

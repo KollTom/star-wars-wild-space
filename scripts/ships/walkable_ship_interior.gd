@@ -1,0 +1,151 @@
+class_name WalkableShipInterior
+extends Node3D
+
+# Walkable starship interior hub (YT-1300 / Freighter / Gunship / Dropship).
+# Loaded from ship_interior_freighter.glb with full trimesh collision & 4 interactive stations:
+#   - Pilot Seat (E) -> Launch to orbit_arena.tscn
+#   - Bacta Pod (E) -> Full HP restore
+#   - Onboard Workbench (E) -> Opens BlueprintStudio
+#   - Rear Boarding Ramp (E) -> Exit back to Mos Vespera
+
+const HERO_SCENE := preload("res://scenes/player/hero.tscn")
+const HUD_SCENE := preload("res://scenes/ui/hud.tscn")
+const STUDIO_SCENE := preload("res://scenes/studio/blueprint_studio.tscn")
+
+var _hero: HeroController
+var _studio: BlueprintStudio
+var _active_station: String = ""
+
+const STATIONS: Array[Dictionary] = [
+	{"id": "pilot", "pos": Vector3(0.0, 0.6, -4.4), "prompt": "Take pilot seat (launch to orbit)", "radius": 2.4},
+	{"id": "bacta", "pos": Vector3(2.95, 1.0, -1.85), "prompt": "Use bacta healing pod", "radius": 2.2},
+	{"id": "bench", "pos": Vector3(3.15, 0.8, 2.1), "prompt": "Onboard fabrication workbench", "radius": 2.4},
+	{"id": "ramp",  "pos": Vector3(0.0, 0.4, 7.6), "prompt": "Disembark to Mos Vespera", "radius": 2.6},
+]
+
+
+func _ready() -> void:
+	_setup_environment()
+	_load_interior_glb()
+	_spawn_hero_and_ui()
+
+
+func _setup_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.04, 0.05, 0.08)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.46, 0.50, 0.60)
+	env.ambient_light_energy = 0.36
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 0.72
+	env.glow_enabled = true
+	env.glow_intensity = 0.34
+	env.glow_hdr_threshold = 1.45
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	# Panoramic warm key light + soft console/bacta/hyperdrive accent glow
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-40, -25, 0)
+	key.light_color = Color(1.0, 0.84, 0.64)
+	key.light_energy = 1.25
+	key.shadow_enabled = true
+	add_child(key)
+
+	for lspec in [
+		[Vector3(0.0, 2.4, -4.8), Color(0.32, 0.84, 1.0), 1.5, 9.0],
+		[Vector3(-1.85, 2.1, -1.2), Color(1.0, 0.72, 0.36), 1.8, 10.0],
+		[Vector3(2.8, 1.8, -1.8), Color(0.24, 0.92, 0.66), 1.4, 7.5],
+		[Vector3(-2.6, 1.8, 4.4), Color(0.28, 0.84, 1.0), 1.8, 9.5],
+		[Vector3(2.6, 2.1, 2.1), Color(1.0, 0.68, 0.28), 1.4, 7.5],
+	]:
+		var ol := OmniLight3D.new()
+		ol.position = lspec[0]
+		ol.light_color = lspec[1]
+		ol.light_energy = float(lspec[2])
+		ol.omni_range = float(lspec[3])
+		ol.shadow_enabled = false
+		add_child(ol)
+
+
+func _load_interior_glb() -> void:
+	var ps := load("res://assets/models/ships/ship_interior_freighter.glb") as PackedScene
+	if ps == null:
+		return
+	var inst := ps.instantiate() as Node3D
+	inst.name = "FreighterInterior"
+	add_child(inst)
+	for node in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			mi.create_trimesh_collision()
+
+
+func _spawn_hero_and_ui() -> void:
+	_hero = HERO_SCENE.instantiate() as HeroController
+	_hero.name = "Hero"
+	_hero.add_to_group("player")
+	_hero.position = Vector3(0.0, 0.2, 4.6)
+	add_child(_hero)
+	if HolonetNet != null and not HolonetNet.active_hero.is_empty():
+		_hero.apply_hero_profile(HolonetNet.active_hero)
+
+	var hud := HUD_SCENE.instantiate() as WildSpaceHUD
+	hud.name = "HUD"
+	add_child(hud)
+	hud.set_hero(_hero)
+	var sid: String = str(HolonetNet.active_hero.get("equipped_ship", "yt1300")) if HolonetNet != null else "yt1300"
+	hud.set_location_label("%s · Cabin" % str(ShipCatalog.get_spec(sid).get("name", "Freighter")))
+
+	_studio = STUDIO_SCENE.instantiate() as BlueprintStudio
+	_studio.name = "BlueprintStudio"
+	_studio.visible = false
+	_studio.studio_closed.connect(func() -> void:
+		if _hero != null:
+			_hero.studio_open = false
+		if not DisplayServer.get_name().begins_with("headless"):
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	add_child(_studio)
+	_studio.set_hero(_hero)
+	GameEvents.toast_message.emit("Boarded ship — E at pilot seat to launch")
+
+
+func _process(_delta: float) -> void:
+	if _hero == null:
+		return
+	var best_id: String = ""
+	var best_prompt: String = ""
+	var best_dist: float = 999.0
+	for s in STATIONS:
+		var d: float = _hero.global_position.distance_to(s["pos"])
+		if d <= float(s["radius"]) and d < best_dist:
+			best_dist = d
+			best_id = str(s["id"])
+			best_prompt = str(s["prompt"])
+	if best_id != _active_station:
+		_active_station = best_id
+		GameEvents.interact_prompt_changed.emit(best_id != "", best_prompt)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("open_studio") and _studio != null and not _studio.visible:
+		_hero.studio_open = true
+		_studio.open_mode(false)
+		return
+	if _active_station != "" and event.is_action_pressed("interact"):
+		match _active_station:
+			"pilot":
+				GameEvents.interact_prompt_changed.emit(false, "")
+				get_tree().change_scene_to_file("res://scenes/worlds/space/orbit_arena.tscn")
+			"bacta":
+				if _hero != null and _hero.health != null:
+					_hero.health.reset()
+					GameEvents.toast_message.emit("Bacta pod restored full vitality")
+			"bench":
+				_hero.studio_open = true
+				_studio.open_mode(true)
+			"ramp":
+				GameEvents.interact_prompt_changed.emit(false, "")
+				get_tree().change_scene_to_file("res://scenes/worlds/kessara/mos_vespera.tscn")

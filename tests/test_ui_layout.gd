@@ -16,6 +16,7 @@ func _initialize() -> void:
 	failed += await _check_hud()
 	failed += await _check_main_menu()
 	failed += await _check_blueprint_studio()
+	failed += await _check_flight_hud()
 	print("UI layout checks failed: %d" % failed)
 	quit(1 if failed > 0 else 0)
 
@@ -131,5 +132,37 @@ func _check_blueprint_studio() -> int:
 			if not screen.encloses(gr):
 				fails += 1
 				push_error("FAIL Studio %s off-screen at %s: %s" % [c.name, sz, gr])
+		vp.free()
+	return fails
+
+
+func _check_flight_hud() -> int:
+	var fails: int = 0
+	var ps := load("res://scenes/flight/flight_hud.tscn") as PackedScene
+	if ps == null:
+		push_error("FAIL flight_hud.tscn missing")
+		return 1
+	for sz in SIZES:
+		var vp := SubViewport.new()
+		vp.size = sz
+		root.add_child(vp)
+		var fhud: CanvasLayer = ps.instantiate()
+		vp.add_child(fhud)
+		await process_frame
+		await process_frame
+
+		var screen := Rect2(Vector2.ZERO, Vector2(sz)).grow(2.0)
+		for node in fhud.find_children("*", "Control", true, false):
+			var c := node as Control
+			if not c.is_visible_in_tree():
+				continue
+			if c.name == "FlightHUDRoot" or c.name == "FlightMargin" or c.name == "VectorLayer" or c.name == "HyperspaceOverlay":
+				continue
+			var gr: Rect2 = c.get_global_rect()
+			if gr.size.x < 1.0 or gr.size.y < 1.0:
+				continue
+			if not screen.encloses(gr):
+				fails += 1
+				push_error("FAIL FlightHUD %s off-screen at %s: %s" % [c.name, sz, gr])
 		vp.free()
 	return fails
