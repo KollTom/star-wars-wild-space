@@ -10,6 +10,7 @@ const CATEGORY_GATES: Dictionary = {
 	"device": 1,
 	"helmet": 3,
 	"armor": 5,
+	"droid": 5,
 	"machine": 8,
 	"ship": 16,
 }
@@ -51,6 +52,7 @@ const TEMPLATE_GATES: Dictionary = {
 	"beskar_carbine": 3,
 	"tracker_helmet": 3,
 	"exo_armor": 5,
+	"bd_companion": 5,
 	"beskar_fabricator": 8,
 	"crossguard_saber": 12,
 	"viper_fighter": 16,
@@ -79,6 +81,9 @@ const CORE_GATES: Dictionary = {
 	"armor_plate_matrix": 5,
 	"gadget_grapple": 5,
 	"gadget_bacta": 5,
+	"droid_brain": 5,
+	"repulsor_drive": 5,
+	"scanner_eye": 5,
 
 	# Lvl 8 advanced combat & fabrication
 	"power_pack": 8,

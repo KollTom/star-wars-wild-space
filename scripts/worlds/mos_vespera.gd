@@ -52,7 +52,22 @@ var _sky_mat: ProceduralSkyMaterial
 var _world_env: Environment
 var _sun_light: DirectionalLight3D
 var _surface_group: Node3D
+var _ignis_group: Node3D
+var _virelia_group: Node3D
 var _orbit_group: Node3D
+var _heat_sys: ImperialHeatSystem
+var _bounty_sys: BountySystem
+var _grid_builder: GridBuilder
+var _sky_traffic: SkyTraffic
+var _companion_droid: CompanionDroid
+var _kessara_shrine: ForceShrine
+var _modal_layer: CanvasLayer
+var _modal_backdrop: ColorRect
+var _sabacc_ui: SabaccTableUI
+var _shrine_ui: ForceShrineUI
+var _bv_ui: BountyVendorUI
+var _near_resource: ResourceNode
+var _near_shrine: ForceShrine
 var _stars_mesh: MultiMeshInstance3D
 var _distant_planet_mesh: MeshInstance3D
 var _distant_planet_atmo: MeshInstance3D
@@ -70,6 +85,20 @@ func _ready() -> void:
 	_surface_group.name = "KessaraSurface"
 	add_child(_surface_group)
 
+	_ignis_group = Node3D.new()
+	_ignis_group.name = "IgnisSurface"
+	_ignis_group.visible = false
+	add_child(_ignis_group)
+	PlanetSurfaceBuilder.build_ignis_surface(_ignis_group)
+	_set_subtree_collision(_ignis_group, false)
+
+	_virelia_group = Node3D.new()
+	_virelia_group.name = "VireliaSurface"
+	_virelia_group.visible = false
+	add_child(_virelia_group)
+	PlanetSurfaceBuilder.build_virelia_surface(_virelia_group)
+	_set_subtree_collision(_virelia_group, false)
+
 	_orbit_group = Node3D.new()
 	_orbit_group.name = "OrbitalLayer"
 	add_child(_orbit_group)
@@ -79,13 +108,16 @@ func _ready() -> void:
 	_place_architecture_and_props()
 	_place_cantina_holos()
 	_spawn_salvage_crates()
+	_spawn_kessara_m5_stations()
 	_spawn_npcs_and_enemies()
 	_build_orbital_layer()
 	_spawn_player_and_hud()
+	_setup_m5_systems_and_modals()
 	_place_workbench_and_studio()
 	_setup_shipyard_pad()
 	_wire_coop_networking()
 	GameEvents.item_drop_requested.connect(_on_local_item_drop_requested)
+	GameEvents.enemy_defeated.connect(_on_enemy_defeated)
 
 	AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
 
@@ -831,7 +863,7 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 			return
 		_current_system_planet = planet_id if PLANET_THEMES.has(planet_id) else "kessara"
 		var is_kessara: bool = (_current_system_planet == "kessara")
-		_surface_group.visible = is_kessara
+		_switch_active_planet_surface(_current_system_planet)
 		_distant_planet_mesh.visible = not is_kessara
 		_distant_planet_atmo.visible = not is_kessara
 		if not is_kessara:
@@ -842,7 +874,9 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 			_active_ship.is_landed = false
 			_active_ship.global_position = Vector3(0.0, ORBIT_CENTER_Y, 0.0)
 			_active_ship.velocity = Vector3.ZERO
-		GameEvents.toast_message.emit("Arrived in %s orbit" % str(PLANET_THEMES[_current_system_planet]["name"])))
+		if _heat_sys != null:
+			_heat_sys.clear_heat("hyperspace jump")
+		GameEvents.toast_message.emit("Arrived in %s — descend to land or fight in orbit" % str(PLANET_THEMES[_current_system_planet]["name"])))
 	get_tree().create_timer(2.25).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			_jumping = false)
@@ -870,38 +904,49 @@ func _physics_process(_delta: float) -> void:
 				_hero.velocity.y = 0.0
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _hero == null or _active_ship == null:
 		return
+	if _heat_sys != null and _heat_sys.heat_pips > 0:
+		_heat_sys.tick(delta, false)
 
 	# Seamless atmosphere <-> space sky & fog blending based on real observer altitude!
 	var obs_pos: Vector3 = _active_ship.global_position if _player_mode != "foot" else _hero.global_position
 	var alt: float = maxf(0.0, obs_pos.y)
-	var space_blend: float = 1.0 if _current_system_planet != "kessara" else smoothstep(ORBIT_ALT_START, ORBIT_ALT_FULL, alt)
-	_sky_mat.sky_top_color = _sky_top_day.lerp(_sky_space, space_blend)
-	_sky_mat.sky_horizon_color = _sky_hor_day.lerp(_sky_space, space_blend)
-	_sky_mat.ground_horizon_color = _sky_gnd_day.lerp(_sky_space, space_blend)
-	_sky_mat.ground_bottom_color = Color(0.26, 0.16, 0.12).lerp(_sky_space, space_blend)
+	var space_blend: float = smoothstep(ORBIT_ALT_START, ORBIT_ALT_FULL, alt)
+	var p_top: Color = _sky_top_day
+	var p_hor: Color = _sky_hor_day
+	var p_gnd: Color = _sky_gnd_day
+	if _current_system_planet == "ignis":
+		p_top = Color(0.18, 0.07, 0.06)
+		p_hor = Color(0.86, 0.26, 0.08)
+		p_gnd = Color(0.32, 0.10, 0.06)
+	elif _current_system_planet == "virelia":
+		p_top = Color(0.10, 0.22, 0.26)
+		p_hor = Color(0.28, 0.56, 0.50)
+		p_gnd = Color(0.14, 0.24, 0.20)
+	_sky_mat.sky_top_color = p_top.lerp(_sky_space, space_blend)
+	_sky_mat.sky_horizon_color = p_hor.lerp(_sky_space, space_blend)
+	_sky_mat.ground_horizon_color = p_gnd.lerp(_sky_space, space_blend)
+	_sky_mat.ground_bottom_color = p_gnd.darkened(0.55).lerp(_sky_space, space_blend)
 	_world_env.background_mode = Environment.BG_COLOR if space_blend >= 0.98 else Environment.BG_SKY
 	_world_env.background_color = _sky_space
 	_world_env.fog_enabled = space_blend < 0.98
 	_world_env.fog_density = 0.0046 * (1.0 - space_blend)
-	_world_env.fog_light_color = Color(0.84, 0.52, 0.34).lerp(_sky_space, space_blend)
+	_world_env.fog_light_color = p_hor.lerp(_sky_space, space_blend)
 	_stars_mesh.visible = space_blend > 0.12
 	_stars_mesh.global_position = obs_pos
 
-	var phase_lbl: String = "%s · Orbit" % str(PLANET_THEMES[_current_system_planet]["name"])
-	if _current_system_planet == "kessara":
-		if space_blend < 0.25:
-			phase_lbl = "Kessara · Landed" if _active_ship.is_landed else "Kessara · Low Flight"
-		elif space_blend < 0.85:
-			phase_lbl = "Kessara · Upper Atmosphere"
-		else:
-			phase_lbl = "Kessara · Orbit"
+	var pname: String = str(PLANET_THEMES[_current_system_planet]["name"])
+	var phase_lbl: String = "%s · Orbit" % pname
+	if space_blend < 0.25:
+		phase_lbl = ("%s · Landed" if _active_ship.is_landed else "%s · Low Flight") % pname
+	elif space_blend < 0.85:
+		phase_lbl = "%s · Upper Atmosphere" % pname
 	if _flight_hud != null:
 		_flight_hud.set_flight_phase(phase_lbl, _active_ship.is_landed)
 	if _hud != null and _player_mode == "foot":
-		_hud.set_location_label(phase_lbl if space_blend > 0.35 else "Mos Vespera · Kessara")
+		_hud.set_location_label(phase_lbl if space_blend > 0.35 else ("Mos Vespera · Kessara" if _current_system_planet == "kessara" else pname))
 
 	# On-foot diegetic interaction prompts (shipyard terminal & inside-cabin stations!)
 	if _player_mode != "foot" or _hero.studio_open:
@@ -915,6 +960,8 @@ func _process(_delta: float) -> void:
 	var is_walkable: bool = bool(_active_ship.ship_spec.get("walkable", false))
 	var loc_h: Vector3 = _active_ship.to_local(_hero.global_position)
 	_near_pickup_node = null
+	_near_resource = null
+	_near_shrine = null
 	for pnode in get_tree().get_nodes_in_group("world_pickups"):
 		var wp := pnode as WorldItemPickup
 		if wp != null and _hero.global_position.distance_to(wp.global_position) <= 2.6:
@@ -923,8 +970,38 @@ func _process(_delta: float) -> void:
 			prompt = "Pick up %s" % str(wp.item_data.get("name", "Gear"))
 			break
 
+	if next_near == "":
+		for rn_node in get_tree().get_nodes_in_group("resource_nodes"):
+			var rn := rn_node as ResourceNode
+			if rn != null and rn.is_visible_in_tree() and rn.is_available() and _hero.global_position.distance_to(rn.global_position) <= 3.0:
+				_near_resource = rn
+				next_near = "resource"
+				prompt = rn.get_prompt_label()
+				break
+
+	if next_near == "":
+		for sn_node in get_tree().get_nodes_in_group("force_shrines"):
+			var sn := sn_node as ForceShrine
+			if sn != null and sn.is_visible_in_tree() and _hero.global_position.distance_to(sn.global_position) <= 4.2:
+				_near_shrine = sn
+				next_near = "shrine"
+				prompt = "Meditate at %s" % sn.shrine_name
+				break
+
 	if next_near != "":
 		pass
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-12.3, 0.0, 5.1)) <= 2.8:
+		next_near = "sabacc"
+		prompt = "Play Corellian Sabacc"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-10.7, 0.0, -2.7)) <= 2.8:
+		next_near = "bounties"
+		prompt = "Bounty Guild Board"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(5.2, 0.0, 6.2)) <= 3.1:
+		next_near = "vendor"
+		prompt = "Frontier Supply Vendor"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(11.5, 0.0, -18.5)) <= 3.0:
+		next_near = "relay"
+		prompt = "Slice Imperial Relay (clear Heat)"
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.0 and _active_ship.is_landed:
 		next_near = "terminal"
 		prompt = "Cycle ship (%s)" % str(_active_ship.ship_spec.get("name", "Ship"))
@@ -941,6 +1018,9 @@ func _process(_delta: float) -> void:
 		elif loc_h.distance_to(Vector3(2.8, 0.8, 1.8)) <= 2.1:
 			next_near = "bench"
 			prompt = "Onboard fabrication workbench"
+		elif loc_h.distance_to(Vector3(-2.1, 0.8, -1.0)) <= 2.2:
+			next_near = "sabacc"
+			prompt = "Play Holo-Sabacc"
 	elif _active_ship.is_landed and _hero.global_position.distance_to(_active_ship.global_position) <= 5.8:
 		next_near = "pilot"
 		prompt = "Enter %s cockpit" % str(_active_ship.ship_spec.get("name", "Fighter"))
@@ -951,6 +1031,11 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _modal_backdrop != null and _modal_backdrop.visible:
+		if event.is_action_pressed("pause_menu"):
+			_close_m5_modals()
+			get_viewport().set_input_as_handled()
+		return
 	if _player_mode != "foot":
 		if event.is_action_pressed("force_push") and not get_tree().paused:
 			_exit_seat_to_foot()
@@ -962,6 +1047,28 @@ func _unhandled_input(event: InputEvent) -> void:
 			_open_studio(false)
 	elif event.is_action_pressed("interact") and _ship_station_near != "":
 		match _ship_station_near:
+			"resource":
+				if _near_resource != null and is_instance_valid(_near_resource):
+					_near_resource.harvest()
+			"shrine":
+				if _near_shrine != null and _shrine_ui != null:
+					_open_m5_modal(_shrine_ui)
+					_shrine_ui.open_shrine(_hero, _near_shrine)
+			"sabacc":
+				if _sabacc_ui != null:
+					_open_m5_modal(_sabacc_ui)
+					_sabacc_ui.start_game(25)
+			"bounties":
+				if _bv_ui != null and _bounty_sys != null:
+					_open_m5_modal(_bv_ui)
+					_bv_ui.open_bounties(_hero, _bounty_sys)
+			"vendor":
+				if _bv_ui != null:
+					_open_m5_modal(_bv_ui)
+					_bv_ui.open_vendor(_hero)
+			"relay":
+				if _heat_sys != null:
+					_heat_sys.clear_heat("relay sliced")
 			"pickup":
 				if _near_pickup_node != null and is_instance_valid(_near_pickup_node):
 					if HolonetNet != null and HolonetNet.is_online_coop():
@@ -1007,7 +1114,10 @@ func _on_studio_closed() -> void:
 func _on_studio_fabricate(bp_dict: Dictionary, _stats: Dictionary) -> void:
 	if _workbench != null:
 		_workbench.play_fabricate_fx(bp_dict)
-	if str(bp_dict.get("category", "")) == "ship" and _active_ship != null:
+	var fcat: String = str(bp_dict.get("category", ""))
+	if fcat == "droid":
+		_sync_companion_droid()
+	elif fcat == "ship" and _active_ship != null:
 		var custom_id: String = "custom:" + str(bp_dict.get("blueprint_id", ""))
 		_selected_ship_id = custom_id
 		if _hero != null:
@@ -1017,6 +1127,182 @@ func _on_studio_fabricate(bp_dict: Dictionary, _stats: Dictionary) -> void:
 			HolonetNet.active_hero["equipped_ship"] = custom_id
 		_spawn_active_ship(custom_id)
 		GameEvents.toast_message.emit("Ship '%s' deployed to Shipyard Pad (east plaza)!" % str(bp_dict.get("name", "Custom Ship")))
+
+
+func _set_subtree_collision(root_n: Node, enabled: bool) -> void:
+	for n in root_n.find_children("*", "CollisionObject3D", true, false):
+		var co := n as CollisionObject3D
+		if enabled:
+			if co.has_meta("_saved_layer"):
+				co.collision_layer = int(co.get_meta("_saved_layer"))
+		else:
+			if not co.has_meta("_saved_layer"):
+				co.set_meta("_saved_layer", co.collision_layer)
+			co.collision_layer = 0
+
+
+func _switch_active_planet_surface(planet_id: String) -> void:
+	var groups: Dictionary = {"kessara": _surface_group, "ignis": _ignis_group, "virelia": _virelia_group}
+	for pid in groups.keys():
+		var g := groups[pid] as Node3D
+		if g == null:
+			continue
+		var active: bool = (pid == planet_id)
+		g.visible = active
+		_set_subtree_collision(g, active)
+	if _heat_sys != null:
+		_heat_sys.current_planet = planet_id
+		_heat_sys.spawn_parent = groups.get(planet_id, _surface_group)
+	if _grid_builder != null and _hero != null:
+		_grid_builder.set_planet(planet_id, _hero.stats)
+
+
+func _spawn_kessara_m5_stations() -> void:
+	_kessara_shrine = ForceShrine.new()
+	_kessara_shrine.shrine_name = "Kessara Canyon Shrine"
+	_kessara_shrine.position = Vector3(-32.0, 0.0, -34.0)
+	_surface_group.add_child(_kessara_shrine)
+
+	for info in [
+		[Vector3(-9.5, 0.0, -14.0), "durasteel"],
+		[Vector3(14.5, 0.0, -16.0), "circuits"],
+		[Vector3(-22.0, 0.0, -18.0), "tibanna"],
+		[Vector3(-18.0, 0.0, 14.0), "durasteel"],
+	]:
+		var rn := ResourceNode.new()
+		rn.resource_type = info[1]
+		rn.position = info[0]
+		_surface_group.add_child(rn)
+
+	# Imperial Security Relay Terminal (slice to scrub Heat!)
+	var relay := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(0.85, 1.85, 0.65)
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = Color(0.18, 0.22, 0.28)
+	rmat.metallic = 0.6
+	rmat.emission_enabled = true
+	rmat.emission = Color(0.28, 0.84, 1.0)
+	rmat.emission_energy_multiplier = 0.6
+	rm.material = rmat
+	relay.mesh = rm
+	relay.position = Vector3(11.5, 0.92, -18.5)
+	_surface_group.add_child(relay)
+
+
+func _setup_m5_systems_and_modals() -> void:
+	_bounty_sys = BountySystem.new()
+	if _hero != null and _hero.stats != null and not _hero.stats.active_bounty.is_empty():
+		_bounty_sys.load_active_bounty(_hero.stats.active_bounty)
+
+	_heat_sys = ImperialHeatSystem.new()
+	_heat_sys.name = "ImperialHeatSystem"
+	_heat_sys.spawn_parent = _surface_group
+	add_child(_heat_sys)
+
+	_grid_builder = GridBuilder.new()
+	_grid_builder.name = "GridBuilder"
+	add_child(_grid_builder)
+	_grid_builder.set_hero(_hero)
+	_grid_builder.set_planet(_current_system_planet, _hero.stats if _hero != null else null)
+
+	_sky_traffic = SkyTraffic.new()
+	_sky_traffic.name = "SkyTraffic"
+	add_child(_sky_traffic)
+
+	_modal_layer = CanvasLayer.new()
+	_modal_layer.name = "M5ModalLayer"
+	_modal_layer.layer = 11
+	_modal_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_modal_layer)
+
+	_modal_backdrop = ColorRect.new()
+	_modal_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_modal_backdrop.color = Color(0.03, 0.03, 0.035, 0.64)
+	_modal_backdrop.visible = false
+	_modal_layer.add_child(_modal_backdrop)
+
+	var mc := CenterContainer.new()
+	mc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_modal_backdrop.add_child(mc)
+
+	_sabacc_ui = SabaccTableUI.new()
+	_sabacc_ui.name = "SabaccTableUI"
+	_sabacc_ui.visible = false
+	_sabacc_ui.closed.connect(_close_m5_modals)
+	_sabacc_ui.match_finished.connect(func(net_cr: int, won: bool) -> void:
+		if _hero != null and _hero.stats != null:
+			_hero.stats.credits = maxi(0, _hero.stats.credits + net_cr)
+			if won:
+				_hero.grant_reward(60, 0, {}, "sabacc")
+			else:
+				_hero.commit_hero_progress()
+			GameEvents.resources_changed.emit(_hero.stats.resources.duplicate(true), _hero.stats.credits))
+	mc.add_child(_sabacc_ui)
+
+	_shrine_ui = ForceShrineUI.new()
+	_shrine_ui.name = "ForceShrineUI"
+	_shrine_ui.visible = false
+	_shrine_ui.closed.connect(_close_m5_modals)
+	mc.add_child(_shrine_ui)
+
+	_bv_ui = BountyVendorUI.new()
+	_bv_ui.name = "BountyVendorUI"
+	_bv_ui.visible = false
+	_bv_ui.closed.connect(_close_m5_modals)
+	_bv_ui.droid_purchased.connect(_sync_companion_droid)
+	mc.add_child(_bv_ui)
+
+	_sync_companion_droid()
+
+
+func _open_m5_modal(target: Control) -> void:
+	_sabacc_ui.visible = false
+	_shrine_ui.visible = false
+	_bv_ui.visible = false
+	target.visible = true
+	_modal_backdrop.visible = true
+	if _hero != null:
+		_hero.studio_open = true
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_m5_modals() -> void:
+	_sabacc_ui.visible = false
+	_shrine_ui.visible = false
+	_bv_ui.visible = false
+	_modal_backdrop.visible = false
+	if _hero != null:
+		_hero.studio_open = false
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _sync_companion_droid() -> void:
+	if _hero == null or _hero.stats == null or not _hero.stats.has_companion_droid:
+		return
+	if _companion_droid == null:
+		_companion_droid = CompanionDroid.new()
+		_companion_droid.name = "CompanionDroid"
+		add_child(_companion_droid)
+	_companion_droid.setup(_hero, _hero.stats.companion_droid_bp)
+
+
+func _on_enemy_defeated(role_tag: String, planet_id: String, _wpos: Vector3) -> void:
+	if _bounty_sys != null and _hero != null:
+		var res: Dictionary = _bounty_sys.record_kill(role_tag, planet_id)
+		if bool(res["completed"]):
+			var rew: Dictionary = res["reward"]
+			_hero.grant_reward(int(rew["xp"]), int(rew["credits"]), rew["resources"], "bounty")
+			GameEvents.toast_message.emit("Bounty complete! %s · +%d cr" % [str(rew["title"]), int(rew["credits"])])
+			_hero.stats.active_bounty = {}
+			_hero.commit_hero_progress()
+		elif bool(res["progressed"]):
+			_hero.stats.active_bounty = res["bounty"]
+			_hero.commit_hero_progress()
+	if _heat_sys != null and role_tag == "imperial" and _hero != null:
+		_heat_sys.add_heat(25.0, "Imperial trooper eliminated", _hero.global_position)
 
 
 func _on_local_item_drop_requested(item_data: Dictionary, world_pos: Vector3) -> void:
@@ -1051,6 +1337,18 @@ func _wire_coop_networking() -> void:
 	HolonetNet.peer_combat_received.connect(_on_peer_combat_received)
 	HolonetNet.local_revived.connect(_on_local_revived)
 	HolonetNet.world_item_spawned.connect(_spawn_world_pickup)
+	HolonetNet.remote_structure_placed.connect(func(pid: String, pdict: Dictionary) -> void:
+		if _grid_builder != null and pid == _current_system_planet:
+			_grid_builder.load_planet_structures(pid, [pdict]))
+	HolonetNet.remote_structure_removed.connect(func(pid: String, piece_id: String) -> void:
+		if _grid_builder != null and pid == _current_system_planet:
+			_grid_builder.remove_piece(piece_id, false))
+	GameEvents.structure_placed_requested.connect(func(pid: String, pdict: Dictionary) -> void:
+		if HolonetNet != null and HolonetNet.is_online_coop():
+			HolonetNet.sync_place_structure(pid, pdict))
+	GameEvents.structure_removed_requested.connect(func(pid: String, piece_id: String) -> void:
+		if HolonetNet != null and HolonetNet.is_online_coop():
+			HolonetNet.sync_remove_structure(pid, piece_id))
 	HolonetNet.world_item_claimed.connect(func(pickup_id: String, claimer_peer_id: int, item_data: Dictionary) -> void:
 		_remove_world_pickup(pickup_id)
 		if multiplayer.has_multiplayer_peer() and claimer_peer_id == multiplayer.get_unique_id() and _hero != null:

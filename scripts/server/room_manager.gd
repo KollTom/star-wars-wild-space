@@ -46,6 +46,7 @@ func create_room(host_peer_id: int, host_username: String, hero_data: Dictionary
 			"turrets": {},
 		},
 		"world_drops": {},
+		"structures": {},
 	}
 	_rooms[code] = room
 	_peer_to_room[host_peer_id] = code
@@ -246,6 +247,36 @@ func claim_world_drop(peer_id: int, pickup_id: String) -> Dictionary:
 	room["world_drops"] = drops
 	_rooms[code] = room
 	return {"ok": true, "error": "", "pickup_id": pickup_id, "item_data": (rec["item_data"] as Dictionary).duplicate(true)}
+
+
+func record_placed_structure(peer_id: int, planet_id: String, piece_dict: Dictionary) -> Dictionary:
+	if not _peer_to_room.has(peer_id):
+		return {"ok": false}
+	var code: String = _peer_to_room[peer_id]
+	var room: Dictionary = _rooms[code]
+	var structs: Dictionary = room.get("structures", {})
+	var plist: Array = structs.get(planet_id, [])
+	plist.append(piece_dict.duplicate(true))
+	structs[planet_id] = plist
+	room["structures"] = structs
+	_rooms[code] = room
+	return {"ok": true, "planet_id": planet_id, "piece": piece_dict.duplicate(true)}
+
+
+func remove_placed_structure(peer_id: int, planet_id: String, piece_id: String) -> Dictionary:
+	if not _peer_to_room.has(peer_id):
+		return {"ok": false}
+	var code: String = _peer_to_room[peer_id]
+	var room: Dictionary = _rooms[code]
+	var structs: Dictionary = room.get("structures", {})
+	var plist: Array = structs.get(planet_id, [])
+	for i in range(plist.size() - 1, -1, -1):
+		if str((plist[i] as Dictionary).get("piece_id", "")) == piece_id:
+			plist.remove_at(i)
+	structs[planet_id] = plist
+	room["structures"] = structs
+	_rooms[code] = room
+	return {"ok": true, "planet_id": planet_id, "piece_id": piece_id}
 
 
 func _public_room_info(room: Dictionary) -> Dictionary:

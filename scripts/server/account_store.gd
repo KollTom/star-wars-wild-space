@@ -235,7 +235,17 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 			if delta.has("unspent_points"):
 				h["unspent_points"] = maxi(0, int(delta["unspent_points"]))
 			if delta.has("force_rank"):
-				h["force_rank"] = maxi(0, int(delta["force_rank"]))
+				h["force_rank"] = clampi(int(delta["force_rank"]), 0, 4)
+			if delta.has("force_xp"):
+				h["force_xp"] = maxi(0, int(delta["force_xp"]))
+			if delta.has("active_bounty") and delta["active_bounty"] is Dictionary:
+				h["active_bounty"] = (delta["active_bounty"] as Dictionary).duplicate(true)
+			if delta.has("placed_structures") and delta["placed_structures"] is Dictionary:
+				h["placed_structures"] = (delta["placed_structures"] as Dictionary).duplicate(true)
+			if delta.has("has_companion_droid"):
+				h["has_companion_droid"] = bool(delta["has_companion_droid"])
+			if delta.has("companion_droid_bp") and delta["companion_droid_bp"] is Dictionary:
+				h["companion_droid_bp"] = (delta["companion_droid_bp"] as Dictionary).duplicate(true)
 			if delta.has("attributes") and delta["attributes"] is Dictionary:
 				var cleaned_attrs: Dictionary = {}
 				var d_a: Dictionary = delta["attributes"]

@@ -25,6 +25,8 @@ signal turret_aim_received(peer_id: int, seat_idx: int, yaw: float, pitch: float
 signal turret_fire_received(peer_id: int, seat_idx: int, origin: Vector3, dir: Vector3)
 signal world_item_spawned(pickup_id: String, item_data: Dictionary, world_pos: Vector3)
 signal world_item_claimed(pickup_id: String, claimer_peer_id: int, item_data: Dictionary)
+signal remote_structure_placed(planet_id: String, piece_dict: Dictionary)
+signal remote_structure_removed(planet_id: String, piece_id: String)
 
 var is_server_mode: bool = false
 var is_offline_solo: bool = true
@@ -244,6 +246,18 @@ func claim_world_item(pickup_id: String) -> void:
 	if not is_online_coop():
 		return
 	rpc_claim_world_item.rpc_id(1, pickup_id)
+
+
+func sync_place_structure(planet_id: String, piece_dict: Dictionary) -> void:
+	if not is_online_coop():
+		return
+	rpc_place_structure.rpc_id(1, planet_id, piece_dict)
+
+
+func sync_remove_structure(planet_id: String, piece_id: String) -> void:
+	if not is_online_coop():
+		return
+	rpc_remove_structure.rpc_id(1, planet_id, piece_id)
 
 
 # =========================================================================
@@ -650,3 +664,39 @@ func rpc_world_item_claimed(pickup_id: String, claimer_peer_id: int, item_data: 
 	if multiplayer.get_remote_sender_id() != 1:
 		return
 	world_item_claimed.emit(pickup_id, claimer_peer_id, item_data)
+
+
+@rpc("any_peer", "reliable")
+func rpc_place_structure(planet_id: String, piece_dict: Dictionary) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.record_placed_structure(sender, planet_id, piece_dict)
+	if not bool(res.get("ok", false)):
+		return
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_structure_placed.rpc_id(pid, planet_id, res["piece"])
+
+
+@rpc("any_peer", "reliable")
+func rpc_structure_placed(planet_id: String, piece_dict: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	remote_structure_placed.emit(planet_id, piece_dict)
+
+
+@rpc("any_peer", "reliable")
+func rpc_remove_structure(planet_id: String, piece_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	_room_mgr.remove_placed_structure(sender, planet_id, piece_id)
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_structure_removed.rpc_id(pid, planet_id, piece_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_structure_removed(planet_id: String, piece_id: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	remote_structure_removed.emit(planet_id, piece_id)

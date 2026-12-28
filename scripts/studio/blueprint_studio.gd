@@ -107,6 +107,9 @@ func _hero_int_stat() -> int:
 
 func open_mode(workbench_mode: bool) -> void:
 	is_workbench_mode = workbench_mode
+	sandbox_free_materials = not workbench_mode
+	if _sandbox_chk != null:
+		_sandbox_chk.set_pressed_no_signal(sandbox_free_materials)
 	if _mode_lbl != null:
 		_mode_lbl.text = "Fabrication workbench" if workbench_mode else "Datapad studio"
 	if _fab_btn != null:

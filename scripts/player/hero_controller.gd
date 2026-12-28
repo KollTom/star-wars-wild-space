@@ -107,6 +107,8 @@ var _combo_reset_timer: float = 0.0
 var _queued_attack: bool = false
 var _blaster_cooldown: float = 0.0
 var _force_cooldown: float = 0.0
+var _saber_throw_cooldown: float = 0.0
+var _double_jump_hint_cd: float = 0.0
 var _step_timer: float = 0.0
 var _grapple_point: Vector3 = Vector3.ZERO
 var _trauma: float = 0.0
@@ -575,6 +577,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_end_block()
 	elif event.is_action_pressed("force_push"):
 		trigger_force_push()
+	elif event.is_action_pressed("saber_throw"):
+		try_saber_throw()
 	elif event.is_action_pressed("dodge_roll"):
 		try_dodge_roll()
 	elif event.is_action_pressed("grapple"):
@@ -706,7 +710,8 @@ func _start_block() -> void:
 			saber_3p.set_ignited(true)
 			if fp_rig != null:
 				fp_rig.set_saber_ignited(true)
-		_deflect_window_timer = PERFECT_DEFLECT_WINDOW
+		var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+		_deflect_window_timer = float(fspec["deflect_window"])
 	if fp_rig != null:
 		fp_rig.set_blocking(true)
 	_emit_ui_state()
@@ -738,10 +743,18 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 		return false
 	if not is_blocking and _deflect_window_timer <= 0.0:
 		return false
-	# Check frontal deflection cone
-	var to_bolt: Vector3 = (hit_pos - global_position).normalized()
+	# Check Force-rank horizontal deflection cone (untrained Rank 0 requires tight frontal aim!)
+	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	var to_bolt: Vector3 = hit_pos - global_position
+	to_bolt.y = 0.0
+	if to_bolt.length_squared() > 0.0001:
+		to_bolt = to_bolt.normalized()
+	else:
+		to_bolt = -global_basis.z
 	var forward: Vector3 = -global_basis.z
-	if forward.dot(to_bolt) < -0.25:
+	forward.y = 0.0
+	forward = forward.normalized()
+	if forward.dot(to_bolt) < float(fspec["block_cone_dot"]):
 		return false
 
 	var is_perfect: bool = _deflect_window_timer > 0.0
@@ -779,8 +792,9 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 		saber_3p.trigger_deflect_flash(hit_pos, is_perfect)
 	if is_perfect:
 		stamina = minf(max_stamina, stamina + 12.0)
+		grant_force_xp(25)
 	else:
-		var base_block: float = 7.0 if equipped_gadgets.has("buckler") else 16.0
+		var base_block: float = 7.0 if equipped_gadgets.has("buckler") else float(fspec["block_stamina"])
 		var block_cost: float = base_block * _block_cost_mult
 		spend_stamina(block_cost)
 		if stamina <= 0.0:
@@ -838,25 +852,32 @@ func trigger_force_push() -> void:
 	if HolonetNet.is_online_coop():
 		HolonetNet.send_combat_event(&"force_push", global_position + Vector3(0, 1.1, 0), -global_basis.z)
 
+	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	var push_rng: float = float(fspec["push_range"])
+	var push_mult: float = float(fspec["push_mult"])
 	var fwd: Vector3 = -global_basis.z
 	var origin: Vector3 = global_position + Vector3(0, 1.1, 0)
+	var hit_any: bool = false
 	for node in get_tree().get_nodes_in_group("force_pushable"):
 		var target := node as Node3D
 		if target == null or target == self:
 			continue
 		var diff: Vector3 = target.global_position - origin
 		var dist: float = diff.length()
-		if dist > 11.5 or dist < 0.01:
+		if dist > push_rng or dist < 0.01:
 			continue
 		var dir: Vector3 = diff / dist
 		if fwd.dot(dir) < 0.48:
 			continue
-		var push_vec: Vector3 = (dir + Vector3(0, 0.30, 0)).normalized() * (14.5 * _force_push_bonus * (1.0 - dist / 14.0))
+		hit_any = true
+		var push_vec: Vector3 = (dir + Vector3(0, 0.30, 0)).normalized() * (14.5 * push_mult * _force_push_bonus * (1.0 - dist / (push_rng + 2.5)))
 		if target.has_method("apply_combat_knockback"):
 			target.call("apply_combat_knockback", push_vec)
 		var hc := target.get_node_or_null("HealthComponent") as HealthComponent
 		if hc != null:
-			hc.take_damage(18.0 * _force_push_bonus, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
+			hc.take_damage(18.0 * push_mult * _force_push_bonus, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
+	if hit_any:
+		grant_force_xp(18)
 
 	# Quick Force ripple visual ring
 	var ring := MeshInstance3D.new()
@@ -884,23 +905,82 @@ func trigger_force_push() -> void:
 
 
 func try_dodge_roll() -> bool:
-	if is_rolling or is_downed or stamina < 22.0:
+	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	var is_force_dash: bool = bool(fspec["force_dash"])
+	var stam_cost: float = 16.5 if is_force_dash else 22.0
+	if is_rolling or is_downed or stamina < stam_cost:
 		return false
-	spend_stamina(22.0)
+	spend_stamina(stam_cost)
 	is_rolling = true
-	_roll_timer = 0.40
+	_roll_timer = 0.38 if is_force_dash else 0.40
 	health.invulnerable = true
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	if input_vec.length_squared() > 0.04:
 		_roll_dir = (global_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
 	else:
 		_roll_dir = -global_basis.z
+	if is_force_dash:
+		_roll_dir *= 1.37
+		AudioDirector.play_sfx("force_double_jump", -2.5, 0.05, 1.25)
 	if animator != null:
 		animator.play_fullbody_override(&"dodge_roll", 0.42)
 	AudioDirector.play_sfx("dodge_roll", -2.0, 0.05)
 	get_tree().create_timer(0.28).timeout.connect(func() -> void:
 		if is_instance_valid(self) and health != null:
 			health.invulnerable = false)
+	return true
+
+
+func grant_force_xp(amount: int) -> void:
+	if amount <= 0 or stats.force_rank >= ForceTraining.MAX_RANK:
+		return
+	stats.force_xp += amount
+	commit_hero_progress()
+
+
+func try_saber_throw() -> bool:
+	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	if not bool(fspec["saber_throw"]):
+		GameEvents.toast_message.emit("Train at a Force Shrine (Rank 4) for Saber Throw")
+		return false
+	if _saber_throw_cooldown > 0.0 or stamina < 22.0 or weapon_mode != WeaponMode.LIGHTSABER:
+		return false
+	_saber_throw_cooldown = 1.6
+	spend_stamina(22.0)
+	AudioDirector.play_sfx("saber_swing_heavy", -1.0, 0.04, 1.2)
+	var origin: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
+	var fwd: Vector3 = (get_aim_point(24.0) - origin).normalized()
+	var end_p: Vector3 = origin + fwd * 18.0
+	var bcol: Color = saber_3p.blade_color if saber_3p != null else Color(0.22, 0.78, 1.0)
+	var disc := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.95
+	cyl.bottom_radius = 0.95
+	cyl.height = 0.08
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(bcol.r, bcol.g, bcol.b, 0.85)
+	cyl.material = mat
+	disc.mesh = cyl
+	var parent_n: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	parent_n.add_child(disc)
+	disc.global_position = origin
+	var tw := disc.create_tween()
+	tw.tween_property(disc, "global_position", end_p, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void:
+		for node in get_tree().get_nodes_in_group("force_pushable"):
+			var t := node as Node3D
+			if t == null or t == self:
+				continue
+			var rel: Vector3 = t.global_position + Vector3(0, 1.1, 0) - origin
+			var proj: float = rel.dot(fwd)
+			if proj >= 0.0 and proj <= 18.5 and (rel - fwd * proj).length() <= 2.4:
+				var hc := t.get_node_or_null("HealthComponent") as HealthComponent
+				if hc != null:
+					hc.take_damage(58.0 * _melee_mult, true, t.global_position + Vector3(0, 1.2, 0), "saber_throw"))
+	tw.tween_property(disc, "global_position", origin, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(disc.queue_free)
 	return true
 
 
@@ -960,6 +1040,10 @@ func _physics_process(delta: float) -> void:
 		_blaster_cooldown = maxf(0.0, _blaster_cooldown - delta)
 	if _force_cooldown > 0.0:
 		_force_cooldown = maxf(0.0, _force_cooldown - delta)
+	if _saber_throw_cooldown > 0.0:
+		_saber_throw_cooldown = maxf(0.0, _saber_throw_cooldown - delta)
+	if _double_jump_hint_cd > 0.0:
+		_double_jump_hint_cd = maxf(0.0, _double_jump_hint_cd - delta)
 	if _combo_reset_timer > 0.0:
 		_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
 		if _combo_reset_timer <= 0.0:
@@ -1100,13 +1184,18 @@ func _physics_process(delta: float) -> void:
 				velocity.y = 5.6
 			else:
 				is_climbing = false
+				var has_djump: bool = bool(ForceTraining.get_rank_spec(stats.force_rank)["double_jump"])
 				if Input.is_action_just_pressed("jump") and double_jump_available:
-					double_jump_available = false
-					velocity.y = DOUBLE_JUMP_VEL
-					AudioDirector.play_sfx("force_double_jump", -1.5, 0.04)
-					if animator != null:
-						animator.play_fullbody_override(&"double_jump_flip", 0.44)
-				elif Input.is_action_pressed("jump") and not double_jump_available and jetpack_fuel > 4.0:
+					if has_djump:
+						double_jump_available = false
+						velocity.y = DOUBLE_JUMP_VEL
+						AudioDirector.play_sfx("force_double_jump", -1.5, 0.04)
+						if animator != null:
+							animator.play_fullbody_override(&"double_jump_flip", 0.44)
+					elif _double_jump_hint_cd <= 0.0:
+						_double_jump_hint_cd = 4.0
+						GameEvents.toast_message.emit("Train at a Force Shrine (Rank 2) for Force Double Jump")
+				elif Input.is_action_pressed("jump") and (not double_jump_available or not has_djump) and jetpack_fuel > 4.0 and equipped_gadgets.has("jetpack"):
 					is_jetpacking = true
 					jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
 					velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
@@ -1374,6 +1463,11 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 				switch_weapon(WeaponMode.LIGHTSABER)
 			_sync_weapon_visibility()
 			GameEvents.toast_message.emit("Equipped weapon '%s'" % bp.name)
+		"droid":
+			stats.has_companion_droid = true
+			stats.companion_droid_bp = bp_dict.duplicate(true)
+			commit_hero_progress()
+			GameEvents.toast_message.emit("Activated companion droid '%s'!" % bp.name)
 		_:
 			GameEvents.toast_message.emit("Fabricated '%s' saved to blueprint locker" % bp.name)
 

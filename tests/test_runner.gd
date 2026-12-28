@@ -64,6 +64,11 @@ func run_all() -> void:
 		"test_ship_sensitivity_cruise_and_crash_physics",
 		"test_studio_real_design_discovery_and_smith_guide",
 		"test_inventory_equip_unequip_and_world_drop_pickup",
+		"test_force_training_progression_and_abilities",
+		"test_corellian_sabacc_rules_and_scoring",
+		"test_grid_builder_snap_place_dismantle_and_persist",
+		"test_imperial_heat_bounty_and_resource_economy",
+		"test_three_landable_planets_and_companion_droid",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -278,7 +283,7 @@ func test_voxel_blueprint_data_and_templates() -> bool:
 	assert_eq((bp.get("voxels") as Dictionary).size(), 2, "redo restores symmetric pair")
 
 	var tpls: Array = cls.call("get_template_ids")
-	assert_eq(tpls.size(), 7, "7 starter templates defined (incl. L1 frontier_pistol)")
+	assert_eq(tpls.size(), 8, "8 starter templates defined (incl. L1 frontier_pistol & bd_companion)")
 	for tinfo in tpls:
 		var tid: String = str((tinfo as Dictionary)["id"])
 		var tbp: RefCounted = cls.call("create_template", tid)
@@ -975,5 +980,181 @@ func test_inventory_equip_unequip_and_world_drop_pickup() -> bool:
 	assert_eq(bool((rm.call("claim_world_drop", 1, pid) as Dictionary)["ok"]), false, "duplicate pickup rejected (single-claim)")
 
 	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_force_training_progression_and_abilities() -> bool:
+	var ft := load("res://scripts/rpg/force_training.gd") as GDScript
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var st: RefCounted = hero.get("stats")
+	st.set("force_rank", 0)
+	st.set("force_xp", 0)
+	var attrs: Dictionary = st.get("attributes")
+	attrs["for"] = 6
+	st.set("attributes", attrs)
+
+	# Rank 0 Untrained: blocks frontal bolts, rejects side/rear bolts, locks Double Jump & Saber Throw
+	assert_eq(bool((ft.call("get_rank_spec", 0) as Dictionary)["double_jump"]), false, "Rank 0 locks Force Double Jump")
+	assert_eq(bool(hero.call("try_saber_throw")), false, "Rank 0 locks Saber Throw")
+	hero.call("_start_block")
+	var b1 := (load("res://scripts/combat/blaster_bolt.gd") as GDScript).new() as Node3D
+	root.add_child(b1)
+	b1.call("setup", hero.global_position + Vector3(0, 1.3, -2.0), Vector3(0, 0, 1), true, 12.0, null, 28.0)
+	assert_true(bool(hero.call("try_deflect_bolt", b1, hero.global_position + Vector3(0, 1.3, -0.5))), "Rank 0 blocks straight frontal bolt")
+	var b2 := (load("res://scripts/combat/blaster_bolt.gd") as GDScript).new() as Node3D
+	root.add_child(b2)
+	b2.call("setup", hero.global_position + Vector3(0, 1.3, 2.0), Vector3(0, 0, -1), true, 12.0, null, 28.0)
+	assert_eq(bool(hero.call("try_deflect_bolt", b2, hero.global_position + Vector3(0, 1.3, 0.5))), false, "Rank 0 rejects rear bolt")
+
+	# Train Ranks 1 -> 2 -> 3 -> 4 cleanly
+	st.set("force_xp", 2000)
+	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 1 Initiate")
+	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 2 Padawan")
+	assert_true(bool((ft.call("get_rank_spec", 2) as Dictionary)["double_jump"]), "Rank 2 unlocks Force Double Jump")
+	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 3 Knight")
+	assert_true(bool((ft.call("get_rank_spec", 3) as Dictionary)["force_dash"]), "Rank 3 unlocks Force Dash")
+	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 4 Master")
+	var b3 := (load("res://scripts/combat/blaster_bolt.gd") as GDScript).new() as Node3D
+	root.add_child(b3)
+	b3.call("setup", hero.global_position + Vector3(0, 1.3, 2.0), Vector3(0, 0, -1), true, 12.0, null, 28.0)
+	assert_true(bool(hero.call("try_deflect_bolt", b3, hero.global_position + Vector3(0, 1.3, 0.5))), "Rank 4 Master deflects 360 deg")
+	hero.set("stamina", 100.0)
+	assert_true(bool(hero.call("try_saber_throw")), "Rank 4 Master executes Lightsaber Throw")
+
+	b1.queue_free()
+	b2.queue_free()
+	b3.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_corellian_sabacc_rules_and_scoring() -> bool:
+	var sab_cls := load("res://scripts/minigames/sabacc_rules.gd") as GDScript
+	assert_eq((sab_cls.call("build_deck") as Array).size(), 62, "Corellian Sabacc deck has 62 cards (60 + 2 Sylops)")
+
+	var r: RefCounted = sab_cls.new(42)
+	r.call("start_match", 25, "Test Gambler")
+	assert_eq((r.get("player_hand") as Array).size(), 2, "player dealt 2 cards")
+	assert_eq((r.get("ai_hand") as Array).size(), 2, "AI dealt 2 cards")
+	assert_eq(int(r.get("pot")), 50, "pot initialized to 2x ante")
+
+	# Pure Sabacc (0) beats non-zero
+	r.call("set_hands_for_test",
+		[{"value": 3, "suit": "Saber", "label": "+3"}, {"value": -3, "suit": "Flask", "label": "-3"}],
+		[{"value": 1, "suit": "Stave", "label": "+1"}])
+	var w1: Dictionary = r.call("evaluate_winner")
+	assert_eq(str(w1["winner"]), "player", "Pure Sabacc (0) beats +1")
+
+	# Tie-break: fewer cards wins on equal abs sum
+	r.call("set_hands_for_test",
+		[{"value": 2, "suit": "Saber", "label": "+2"}],
+		[{"value": 1, "suit": "Flask", "label": "+1"}, {"value": 1, "suit": "Stave", "label": "+1"}])
+	assert_eq(str((r.call("evaluate_winner") as Dictionary)["winner"]), "player", "fewer cards breaks Sabacc tie")
+
+	# Full 3-round flow with raise & stand completes cleanly
+	r.call("start_match", 25, "Test Gambler")
+	r.call("player_raise", 25)
+	assert_eq(int(r.get("pot")), 100, "raise doubles into pot")
+	assert_true(bool(r.call("player_stand")), "round 1 stand")
+	r.call("player_draw")
+	r.call("player_stand")
+	assert_eq(str(r.get("phase")), "finished", "3-round match finishes cleanly")
+	return true
+
+
+func test_grid_builder_snap_place_dismantle_and_persist() -> bool:
+	var gb_cls := load("res://scripts/building/grid_builder.gd") as GDScript
+	assert_eq(gb_cls.call("snap_to_grid", Vector3(3.1, 0.2, -5.8)), Vector3i(2, 0, -3), "snap_to_grid rounds to 2.0m grid")
+
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	var gb := gb_cls.new() as Node3D
+	root.add_child(gb)
+	await process_frame
+	gb.call("set_hero", hero)
+	gb.call("set_planet", "kessara", hero.get("stats"))
+
+	var st: RefCounted = hero.get("stats")
+	var start_dura: int = int((st.get("resources") as Dictionary)["durasteel"])
+	var placed: Dictionary = gb.call("place_piece", "kessara", "wall", Vector3i(4, 0, -2), 1, false)
+	assert_true(bool(placed["ok"]), "grid wall placed cleanly")
+	assert_eq(int((st.get("resources") as Dictionary)["durasteel"]), start_dura - 2, "placing wall deducts 2 durasteel")
+	var pid: String = str((placed["piece"] as Dictionary)["piece_id"])
+	assert_eq(((st.get("placed_structures") as Dictionary)["kessara"] as Array).size(), 1, "structure persisted in hero stats")
+
+	assert_true(bool(gb.call("remove_piece", pid, true)), "dismantle removes piece cleanly")
+	assert_eq(int((st.get("resources") as Dictionary)["durasteel"]), start_dura - 1, "dismantling refunds 50% durasteel")
+	assert_eq(((st.get("placed_structures") as Dictionary)["kessara"] as Array).size(), 0, "removed structure cleared from stats")
+
+	gb.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_imperial_heat_bounty_and_resource_economy() -> bool:
+	var heat := (load("res://scripts/worlds/imperial_heat_system.gd") as GDScript).new() as Node
+	root.add_child(heat)
+	assert_eq(int(heat.call("add_heat", 30.0, "test", Vector3.ZERO)), 2, "30 heat raises to 2/5 pips")
+	assert_eq(int(heat.call("add_heat", 120.0, "test", Vector3.ZERO)), 5, "heat clamps at 5/5 pips")
+	heat.call("clear_heat", "relay")
+	assert_eq(int(heat.get("heat_pips")), 0, "relay clears Imperial Heat to 0")
+	heat.queue_free()
+
+	var bs: RefCounted = (load("res://scripts/rpg/bounty_system.gd") as GDScript).new()
+	assert_true(not (bs.call("accept_contract", "kessara_raiders") as Dictionary).is_empty(), "accepts Kessara bounty")
+	var k1: Dictionary = bs.call("record_kill", "raider", "kessara")
+	assert_true(bool(k1["progressed"]) and not bool(k1["completed"]), "1st raider advances bounty 1/2")
+	var k2: Dictionary = bs.call("record_kill", "raider", "kessara")
+	assert_true(bool(k2["completed"]) and int((k2["reward"] as Dictionary)["credits"]) == 140, "2nd raider completes bounty & grants 140 cr")
+
+	var rn := (load("res://scripts/worlds/resource_node.gd") as GDScript).new() as StaticBody3D
+	rn.set("resource_type", "beskar")
+	root.add_child(rn)
+	await process_frame
+	var drop: Dictionary = rn.call("harvest")
+	assert_true(int(drop.get("beskar", 0)) >= 1, "Beskar ResourceNode yields beskar ore")
+	assert_eq(bool(rn.call("is_available")), false, "harvested ResourceNode enters respawn")
+	rn.queue_free()
+	await process_frame
+	return true
+
+
+func test_three_landable_planets_and_companion_droid() -> bool:
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+
+	var g_k := scene.find_child("KessaraSurface", true, false) as Node3D
+	var g_i := scene.find_child("IgnisSurface", true, false) as Node3D
+	var g_v := scene.find_child("VireliaSurface", true, false) as Node3D
+	assert_true(g_k != null and g_k.visible, "KessaraSurface present and active")
+	assert_true(g_i != null and not g_i.visible, "IgnisSurface built and ready")
+	assert_true(g_v != null and not g_v.visible, "VireliaSurface built and ready")
+
+	scene.call("_switch_active_planet_surface", "ignis")
+	assert_true(g_i.visible and not g_k.visible, "switching to Ignis swaps surface group")
+	scene.call("_switch_active_planet_surface", "virelia")
+	assert_true(g_v.visible and not g_i.visible, "switching to Virelia swaps surface group")
+
+	# Verify CompanionDroid & M3 droid blueprint template
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var solver := load("res://scripts/sculptor/core_graph_solver.gd") as GDScript
+	var dbp: RefCounted = bp_cls.call("create_template", "bd_companion")
+	var ds: Dictionary = solver.call("solve", dbp, 5)
+	assert_true(bool(ds["design_valid"]), "bd_companion droid passes required parts checklist")
+	assert_true(float(ds["droid_scan_range"]) > 10.0, "bd_companion reports scan range")
+
+	var cd := (load("res://scripts/npcs/companion_droid.gd") as GDScript).new() as Node3D
+	root.add_child(cd)
+	cd.call("setup", scene.get("_hero"), dbp.call("to_dict"))
+	assert_true(cd.find_child("CustomDroidMesh", true, false) is MeshInstance3D, "CompanionDroid renders custom sculpted ArrayMesh")
+	cd.queue_free()
+	scene.queue_free()
 	await process_frame
 	return true

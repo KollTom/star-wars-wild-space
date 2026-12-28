@@ -69,7 +69,12 @@ var level: int = 1
 var xp: int = 0
 var unspent_points: int = 0
 var force_rank: int = 0
+var force_xp: int = 0
 var credits: int = 250
+var active_bounty: Dictionary = {}
+var placed_structures: Dictionary = {}
+var has_companion_droid: bool = false
+var companion_droid_bp: Dictionary = {}
 var resources: Dictionary = {
 	"durasteel": 16,
 	"beskar": 0,
@@ -154,8 +159,16 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	level = clampi(int(hero_data.get("level", 1)), 1, MAX_LEVEL)
 	xp = maxi(0, int(hero_data.get("xp", 0)))
 	unspent_points = maxi(0, int(hero_data.get("unspent_points", 0)))
-	force_rank = maxi(0, int(hero_data.get("force_rank", 0)))
+	force_rank = clampi(int(hero_data.get("force_rank", 0)), 0, 4)
+	force_xp = maxi(0, int(hero_data.get("force_xp", 0)))
 	credits = maxi(0, int(hero_data.get("credits", 250)))
+	var raw_bounty: Variant = hero_data.get("active_bounty", {})
+	active_bounty = (raw_bounty as Dictionary).duplicate(true) if raw_bounty is Dictionary else {}
+	var raw_structs: Variant = hero_data.get("placed_structures", {})
+	placed_structures = (raw_structs as Dictionary).duplicate(true) if raw_structs is Dictionary else {}
+	has_companion_droid = bool(hero_data.get("has_companion_droid", false))
+	var raw_dbp: Variant = hero_data.get("companion_droid_bp", {})
+	companion_droid_bp = (raw_dbp as Dictionary).duplicate(true) if raw_dbp is Dictionary else {}
 
 	var raw_res: Variant = hero_data.get("resources", {})
 	var next_res: Dictionary = default_resources()
@@ -216,7 +229,12 @@ func to_progress_dict() -> Dictionary:
 		"xp": xp,
 		"unspent_points": unspent_points,
 		"force_rank": force_rank,
+		"force_xp": force_xp,
 		"credits": credits,
+		"active_bounty": active_bounty.duplicate(true),
+		"placed_structures": placed_structures.duplicate(true),
+		"has_companion_droid": has_companion_droid,
+		"companion_droid_bp": companion_droid_bp.duplicate(true),
 		"resources": resources.duplicate(true),
 		"discovered_materials": disc_arr,
 		"seen_studio_guides": guides_arr,

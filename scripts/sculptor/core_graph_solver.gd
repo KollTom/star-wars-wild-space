@@ -106,6 +106,8 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 	var ship_thrust: int = 0
 	var ship_firepower: int = 0
 	var has_turret_ring: bool = false
+	var droid_scan_range: float = 0.0
+	var droid_defense: float = 0.0
 	var unpowered_count: int = 0
 	var installed_cores: Dictionary = {}
 	var powered_cores: Dictionary = {}
@@ -182,6 +184,13 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 				ship_firepower += 45
 			"turret_ring":
 				has_turret_ring = true
+			"droid_brain":
+				droid_scan_range += 14.0
+				droid_defense += 12.0
+			"scanner_eye":
+				droid_scan_range += 10.0
+			"repulsor_drive":
+				droid_defense += 4.0
 
 	if unpowered_count > 0:
 		warnings.append("%d core(s) not wired to power" % unpowered_count)
@@ -207,6 +216,11 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 			checklist.append({"label": "Power cell", "ok": has_power_src, "required": true})
 			checklist.append({"label": "Powered core / screen", "ok": powered_cores.has("holo_screen") or powered_cores.has("voice_transceiver") or powered_cores.has("slicer_processor") or powered_cores.has("ship_beacon"), "required": true})
 			checklist.append({"label": "Casing (>= 4 voxels)", "ok": voxel_count >= 4, "required": true})
+		"droid":
+			checklist.append({"label": "Power cell", "ok": has_power_src and power_ok, "required": true})
+			checklist.append({"label": "Droid brain", "ok": powered_cores.has("droid_brain"), "required": true})
+			checklist.append({"label": "Repulsor drive", "ok": powered_cores.has("repulsor_drive"), "required": true})
+			checklist.append({"label": "Chassis (>= 8 voxels)", "ok": voxel_count >= 8, "required": true})
 		"machine":
 			checklist.append({"label": "Power / Reactor", "ok": has_power_src and power_ok, "required": true})
 			checklist.append({"label": "Fab nozzle", "ok": powered_cores.has("fabricator_nozzle"), "required": true})
@@ -268,4 +282,6 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 		"ship_thrust": ship_thrust,
 		"ship_firepower": ship_firepower,
 		"has_turret_ring": has_turret_ring,
+		"droid_scan_range": droid_scan_range,
+		"droid_defense": droid_defense,
 	}

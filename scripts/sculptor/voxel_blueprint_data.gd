@@ -24,7 +24,7 @@ const SHAPE_NAMES: PackedStringArray = [
 ]
 
 const CATEGORY_ORDER: PackedStringArray = [
-	"weapon", "helmet", "armor", "device", "machine", "ship",
+	"weapon", "helmet", "armor", "device", "droid", "machine", "ship",
 ]
 
 const CATEGORY_SPECS: Dictionary = {
@@ -32,6 +32,7 @@ const CATEGORY_SPECS: Dictionary = {
 	"helmet":  {"label": "Helmet",  "size": Vector3i(14, 14, 14), "voxel_size": 0.025},
 	"armor":   {"label": "Armor",   "size": Vector3i(16, 18, 10), "voxel_size": 0.032},
 	"device":  {"label": "Device",  "size": Vector3i(10, 14, 4),  "voxel_size": 0.020},
+	"droid":   {"label": "Droid",   "size": Vector3i(12, 14, 12), "voxel_size": 0.038},
 	"machine": {"label": "Machine", "size": Vector3i(18, 18, 14), "voxel_size": 0.095},
 	"ship":    {"label": "Ship",    "size": Vector3i(24, 26, 10), "voxel_size": 0.320},
 }
@@ -52,7 +53,7 @@ const MATERIALS: Array[Dictionary] = [
 
 # Functional Core catalog shared & category-filtered
 const CORE_CATALOG: Dictionary = {
-	"power_cell":          {"label": "Power cell",       "short": "PW", "cats": ["weapon", "helmet", "armor", "device", "machine", "ship"], "gen": 45,  "draw": 0,  "cool": 0,  "mass": 0.6, "color": Color(0.95, 0.72, 0.24), "cost": {"circuits": 1, "durasteel": 1}},
+	"power_cell":          {"label": "Power cell",       "short": "PW", "cats": ["weapon", "helmet", "armor", "device", "droid", "machine", "ship"], "gen": 45,  "draw": 0,  "cool": 0,  "mass": 0.6, "color": Color(0.95, 0.72, 0.24), "cost": {"circuits": 1, "durasteel": 1}},
 	"reactor_core":        {"label": "Reactor core",     "short": "RC", "cats": ["machine", "ship"],                                        "gen": 130, "draw": 0,  "cool": 0,  "mass": 3.5, "color": Color(0.32, 0.86, 1.00), "cost": {"circuits": 3, "beskar": 2, "tibanna": 2}},
 	"cooling_fin":         {"label": "Cooling fin",      "short": "CF", "cats": ["weapon", "armor", "machine", "ship"],                     "gen": 0,   "draw": 0,  "cool": 25, "mass": 0.4, "color": Color(0.56, 0.76, 0.90), "cost": {"durasteel": 2}},
 
@@ -86,6 +87,10 @@ const CORE_CATALOG: Dictionary = {
 	"voice_transceiver":   {"label": "Transceiver",      "short": "VT", "cats": ["device"],                                                 "gen": 0,   "draw": 6,  "cool": 0,  "mass": 0.1, "color": Color(0.95, 0.72, 0.28), "cost": {"circuits": 1}},
 	"slicer_processor":    {"label": "Slicer core",      "short": "SL", "cats": ["device"],                                                 "gen": 0,   "draw": 12, "cool": 0,  "mass": 0.2, "color": Color(0.45, 0.92, 0.58), "cost": {"circuits": 3}},
 	"ship_beacon":         {"label": "Ship beacon",      "short": "SB", "cats": ["device"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.2, "color": Color(0.96, 0.52, 0.24), "cost": {"circuits": 2}},
+
+	"droid_brain":         {"label": "Droid brain",      "short": "DB", "cats": ["droid"],                                                  "gen": 0,   "draw": 12, "cool": 0,  "mass": 0.8, "color": Color(0.32, 0.88, 1.00), "cost": {"circuits": 3, "durasteel": 1}},
+	"repulsor_drive":      {"label": "Repulsor drive",   "short": "RD", "cats": ["droid"],                                                  "gen": 0,   "draw": 14, "cool": 0,  "mass": 1.0, "color": Color(0.95, 0.68, 0.24), "cost": {"durasteel": 2, "tibanna": 1}},
+	"scanner_eye":         {"label": "Scanner eye",      "short": "SE", "cats": ["droid"],                                                  "gen": 0,   "draw": 8,  "cool": 0,  "mass": 0.3, "color": Color(0.45, 0.92, 0.64), "cost": {"circuits": 2}},
 
 	"fabricator_nozzle":   {"label": "Fab nozzle",       "short": "FN", "cats": ["machine"],                                                "gen": 0,   "draw": 28, "cool": 0,  "mass": 2.2, "color": Color(0.96, 0.62, 0.22), "cost": {"durasteel": 4, "circuits": 2}},
 	"gantry_strut":        {"label": "Gantry strut",     "short": "GS", "cats": ["machine"],                                                "gen": 0,   "draw": 0,  "cool": 0,  "mass": 1.8, "color": Color(0.62, 0.66, 0.72), "cost": {"durasteel": 3}},
@@ -333,6 +338,7 @@ static func get_template_ids() -> Array[Dictionary]:
 		{"id": "crossguard_saber",  "label": "Exile Crossguard Hilt (Weapon)"},
 		{"id": "tracker_helmet",    "label": "Frontier Tracker Helmet (Helmet)"},
 		{"id": "exo_armor",         "label": "Mandalorian Exo-Rig (Armor)"},
+		{"id": "bd_companion",      "label": "BD-7 Companion Droid (Droid)"},
 		{"id": "beskar_fabricator", "label": "Heavy Beskar Fabricator (Machine)"},
 		{"id": "viper_fighter",     "label": "Viper Interceptor Hull (Ship)"},
 	]
@@ -356,6 +362,20 @@ static func create_template(template_id: String) -> VoxelBlueprintData:
 			bp.add_wire(Vector3i(7, 7, 4), Vector3i(7, 12, 4), "power")
 			bp.add_wire(Vector3i(7, 6, 3), Vector3i(7, 7, 4), "signal")
 			return bp
+		"bd_companion":
+			var bp := VoxelBlueprintData.new("droid", "BD-7 Companion")
+			bp.set_voxel(Vector3i(5, 6, 5), Shape.CUBE, 6, 0, "power_cell", true)
+			bp.set_voxel(Vector3i(5, 7, 5), Shape.CUBE, 6, 0, "repulsor_drive", true)
+			bp.set_voxel(Vector3i(5, 8, 5), Shape.BEVEL, 2, 0, "", true)
+			bp.set_voxel(Vector3i(5, 9, 5), Shape.CUBE, 6, 0, "droid_brain", true)
+			bp.set_voxel(Vector3i(5, 9, 6), Shape.BEVEL, 2, 0, "", true)
+			bp.set_voxel(Vector3i(4, 9, 6), Shape.CUBE, 9, 0, "scanner_eye")
+			bp.set_voxel(Vector3i(5, 5, 5), Shape.CYLINDER, 1, 0, "", true)
+			bp.add_wire(Vector3i(5, 6, 5), Vector3i(5, 7, 5), "power")
+			bp.add_wire(Vector3i(5, 6, 5), Vector3i(5, 9, 5), "power")
+			bp.add_wire(Vector3i(5, 9, 5), Vector3i(4, 9, 6), "signal")
+			return bp
+
 		"crossguard_saber":
 			var bp := VoxelBlueprintData.new("weapon", "Exile Crossguard Hilt")
 			# Cylindrical hilt core running up Y (4..15)

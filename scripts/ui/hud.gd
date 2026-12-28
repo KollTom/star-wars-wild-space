@@ -72,6 +72,9 @@ var _sheet_inv_box: VBoxContainer
 var _sheet_equipped_box: VBoxContainer
 var _sheet_bag_box: VBoxContainer
 var _sheet_active_tab: int = 0  # 0 stats, 1 inventory
+var _heat_lbl: Label
+var _bounty_lbl: Label
+var _build_bar: Label
 var _hero_ref: HeroController
 var _active_room_code: String = ""
 var _fuel_ratio_current: float = 1.0
@@ -97,6 +100,9 @@ func _ready() -> void:
 	GameEvents.hero_xp_changed.connect(_on_xp_changed)
 	GameEvents.resources_changed.connect(_on_resources_changed)
 	GameEvents.inventory_changed.connect(_on_inventory_changed)
+	GameEvents.heat_changed.connect(_on_heat_changed)
+	GameEvents.bounty_updated.connect(_on_bounty_updated)
+	GameEvents.build_mode_changed.connect(_on_build_mode_changed)
 
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -273,6 +279,21 @@ func _build_ui() -> void:
 	_room_label.visible = false
 	top_row.add_child(_room_label)
 
+	_bounty_lbl = Label.new()
+	_bounty_lbl.text = ""
+	_bounty_lbl.add_theme_font_size_override("font_size", 11)
+	_bounty_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_bounty_lbl.visible = false
+	top_row.add_child(_bounty_lbl)
+
+	_heat_lbl = Label.new()
+	_heat_lbl.name = "ImperialHeatPips"
+	_heat_lbl.text = ""
+	_heat_lbl.add_theme_font_size_override("font_size", 12)
+	_heat_lbl.add_theme_color_override("font_color", COL_HP)
+	_heat_lbl.visible = false
+	top_row.add_child(_heat_lbl)
+
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -431,6 +452,16 @@ func _build_ui() -> void:
 	_fuel_bar.name = "JetpackBar"
 	_fuel_bar.modulate.a = 0.0  # Contextual: hidden when full!
 	bot_center.add_child(_fuel_bar)
+
+	_build_bar = Label.new()
+	_build_bar.name = "GridBuildStrip"
+	_build_bar.visible = false
+	_build_bar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_build_bar.add_theme_font_size_override("font_size", 11)
+	_build_bar.add_theme_color_override("font_color", COL_ACCENT)
+	_build_bar.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_build_bar.add_theme_constant_override("shadow_offset_y", 1)
+	bot_center.add_child(_build_bar)
 
 	# Bottom-Right: quiet unboxed weapon readout + hairline keycaps
 	var bot_right := VBoxContainer.new()
@@ -805,6 +836,32 @@ func _on_inventory_changed() -> void:
 		_refresh_inventory_panel()
 
 
+func _on_heat_changed(pips: int, _decay: float) -> void:
+	if _heat_lbl == null:
+		return
+	_heat_lbl.visible = pips > 0
+	if pips > 0:
+		_heat_lbl.text = "HEAT " + "■".repeat(pips) + "□".repeat(maxi(0, 5 - pips))
+
+
+func _on_bounty_updated(b: Dictionary) -> void:
+	if _bounty_lbl == null:
+		return
+	if b.is_empty():
+		_bounty_lbl.visible = false
+	else:
+		_bounty_lbl.visible = true
+		_bounty_lbl.text = "· %s (%d/%d)" % [str(b.get("title", "Bounty")), int(b.get("progress", 0)), int(b.get("target_count", 1))]
+
+
+func _on_build_mode_changed(active: bool, piece_name: String, cost_text: String) -> void:
+	if _build_bar == null:
+		return
+	_build_bar.visible = active
+	if active:
+		_build_bar.text = "BUILD: %s (%s) · [R] Rotate · [LMB] Place · [RMB] Remove · [N] Exit" % [piece_name, cost_text]
+
+
 func _set_sheet_open(open: bool) -> void:
 	_sheet_open = open
 	if _sheet_backdrop != null:
@@ -835,11 +892,11 @@ func _refresh_character_sheet() -> void:
 		var row_d: Dictionary = _sheet_attr_rows[str(ak)]
 		(row_d["val"] as Label).text = str(st.get_attr(str(ak)))
 		(row_d["btn"] as Button).disabled = (st.unspent_points <= 0)
-	_sheet_derived_lbl.text = "HP %.0f · Stamina %.0f · Melee x%.2f · Crit %d%% · Speed x%.2f · Studio XP x%.2f · Eng Lvl %d · Force: %s" % [
+	_sheet_derived_lbl.text = "HP %.0f · Stamina %.0f · Melee x%.2f · Crit %d%% · Speed x%.2f · Studio XP x%.2f · Eng Lvl %d · Force Rank %d (%s)" % [
 		float(d["max_hp"]), float(d["max_stamina"]), float(d["melee_mult"]),
 		int(round(float(d["crit_chance"]) * 100.0)), float(d["move_speed_mult"]),
 		float(d["studio_xp_mult"]), int(d["effective_eng_level"]),
-		"Sensitive" if bool(d["force_sensitive"]) else "Latent"
+		st.force_rank, str(ForceTraining.get_rank_spec(st.force_rank)["title"])
 	]
 	_sheet_res_lbl.text = "%d cr  ·  Durasteel: %d  ·  Circuits: %d  ·  Tibanna: %d  ·  Beskar: %d  ·  Kyber: %d" % [
 		st.credits,

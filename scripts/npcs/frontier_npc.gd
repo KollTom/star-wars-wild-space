@@ -12,6 +12,8 @@ enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, RAIDER_ENEMY, TRAINING_T
 @export var fire_interval: float = 2.6
 @export var aggro_range: float = 24.0
 @export var respawn_delay: float = 9.0
+@export var is_imperial: bool = false
+@export var planet_id: String = "kessara"
 
 const GRAVITY: float = 20.0
 
@@ -137,14 +139,18 @@ func _on_died() -> void:
 		tw.tween_property(model_root, "scale", Vector3(0.15, 0.15, 0.15), 0.25)
 
 	if role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET:
+		var role_tag: String = "imperial" if is_imperial else ("raider" if role == Role.RAIDER_ENEMY else "turret")
+		GameEvents.enemy_defeated.emit(role_tag, planet_id, global_position)
 		var player := get_tree().get_first_node_in_group("player")
 		if player != null and player.has_method("grant_reward"):
 			if role == Role.RAIDER_ENEMY:
 				var drop := {"durasteel": 2, "tibanna": 1}
-				if randf() < 0.35:
+				if is_imperial:
+					drop["circuits"] = 1
+				if randf() < (0.50 if is_imperial else 0.35):
 					drop["beskar"] = 1
-				player.call("grant_reward", 75, 25, drop, "combat")
-				GameEvents.toast_message.emit("Raider defeated · +75 XP · +25 cr")
+				player.call("grant_reward", 90 if is_imperial else 75, 35 if is_imperial else 25, drop, "combat")
+				GameEvents.toast_message.emit(("%s defeated · +90 XP" % display_name) if is_imperial else "Raider defeated · +75 XP · +25 cr")
 			else:
 				player.call("grant_reward", 55, 15, {"durasteel": 1, "circuits": 1}, "combat")
 				GameEvents.toast_message.emit("Turret neutralized · +55 XP · +15 cr")
