@@ -1,0 +1,840 @@
+class_name HeroController
+extends CharacterBody3D
+
+# Flagship playable hero controller for Star Wars: Wild Space.
+# Features:
+#  - Dual Camera (V): crisp First-Person rig + collision-safe Third-Person SpringArm3D
+#  - Movement: Walk, Sprint, Crouch + Slide, Dodge Roll (0.28s i-frames),
+#    Force Double Jump, Jetpack Flight (fuel + particles + audio loop), Grapple Hook (G)
+#  - Combat: 3-hit buffered Lightsaber combo, Ignite/Retract (R), Hold Block + Timed Perfect
+#    Blaster-Bolt Deflect (RMB) redirecting shots toward aim reticle, Blaster (2), Force Push (F)
+
+const WALK_SPEED: float = 5.6
+const SPRINT_SPEED: float = 9.2
+const CROUCH_SPEED: float = 2.9
+const SLIDE_SPEED: float = 11.4
+const ROLL_SPEED: float = 11.8
+const JUMP_VEL: float = 7.4
+const DOUBLE_JUMP_VEL: float = 7.8
+const GRAVITY: float = 20.5
+const JETPACK_ACCEL: float = 34.0
+const JETPACK_MAX_UP: float = 8.4
+const GRAPPLE_RANGE: float = 28.0
+const GRAPPLE_SPEED: float = 21.0
+const PERFECT_DEFLECT_WINDOW: float = 0.26
+const COMBO_WINDOW: float = 0.52
+
+enum WeaponMode { LIGHTSABER = 0, BLASTER = 1 }
+
+@export var mouse_sensitivity: float = 0.0024
+
+var weapon_mode: WeaponMode = WeaponMode.LIGHTSABER
+var is_first_person: bool = false
+var is_crouching: bool = false
+var is_rolling: bool = false
+var is_sliding: bool = false
+var is_blocking: bool = false
+var is_jetpacking: bool = false
+var is_grappling: bool = false
+var double_jump_available: bool = true
+
+var stamina: float = 100.0
+var max_stamina: float = 100.0
+var jetpack_fuel: float = 100.0
+var max_jetpack_fuel: float = 100.0
+
+var _yaw: float = 0.0
+var _pitch: float = -0.14
+var _roll_timer: float = 0.0
+var _roll_dir: Vector3 = Vector3.FORWARD
+var _slide_timer: float = 0.0
+var _deflect_window_timer: float = 0.0
+var _attack_timer: float = 0.0
+var _attack_active_end: float = 0.0
+var _combo_step: int = 0
+var _combo_reset_timer: float = 0.0
+var _queued_attack: bool = false
+var _blaster_cooldown: float = 0.0
+var _force_cooldown: float = 0.0
+var _step_timer: float = 0.0
+var _grapple_point: Vector3 = Vector3.ZERO
+var _trauma: float = 0.0
+var _shake_time: float = 0.0
+var _spawn_pos: Vector3 = Vector3.ZERO
+var _last_deflect_dir: StringName = &"high_left"
+var _deflect_count: int = 0
+
+var health: HealthComponent
+var collision_shape: CollisionShape3D
+var model_root: Node3D
+var animator: HeroAnimator
+var saber_3p: Lightsaber
+var blaster_3p: Node3D
+var head_pivot: Node3D
+var spring_arm: SpringArm3D
+var cam_3p: Camera3D
+var cam_1p: Camera3D
+var fp_rig: FirstPersonRig
+var jetpack_audio: AudioStreamPlayer
+var jetpack_fx: GPUParticles3D
+var grapple_beam: MeshInstance3D
+
+
+func _ready() -> void:
+	_spawn_pos = global_position
+	floor_snap_length = 0.28
+	collision_layer = 1 << 1  # layer 2: player
+	collision_mask = (1 << 0) | (1 << 3)  # world + enemies
+
+	health = get_node_or_null("HealthComponent") as HealthComponent
+	if health == null:
+		health = HealthComponent.new()
+		health.name = "HealthComponent"
+		health.max_hp = 100.0
+		add_child(health)
+	health.died.connect(_on_died)
+
+	_build_rig()
+	GameEvents.request_shake.connect(add_trauma)
+	_emit_ui_state()
+
+
+func _build_rig() -> void:
+	collision_shape = get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if collision_shape == null:
+		collision_shape = CollisionShape3D.new()
+		collision_shape.name = "CollisionShape3D"
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.36
+		cap.height = 1.78
+		collision_shape.shape = cap
+		collision_shape.position = Vector3(0.0, 0.89, 0.0)
+		add_child(collision_shape)
+
+	# 3P Blender Hero Model
+	var hero_scene := load("res://assets/models/characters/hero_exile.glb") as PackedScene
+	if hero_scene != null:
+		model_root = hero_scene.instantiate() as Node3D
+		model_root.name = "HeroModel"
+		add_child(model_root)
+		animator = HeroAnimator.new()
+		animator.name = "HeroAnimator"
+		add_child(animator)
+		animator.setup(model_root)
+
+		# Attach 3P Lightsaber & Blaster to WeaponSocket.R bone!
+		var skel := model_root.find_children("*", "Skeleton3D", true, false)
+		if not skel.is_empty():
+			var bone_att := BoneAttachment3D.new()
+			bone_att.name = "WeaponSocketAttachment"
+			bone_att.bone_name = "WeaponSocket.R"
+			(skel[0] as Skeleton3D).add_child(bone_att)
+
+			saber_3p = Lightsaber.new()
+			saber_3p.name = "Lightsaber3P"
+			saber_3p.set_owner_body(self)
+			bone_att.add_child(saber_3p)
+			saber_3p.set_ignited(true, true)
+
+			var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
+			if b_scene != null:
+				blaster_3p = b_scene.instantiate() as Node3D
+				blaster_3p.name = "Blaster3P"
+				blaster_3p.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+				blaster_3p.visible = false
+				bone_att.add_child(blaster_3p)
+
+	# Camera Rig: HeadPivot -> (SpringArm3D -> Cam3P) + (Cam1P -> FirstPersonRig)
+	head_pivot = Node3D.new()
+	head_pivot.name = "HeadPivot"
+	head_pivot.position = Vector3(0.0, 1.56, 0.0)
+	add_child(head_pivot)
+
+	spring_arm = SpringArm3D.new()
+	spring_arm.name = "SpringArm3D"
+	spring_arm.spring_length = 3.6
+	spring_arm.position = Vector3(0.56, 0.22, 0.0)
+	spring_arm.collision_mask = 1 << 0  # world only
+	var sp := SphereShape3D.new()
+	sp.radius = 0.24
+	spring_arm.shape = sp
+	head_pivot.add_child(spring_arm)
+
+	cam_3p = Camera3D.new()
+	cam_3p.name = "Camera3P"
+	cam_3p.fov = 68.0
+	cam_3p.near = 0.1
+	cam_3p.far = 360.0
+	cam_3p.cull_mask = 1  # world + 3P hero only (hides FP rig on layer 2)
+	spring_arm.add_child(cam_3p)
+
+	cam_1p = Camera3D.new()
+	cam_1p.name = "Camera1P"
+	cam_1p.fov = 76.0
+	cam_1p.near = 0.06
+	cam_1p.far = 360.0
+	cam_1p.cull_mask = (1 << 0) | (1 << 1)  # sees world + FP rig (hides 3P hero body placed on layer 4? wait: use layer 3!)
+	# Actually put 3P hero body on layer 1 (shadows cast always) and keep it visible in 3P;
+	# in 1P simply hide model_root meshes from cam_1p via visual layer 3 (bit 2 = value 4).
+	cam_3p.cull_mask = (1 << 0) | (1 << 2)
+	cam_1p.cull_mask = (1 << 0) | (1 << 1)
+	head_pivot.add_child(cam_1p)
+
+	if model_root != null:
+		for node in model_root.find_children("*", "VisualInstance3D", true, false):
+			var vi := node as VisualInstance3D
+			if saber_3p != null and (vi == saber_3p.trail or saber_3p.is_ancestor_of(vi)):
+				vi.layers = 1 << 2
+			else:
+				vi.layers = 1 << 2
+
+	fp_rig = FirstPersonRig.new()
+	fp_rig.name = "FirstPersonRig"
+	cam_1p.add_child(fp_rig)
+	fp_rig.set_saber_ignited(true)
+
+	# Jetpack audio + thruster flame particles
+	jetpack_audio = AudioStreamPlayer.new()
+	jetpack_audio.bus = &"SFX"
+	jetpack_audio.volume_db = -8.0
+	jetpack_audio.stream = AudioDirector.get_stream("jetpack_loop")
+	add_child(jetpack_audio)
+
+	jetpack_fx = GPUParticles3D.new()
+	jetpack_fx.position = Vector3(0.0, 1.15, 0.22)
+	jetpack_fx.emitting = false
+	jetpack_fx.amount = 28
+	jetpack_fx.lifetime = 0.26
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, -1, 0)
+	pm.spread = 16.0
+	pm.initial_velocity_min = 4.0
+	pm.initial_velocity_max = 7.5
+	pm.color = Color(0.42, 0.80, 1.0)
+	jetpack_fx.process_material = pm
+	var fx_mesh := BoxMesh.new()
+	fx_mesh.size = Vector3(0.08, 0.16, 0.08)
+	var fx_mat := StandardMaterial3D.new()
+	fx_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fx_mat.albedo_color = Color(0.55, 0.90, 1.0)
+	fx_mat.emission_enabled = true
+	fx_mat.emission = Color(0.28, 0.76, 1.0)
+	fx_mat.emission_energy_multiplier = 4.5
+	fx_mesh.material = fx_mat
+	jetpack_fx.draw_pass_1 = fx_mesh
+	add_child(jetpack_fx)
+
+	# Grapple tether beam visual
+	grapple_beam = MeshInstance3D.new()
+	grapple_beam.top_level = true
+	grapple_beam.visible = false
+	grapple_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var gcyl := CylinderMesh.new()
+	gcyl.top_radius = 0.025
+	gcyl.bottom_radius = 0.025
+	gcyl.height = 1.0
+	var gmat := StandardMaterial3D.new()
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.albedo_color = Color(0.95, 0.78, 0.36)
+	gmat.emission_enabled = true
+	gmat.emission = Color(0.95, 0.72, 0.25)
+	gmat.emission_energy_multiplier = 3.0
+	gcyl.material = gmat
+	grapple_beam.mesh = gcyl
+	add_child(grapple_beam)
+
+	_apply_camera_mode()
+
+
+func get_active_camera() -> Camera3D:
+	return cam_1p if is_first_person else cam_3p
+
+
+func add_trauma(amount: float) -> void:
+	_trauma = clampf(_trauma + amount, 0.0, 1.0)
+
+
+func toggle_camera_mode() -> void:
+	is_first_person = not is_first_person
+	_apply_camera_mode()
+	GameEvents.camera_mode_changed.emit(is_first_person)
+
+
+func _apply_camera_mode() -> void:
+	if cam_1p != null:
+		cam_1p.current = is_first_person
+	if cam_3p != null:
+		cam_3p.current = not is_first_person
+	if fp_rig != null:
+		fp_rig.visible = is_first_person
+
+
+func respawn_at_start() -> void:
+	global_position = _spawn_pos
+	velocity = Vector3.ZERO
+	health.reset()
+	stamina = max_stamina
+	jetpack_fuel = max_jetpack_fuel
+	GameEvents.toast_message.emit("Returned to Mos Vespera Plaza")
+
+
+func _on_died() -> void:
+	GameEvents.toast_message.emit("Defeated! Respawning at plaza...")
+	get_tree().create_timer(1.6).timeout.connect(func() -> void:
+		if is_instance_valid(self):
+			respawn_at_start())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		_yaw -= mm.screen_relative.x * mouse_sensitivity
+		_pitch = clampf(_pitch - mm.screen_relative.y * mouse_sensitivity, deg_to_rad(-75.0), deg_to_rad(56.0))
+		if fp_rig != null:
+			fp_rig.add_sway(mm.screen_relative)
+		return
+
+	if event.is_action_pressed("camera_toggle"):
+		toggle_camera_mode()
+	elif event.is_action_pressed("weapon_saber"):
+		switch_weapon(WeaponMode.LIGHTSABER)
+	elif event.is_action_pressed("weapon_blaster"):
+		switch_weapon(WeaponMode.BLASTER)
+	elif event.is_action_pressed("weapon_swap"):
+		switch_weapon(WeaponMode.BLASTER if weapon_mode == WeaponMode.LIGHTSABER else WeaponMode.LIGHTSABER)
+	elif event.is_action_pressed("saber_ignite") and weapon_mode == WeaponMode.LIGHTSABER:
+		toggle_saber_ignition()
+	elif event.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_handle_primary_attack()
+	elif event.is_action_pressed("block_deflect") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_start_block()
+	elif event.is_action_released("block_deflect"):
+		_end_block()
+	elif event.is_action_pressed("force_push"):
+		trigger_force_push()
+	elif event.is_action_pressed("dodge_roll"):
+		try_dodge_roll()
+	elif event.is_action_pressed("grapple"):
+		try_grapple()
+	elif event.is_action_released("grapple"):
+		_release_grapple()
+
+
+func switch_weapon(new_mode: WeaponMode) -> void:
+	if weapon_mode == new_mode:
+		return
+	weapon_mode = new_mode
+	is_blocking = false
+	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER)
+	if saber_3p != null:
+		saber_3p.visible = use_saber
+		if use_saber and saber_3p.ignited and animator != null:
+			animator.play_action_oneshot(&"saber_ignite")
+	if blaster_3p != null:
+		blaster_3p.visible = not use_saber
+	if fp_rig != null:
+		fp_rig.set_weapon_mode(int(weapon_mode))
+		fp_rig.set_blocking(false)
+	_emit_ui_state()
+
+
+func toggle_saber_ignition() -> void:
+	if saber_3p == null:
+		return
+	var next: bool = not saber_3p.ignited
+	saber_3p.set_ignited(next)
+	if fp_rig != null:
+		fp_rig.set_saber_ignited(next)
+	if next and animator != null:
+		animator.play_action_oneshot(&"saber_ignite")
+	_emit_ui_state()
+
+
+func _handle_primary_attack() -> void:
+	if weapon_mode == WeaponMode.LIGHTSABER:
+		queue_saber_attack()
+	else:
+		fire_blaster()
+
+
+func queue_saber_attack() -> void:
+	if is_rolling:
+		return
+	if _attack_timer > 0.08:
+		_queued_attack = true
+		return
+	_execute_saber_swing()
+
+
+func _execute_saber_swing() -> void:
+	if saber_3p != null and not saber_3p.ignited:
+		saber_3p.set_ignited(true)
+		if fp_rig != null:
+			fp_rig.set_saber_ignited(true)
+	is_blocking = false
+	if fp_rig != null:
+		fp_rig.set_blocking(false)
+	_combo_step = (_combo_step % 3) + 1
+	_combo_reset_timer = COMBO_WINDOW + (0.62 if _combo_step == 3 else 0.44)
+
+	var dmg: float = 34.0
+	var dur: float = 0.46
+	var active_dur: float = 0.28
+	var clip: StringName = &"saber_swing_1"
+	var sfx: String = "saber_swing_1"
+	var is_heavy: bool = false
+
+	if _combo_step == 2:
+		dmg = 38.0
+		dur = 0.46
+		clip = &"saber_swing_2"
+		sfx = "saber_swing_2"
+	elif _combo_step == 3:
+		dmg = 64.0
+		dur = 0.66
+		active_dur = 0.40
+		clip = &"saber_swing_3"
+		sfx = "saber_swing_heavy"
+		is_heavy = true
+
+	_attack_timer = dur
+	_attack_active_end = dur - active_dur
+	if saber_3p != null:
+		saber_3p.begin_swing(dmg, is_heavy)
+	if animator != null:
+		animator.play_action_oneshot(clip, is_heavy, 0.03, 0.14)
+	if fp_rig != null:
+		fp_rig.play_swing(_combo_step)
+	AudioDirector.play_sfx(sfx, -1.5, 0.05)
+
+	# Forward combat lunge for snappy Clone Wars swordplay feel
+	var lunge_dir: Vector3 = -global_basis.z
+	lunge_dir.y = 0.0
+	if lunge_dir.length_squared() > 0.01:
+		velocity += lunge_dir.normalized() * (5.2 if is_heavy else 3.2)
+
+
+func _start_block() -> void:
+	is_blocking = true
+	if weapon_mode == WeaponMode.LIGHTSABER:
+		if saber_3p != null and not saber_3p.ignited:
+			saber_3p.set_ignited(true)
+			if fp_rig != null:
+				fp_rig.set_saber_ignited(true)
+		_deflect_window_timer = PERFECT_DEFLECT_WINDOW
+	if fp_rig != null:
+		fp_rig.set_blocking(true)
+	_emit_ui_state()
+
+
+func _end_block() -> void:
+	is_blocking = false
+	if fp_rig != null:
+		fp_rig.set_blocking(false)
+	_emit_ui_state()
+
+
+func get_aim_point(max_dist: float = 120.0) -> Vector3:
+	var cam: Camera3D = get_active_camera()
+	var origin: Vector3 = cam.global_position if cam != null else global_position + Vector3(0, 1.5, 0)
+	var dir: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist)
+	q.collision_mask = (1 << 0) | (1 << 3)
+	q.exclude = [get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	if not hit.is_empty():
+		return hit["position"]
+	return origin + dir * max_dist
+
+
+func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
+	if weapon_mode != WeaponMode.LIGHTSABER or saber_3p == null or not saber_3p.ignited:
+		return false
+	if not is_blocking and _deflect_window_timer <= 0.0:
+		return false
+	# Check frontal deflection cone
+	var to_bolt: Vector3 = (hit_pos - global_position).normalized()
+	var forward: Vector3 = -global_basis.z
+	if forward.dot(to_bolt) < -0.25:
+		return false
+
+	var is_perfect: bool = _deflect_window_timer > 0.0
+	var target_dir: Vector3
+	if is_perfect:
+		target_dir = (get_aim_point(90.0) - hit_pos).normalized()
+	else:
+		# Held block returns bolt loosely along forward aim with slight spread
+		var base_dir: Vector3 = (get_aim_point(60.0) - hit_pos).normalized()
+		target_dir = (base_dir + Vector3(randf_range(-0.08, 0.08), randf_range(-0.06, 0.06), randf_range(-0.08, 0.08))).normalized()
+
+	bolt.deflect(target_dir, self, is_perfect)
+	_deflect_count += 1
+
+	# Pick crisp directional deflect animation alternating sides + height!
+	var local_hit: Vector3 = to_local(hit_pos)
+	var deflect_dir: StringName = &"high_left"
+	if local_hit.y < 1.15:
+		deflect_dir = &"low"
+	elif local_hit.x > 0.08 or (_deflect_count % 2 == 0 and absf(local_hit.x) <= 0.08):
+		deflect_dir = &"high_right"
+	_last_deflect_dir = deflect_dir
+
+	var clip: StringName = &"saber_deflect_high_left"
+	if deflect_dir == &"high_right":
+		clip = &"saber_deflect_high_right"
+	elif deflect_dir == &"low":
+		clip = &"saber_deflect_low"
+
+	if animator != null:
+		animator.play_action_oneshot(clip, false, 0.02, 0.12)
+	if fp_rig != null:
+		fp_rig.play_deflect(deflect_dir)
+	if saber_3p != null:
+		saber_3p.trigger_deflect_flash(hit_pos, is_perfect)
+
+	AudioDirector.play_sfx("saber_deflect_perfect" if is_perfect else "saber_deflect_block", 0.0, 0.06)
+	HitStopManager.hit_stop(0.052 if is_perfect else 0.028)
+	add_trauma(0.45 if is_perfect else 0.22)
+	GameEvents.saber_deflect.emit(hit_pos, is_perfect, deflect_dir)
+	if is_perfect:
+		GameEvents.toast_message.emit("PERFECT DEFLECT!")
+	return true
+
+
+func fire_blaster() -> void:
+	if _blaster_cooldown > 0.0:
+		return
+	_blaster_cooldown = 0.20
+	var cam: Camera3D = get_active_camera()
+	var origin: Vector3 = (cam.global_position if cam != null else global_position + Vector3(0, 1.45, 0)) + (-cam.global_basis.z if cam != null else -global_basis.z) * 0.65
+	var dir: Vector3 = (get_aim_point(100.0) - origin).normalized()
+	var bolt := BlasterBolt.new()
+	get_tree().current_scene.add_child(bolt)
+	bolt.setup(origin, dir, false, 24.0, self, 46.0)
+	if animator != null:
+		animator.play_action_oneshot(&"blaster_fire_recoil", false, 0.02, 0.10)
+	if fp_rig != null:
+		fp_rig.play_blaster_recoil()
+	AudioDirector.play_sfx("blaster_fire", -2.5, 0.05)
+	add_trauma(0.14)
+
+
+func trigger_force_push() -> void:
+	if _force_cooldown > 0.0 or stamina < 20.0:
+		return
+	_force_cooldown = 1.15
+	stamina = maxf(0.0, stamina - 20.0)
+	if animator != null:
+		animator.play_action_oneshot(&"force_push", false, 0.04, 0.16)
+	AudioDirector.play_sfx("force_push", 0.0, 0.04)
+	add_trauma(0.32)
+
+	var fwd: Vector3 = -global_basis.z
+	var origin: Vector3 = global_position + Vector3(0, 1.1, 0)
+	for node in get_tree().get_nodes_in_group("force_pushable"):
+		var target := node as Node3D
+		if target == null or target == self:
+			continue
+		var diff: Vector3 = target.global_position - origin
+		var dist: float = diff.length()
+		if dist > 11.5 or dist < 0.01:
+			continue
+		var dir: Vector3 = diff / dist
+		if fwd.dot(dir) < 0.48:
+			continue
+		var push_vec: Vector3 = (dir + Vector3(0, 0.30, 0)).normalized() * (14.5 * (1.0 - dist / 14.0))
+		if target.has_method("apply_combat_knockback"):
+			target.call("apply_combat_knockback", push_vec)
+		var hc := target.get_node_or_null("HealthComponent") as HealthComponent
+		if hc != null:
+			hc.take_damage(18.0, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
+
+	# Quick Force ripple visual ring
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.25
+	torus.outer_radius = 0.40
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.albedo_color = Color(0.55, 0.85, 1.0, 0.72)
+	rmat.emission_enabled = true
+	rmat.emission = Color(0.45, 0.82, 1.0)
+	rmat.emission_energy_multiplier = 3.5
+	torus.material = rmat
+	ring.mesh = torus
+	get_tree().current_scene.add_child(ring)
+	ring.global_position = origin + fwd * 1.1
+	ring.look_at(ring.global_position + fwd, Vector3.UP)
+	ring.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+	var tw := ring.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(6.5, 6.5, 6.5), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ring, "global_position", origin + fwd * 8.2, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(rmat, "albedo_color:a", 0.0, 0.34)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+func try_dodge_roll() -> bool:
+	if is_rolling or stamina < 22.0:
+		return false
+	stamina = maxf(0.0, stamina - 22.0)
+	is_rolling = true
+	_roll_timer = 0.40
+	health.invulnerable = true
+	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if input_vec.length_squared() > 0.04:
+		_roll_dir = (global_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
+	else:
+		_roll_dir = -global_basis.z
+	if animator != null:
+		animator.play_fullbody_override(&"dodge_roll", 0.42)
+	AudioDirector.play_sfx("dodge_roll", -2.0, 0.05)
+	get_tree().create_timer(0.28).timeout.connect(func() -> void:
+		if is_instance_valid(self) and health != null:
+			health.invulnerable = false)
+	return true
+
+
+func try_grapple() -> bool:
+	var cam: Camera3D = get_active_camera()
+	var origin: Vector3 = cam.global_position if cam != null else global_position + Vector3(0, 1.5, 0)
+	var dir: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * GRAPPLE_RANGE)
+	q.collision_mask = (1 << 0) | (1 << 6)
+	q.exclude = [get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return false
+	_grapple_point = hit["position"]
+	is_grappling = true
+	double_jump_available = true
+	AudioDirector.play_sfx("grapple_fire", -1.5, 0.04)
+	return true
+
+
+func _release_grapple() -> void:
+	is_grappling = false
+	if grapple_beam != null:
+		grapple_beam.visible = false
+
+
+func _physics_process(delta: float) -> void:
+	rotation.y = _yaw
+	if head_pivot != null:
+		head_pivot.rotation.x = _pitch
+
+	# Timers
+	if _deflect_window_timer > 0.0:
+		_deflect_window_timer = maxf(0.0, _deflect_window_timer - delta)
+	if _blaster_cooldown > 0.0:
+		_blaster_cooldown = maxf(0.0, _blaster_cooldown - delta)
+	if _force_cooldown > 0.0:
+		_force_cooldown = maxf(0.0, _force_cooldown - delta)
+	if _combo_reset_timer > 0.0:
+		_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
+		if _combo_reset_timer <= 0.0:
+			_combo_step = 0
+	if _attack_timer > 0.0:
+		_attack_timer = maxf(0.0, _attack_timer - delta)
+		if _attack_timer <= _attack_active_end and saber_3p != null:
+			saber_3p.end_swing()
+		if _attack_timer <= 0.08 and _queued_attack:
+			_queued_attack = false
+			_execute_saber_swing()
+
+	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var wish_dir: Vector3 = (global_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
+	var want_sprint: bool = Input.is_action_pressed("sprint") and not is_blocking and not is_crouching
+	var want_crouch: bool = Input.is_action_pressed("crouch")
+
+	# Crouch / Sprint-Slide
+	if want_crouch and not is_crouching and is_on_floor() and velocity.length() > 7.2 and not is_rolling:
+		is_sliding = true
+		_slide_timer = 0.45
+	is_crouching = want_crouch and not is_rolling
+
+	if is_grappling:
+		var to_anchor: Vector3 = _grapple_point - (global_position + Vector3(0, 1.1, 0))
+		var dist: float = to_anchor.length()
+		if dist < 2.2:
+			_release_grapple()
+			velocity.y = maxf(velocity.y, 4.5)
+		else:
+			velocity = to_anchor.normalized() * GRAPPLE_SPEED
+			_update_grapple_beam()
+	elif is_rolling:
+		_roll_timer -= delta
+		velocity.x = _roll_dir.x * ROLL_SPEED
+		velocity.z = _roll_dir.z * ROLL_SPEED
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		if _roll_timer <= 0.0:
+			is_rolling = false
+			health.invulnerable = false
+	elif is_sliding:
+		_slide_timer -= delta
+		velocity.x = move_toward(velocity.x, 0.0, 9.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
+		if _slide_timer <= 0.0 or not is_on_floor():
+			is_sliding = false
+	else:
+		var speed_tgt: float = CROUCH_SPEED if is_crouching else (SPRINT_SPEED if want_sprint else WALK_SPEED)
+		if is_blocking:
+			speed_tgt *= 0.62
+		var horiz := Vector2(velocity.x, velocity.z)
+		var wish_h := Vector2(wish_dir.x, wish_dir.z) * speed_tgt
+		var accel: float = 14.0 if is_on_floor() else 5.5
+		horiz = horiz.lerp(wish_h, 1.0 - exp(-accel * delta))
+		velocity.x = horiz.x
+		velocity.z = horiz.y
+
+		# Jump / Force Double Jump / Jetpack Flight
+		if is_on_floor():
+			double_jump_available = true
+			jetpack_fuel = minf(max_jetpack_fuel, jetpack_fuel + 36.0 * delta)
+			is_jetpacking = false
+			if Input.is_action_just_pressed("jump"):
+				velocity.y = JUMP_VEL
+				AudioDirector.play_sfx("jump_whoosh", -4.0, 0.05)
+				if animator != null:
+					animator.play_fullbody_override(&"jump_start", 0.25)
+		else:
+			if Input.is_action_just_pressed("jump") and double_jump_available:
+				double_jump_available = false
+				velocity.y = DOUBLE_JUMP_VEL
+				AudioDirector.play_sfx("force_double_jump", -1.5, 0.04)
+				if animator != null:
+					animator.play_fullbody_override(&"double_jump_flip", 0.44)
+			elif Input.is_action_pressed("jump") and not double_jump_available and jetpack_fuel > 4.0:
+				is_jetpacking = true
+				jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
+				velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
+			else:
+				is_jetpacking = false
+				velocity.y -= GRAVITY * delta
+
+	# Stamina regeneration
+	if not is_rolling and not is_blocking:
+		stamina = minf(max_stamina, stamina + 24.0 * delta)
+
+	move_and_slide()
+
+	# Prevent falling out of canyon world
+	if global_position.y < -28.0:
+		respawn_at_start()
+
+	# Jetpack FX & Audio Loop
+	if jetpack_fx != null:
+		jetpack_fx.emitting = is_jetpacking
+	if jetpack_audio != null and jetpack_audio.stream != null:
+		if is_jetpacking and not jetpack_audio.playing:
+			jetpack_audio.play()
+		elif not is_jetpacking and jetpack_audio.playing:
+			jetpack_audio.stop()
+
+	# Footstep cadence
+	var h_speed: float = Vector2(velocity.x, velocity.z).length()
+	if is_on_floor() and h_speed > 1.8 and not is_rolling and not is_sliding:
+		_step_timer -= delta
+		if _step_timer <= 0.0:
+			_step_timer = clampf(0.46 - h_speed * 0.022, 0.22, 0.44)
+			AudioDirector.play_sfx("footstep_sand", -8.0, 0.12)
+
+	_update_locomotion_anim(h_speed, want_sprint)
+
+
+func _update_grapple_beam() -> void:
+	if grapple_beam == null:
+		return
+	grapple_beam.visible = true
+	var start: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
+	var mid: Vector3 = (start + _grapple_point) * 0.5
+	var dist: float = start.distance_to(_grapple_point)
+	grapple_beam.global_position = mid
+	grapple_beam.scale = Vector3(1.0, maxf(0.1, dist), 1.0)
+	var dir: Vector3 = (_grapple_point - start).normalized()
+	if absf(dir.dot(Vector3.UP)) < 0.99:
+		grapple_beam.look_at(_grapple_point, Vector3.UP)
+		grapple_beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+
+
+func _update_locomotion_anim(h_speed: float, sprinting: bool) -> void:
+	if animator == null:
+		return
+	var target: StringName = &"idle_unarmed"
+	if not is_on_floor():
+		target = &"jetpack_hover" if is_jetpacking else &"fall"
+	elif is_crouching:
+		target = &"crouch_walk" if h_speed > 0.6 else &"crouch_idle"
+	elif weapon_mode == WeaponMode.LIGHTSABER and saber_3p != null and saber_3p.ignited:
+		if is_blocking:
+			target = &"saber_block_idle"
+		elif h_speed > 1.2:
+			target = &"saber_run_hold"
+		else:
+			target = &"saber_idle_hold"
+	elif weapon_mode == WeaponMode.BLASTER:
+		target = &"run_unarmed" if h_speed > 1.4 else &"blaster_idle_aim"
+	else:
+		if sprinting and h_speed > 5.0:
+			target = &"sprint"
+		elif h_speed > 1.2:
+			target = &"run_unarmed"
+		else:
+			target = &"idle_unarmed"
+	animator.update_locomotion(target)
+
+
+func _process(delta: float) -> void:
+	var h_speed: float = Vector2(velocity.x, velocity.z).length()
+	if fp_rig != null:
+		fp_rig.update_motion(delta, h_speed, is_on_floor())
+
+	# Dynamic FOV kick on sprint / jetpack / grapple
+	var target_fov_3p: float = 68.0 + (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0)
+	var target_fov_1p: float = 76.0 + (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0)
+	if is_blocking and weapon_mode == WeaponMode.BLASTER:
+		target_fov_3p = 54.0
+		target_fov_1p = 58.0
+	var t_fov: float = 1.0 - exp(-8.0 * delta)
+	if cam_3p != null:
+		cam_3p.fov = lerpf(cam_3p.fov, target_fov_3p, t_fov)
+	if cam_1p != null:
+		cam_1p.fov = lerpf(cam_1p.fov, target_fov_1p, t_fov)
+
+	# Trauma camera shake (real-time decay so shake stays fluid during hit-stop!)
+	if _trauma > 0.0:
+		var real_dt: float = delta / maxf(Engine.time_scale, 0.0001)
+		_trauma = maxf(0.0, _trauma - 1.8 * real_dt)
+		_shake_time += real_dt * 34.0
+		var shake: float = _trauma * _trauma
+		var offset := Vector3(
+			sin(_shake_time * 1.7) * 0.14 * shake,
+			sin(_shake_time * 2.3) * 0.11 * shake,
+			0.0
+		)
+		if cam_3p != null:
+			cam_3p.h_offset = offset.x
+			cam_3p.v_offset = offset.y
+		if cam_1p != null:
+			cam_1p.h_offset = offset.x * 0.5
+			cam_1p.v_offset = offset.y * 0.5
+	else:
+		if cam_3p != null:
+			cam_3p.h_offset = 0.0
+			cam_3p.v_offset = 0.0
+		if cam_1p != null:
+			cam_1p.h_offset = 0.0
+			cam_1p.v_offset = 0.0
+
+	_emit_ui_state()
+
+
+func _emit_ui_state() -> void:
+	if health != null:
+		GameEvents.player_vitals_changed.emit(health.hp, health.max_hp, stamina, max_stamina, jetpack_fuel, max_jetpack_fuel)
+	var wname: String = "LIGHTSABER" if weapon_mode == WeaponMode.LIGHTSABER else "DL-44 BLASTER"
+	var ignited: bool = saber_3p != null and saber_3p.ignited
+	GameEvents.player_weapon_changed.emit(wname, ignited, is_blocking, _deflect_window_timer > 0.0)

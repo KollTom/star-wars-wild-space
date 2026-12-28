@@ -1,0 +1,12 @@
+extends Node
+
+# Central decoupled signal bus for Star Wars: Wild Space.
+
+signal damage_dealt(world_pos: Vector3, amount: int, is_crit: bool, source_tag: String)
+signal hit_confirmed(is_crit: bool)
+signal saber_deflect(world_pos: Vector3, is_perfect: bool, direction: StringName)
+signal player_vitals_changed(hp: float, max_hp: float, stamina: float, max_stamina: float, fuel: float, max_fuel: float)
+signal player_weapon_changed(weapon_name: String, saber_ignited: bool, is_blocking: bool, in_perfect_window: bool)
+signal camera_mode_changed(is_first_person: bool)
+signal toast_message(text: String)
+signal request_shake(trauma: float)

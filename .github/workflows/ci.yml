@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.7.2
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          godot --headless --version
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Check GDScript compile
+        run: godot --headless --path . --script res://tests/check_scripts_compile.gd
+
+      - name: Check shaders compile
+        run: |
+          godot --headless --path . --script res://tests/compile_shaders.gd > shaders.log 2>&1
+          cat shaders.log
+          ! grep -nE "SHADER ERROR|Shader compilation failed" shaders.log
+
+      - name: Check audio buses
+        run: godot --headless --path . --script res://tests/check_audio_buses.gd
+
+      - name: Check Mos Vespera 3D scene
+        run: godot --headless --path . --script res://tests/check_3d_scene.gd -- res://scenes/worlds/kessara/mos_vespera.tscn
+
+      - name: Run headless test suite
+        timeout-minutes: 5
+        run: |
+          godot --headless --path . --script res://tests/test_runner.gd > test.log 2> test.err
+          cat test.log test.err

@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "pipeline": "zero-cost-blender-5.3-mcp + procedural-cc0-audio",
+  "assets": {
+    "assets/audio/saber_ignite.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_retract.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_swing_1.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_swing_2.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_swing_heavy.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_clash_hit.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_deflect_perfect.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_deflect_block.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/blaster_fire.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/blaster_enemy_fire.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/blaster_impact.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/force_push.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/footstep_sand.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/jump_whoosh.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/force_double_jump.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/dodge_roll.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/grapple_fire.wav": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "sfx"
+    },
+    "assets/audio/saber_hum_loop.ogg": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "loop"
+    },
+    "assets/audio/jetpack_loop.ogg": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "loop"
+    },
+    "assets/audio/mos_vespera_ambience.ogg": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "loop"
+    },
+    "assets/audio/cantina_groove.ogg": {
+      "source": "procedural_synthesis",
+      "license": "CC0-1.0",
+      "type": "loop"
+    },
+    "assets/models/characters/droid_gonk.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/characters/hero_exile.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/characters/npc_frontier.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/blaster_frontier.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/lightsaber_hilt.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/canyon_arch_and_mesas.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/landing_pad_and_freighter.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/market_stall.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/moisture_vaporator.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/mos_cantina.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/sandstone_dome_house.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/street_lantern.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/training_turret.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    }
+  }
+}

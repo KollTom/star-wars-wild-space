@@ -1,0 +1,256 @@
+class_name FrontierNPC
+extends CharacterBody3D
+
+# Living Mos Vespera NPCs & combat targets:
+#   CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, RAIDER_ENEMY, TRAINING_TURRET
+
+enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, RAIDER_ENEMY, TRAINING_TURRET }
+
+@export var role: Role = Role.CITIZEN_PATROL
+@export var display_name: String = "Citizen"
+@export var patrol_offsets: Array[Vector3] = []
+@export var fire_interval: float = 2.6
+@export var aggro_range: float = 24.0
+@export var respawn_delay: float = 9.0
+
+const GRAVITY: float = 20.0
+
+var health: HealthComponent
+var anim_player: AnimationPlayer
+var model_root: Node3D
+var _home_pos: Vector3 = Vector3.ZERO
+var _waypoints: Array[Vector3] = []
+var _wp_idx: int = 0
+var _knockback: Vector3 = Vector3.ZERO
+var _fire_timer: float = 1.6
+var _stagger_timer: float = 0.0
+var _telegraph_light: OmniLight3D
+var _telegraphing: bool = false
+var _dead: bool = false
+var _wait_timer: float = 0.0
+
+
+func _ready() -> void:
+	_home_pos = global_position
+	floor_snap_length = 0.25
+	add_to_group("force_pushable")
+
+	if role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET:
+		collision_layer = 1 << 3  # layer 4: enemy
+		collision_mask = (1 << 0) | (1 << 1)
+	else:
+		collision_layer = 1 << 2  # layer 3: npc_friendly
+		collision_mask = 1 << 0
+
+	health = get_node_or_null("HealthComponent") as HealthComponent
+	if health == null:
+		health = HealthComponent.new()
+		health.name = "HealthComponent"
+		health.max_hp = 90.0 if role == Role.RAIDER_ENEMY else (75.0 if role == Role.TRAINING_TURRET else 999.0)
+		add_child(health)
+	health.damaged.connect(_on_damaged)
+	health.died.connect(_on_died)
+
+	_build_visual()
+	for off in patrol_offsets:
+		_waypoints.append(_home_pos + off)
+	_fire_timer = randf_range(1.1, fire_interval)
+
+
+func _build_visual() -> void:
+	var model_path: String = "res://assets/models/characters/npc_frontier.glb"
+	if role == Role.GONK_DROID:
+		model_path = "res://assets/models/characters/droid_gonk.glb"
+	elif role == Role.TRAINING_TURRET:
+		model_path = "res://assets/models/worlds/mos_vespera/training_turret.glb"
+
+	var ps := load(model_path) as PackedScene
+	if ps != null:
+		model_root = ps.instantiate() as Node3D
+		add_child(model_root)
+		var aps: Array = model_root.find_children("*", "AnimationPlayer", true, false)
+		if not aps.is_empty():
+			anim_player = aps[0] as AnimationPlayer
+			_set_loop("idle")
+			_set_loop("walk")
+			_set_loop("talk")
+			_set_loop("aim_blaster")
+
+	# Muzzle charge telegraph light so player can read & time Perfect Deflects!
+	if role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET:
+		_telegraph_light = OmniLight3D.new()
+		_telegraph_light.position = Vector3(0.0, 1.55, -0.55)
+		_telegraph_light.light_color = Color(1.0, 0.24, 0.14)
+		_telegraph_light.light_energy = 0.0
+		_telegraph_light.omni_range = 3.2
+		_telegraph_light.shadow_enabled = false
+		add_child(_telegraph_light)
+
+	_play_anim(&"talk" if role == Role.CANTINA_PATRON else &"idle")
+
+
+func _set_loop(clip_name: String) -> void:
+	if anim_player == null:
+		return
+	for lib_name in anim_player.get_animation_library_list():
+		var lib: AnimationLibrary = anim_player.get_animation_library(lib_name)
+		if lib.has_animation(clip_name):
+			lib.get_animation(clip_name).loop_mode = Animation.LOOP_LINEAR
+
+
+func _play_anim(clip_name: StringName) -> void:
+	if anim_player == null or not anim_player.has_animation(clip_name):
+		return
+	if anim_player.current_animation != String(clip_name):
+		anim_player.play(clip_name, 0.15)
+
+
+func apply_combat_knockback(impulse: Vector3) -> void:
+	if role == Role.TRAINING_TURRET:
+		return
+	_knockback += impulse
+	if _knockback.length() > 16.0:
+		_knockback = _knockback.normalized() * 16.0
+
+
+func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, _src: String) -> void:
+	if _dead:
+		return
+	_stagger_timer = 0.36
+	_telegraphing = false
+	if _telegraph_light != null:
+		_telegraph_light.light_energy = 0.0
+	if role == Role.RAIDER_ENEMY or role == Role.CITIZEN_PATROL:
+		_play_anim(&"hit_stagger")
+
+
+func _on_died() -> void:
+	_dead = true
+	_telegraphing = false
+	if _telegraph_light != null:
+		_telegraph_light.light_energy = 0.0
+	collision_layer = 0
+	if role == Role.RAIDER_ENEMY:
+		_play_anim(&"defeated")
+	elif role == Role.TRAINING_TURRET and model_root != null:
+		var tw := create_tween()
+		tw.tween_property(model_root, "scale", Vector3(0.15, 0.15, 0.15), 0.25)
+	get_tree().create_timer(respawn_delay).timeout.connect(func() -> void:
+		if is_instance_valid(self):
+			_respawn())
+
+
+func _respawn() -> void:
+	_dead = false
+	global_position = _home_pos
+	velocity = Vector3.ZERO
+	_knockback = Vector3.ZERO
+	collision_layer = (1 << 3) if (role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET) else (1 << 2)
+	health.reset()
+	if model_root != null:
+		model_root.scale = Vector3.ONE
+	_play_anim(&"idle")
+	_fire_timer = randf_range(1.2, fire_interval)
+
+
+func _physics_process(delta: float) -> void:
+	if _dead:
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+			move_and_slide()
+		return
+
+	if _stagger_timer > 0.0:
+		_stagger_timer = maxf(0.0, _stagger_timer - delta)
+
+	if role == Role.TRAINING_TURRET:
+		_tick_combat(delta)
+		return
+
+	# Gravity + Knockback decay
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	_knockback = _knockback.move_toward(Vector3.ZERO, 22.0 * delta)
+
+	var move_v := Vector3.ZERO
+	if _stagger_timer <= 0.0:
+		if (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID) and not _waypoints.is_empty():
+			if _wait_timer > 0.0:
+				_wait_timer -= delta
+				_play_anim(&"idle")
+			else:
+				var tgt: Vector3 = _waypoints[_wp_idx]
+				var to_wp: Vector3 = tgt - global_position
+				to_wp.y = 0.0
+				if to_wp.length() < 0.7:
+					_wp_idx = (_wp_idx + 1) % _waypoints.size()
+					_wait_timer = randf_range(1.4, 3.0)
+				else:
+					var spd: float = 1.4 if role == Role.GONK_DROID else 2.2
+					var dir: Vector3 = to_wp.normalized()
+					move_v = dir * spd
+					_face_dir(dir, delta)
+					_play_anim(&"walk")
+		elif role == Role.RAIDER_ENEMY:
+			_tick_combat(delta)
+		else:
+			_play_anim(&"talk" if role == Role.CANTINA_PATRON else &"idle")
+
+	velocity.x = move_v.x + _knockback.x
+	velocity.z = move_v.z + _knockback.z
+	if _knockback.y > 0.2:
+		velocity.y = maxf(velocity.y, _knockback.y)
+		_knockback.y = 0.0
+	move_and_slide()
+
+
+func _tick_combat(delta: float) -> void:
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if player == null:
+		return
+	var diff: Vector3 = player.global_position - global_position
+	var flat_dist: float = Vector2(diff.x, diff.z).length()
+	if flat_dist > aggro_range:
+		_telegraphing = false
+		if _telegraph_light != null:
+			_telegraph_light.light_energy = 0.0
+		if role == Role.RAIDER_ENEMY:
+			_play_anim(&"idle")
+		return
+
+	var face_d := Vector3(diff.x, 0.0, diff.z).normalized()
+	_face_dir(face_d, delta)
+	if role == Role.RAIDER_ENEMY and _stagger_timer <= 0.0:
+		_play_anim(&"aim_blaster")
+
+	_fire_timer -= delta
+	if _fire_timer <= 0.45 and _fire_timer > 0.0 and not _telegraphing:
+		_telegraphing = true
+		if _telegraph_light != null:
+			_telegraph_light.light_energy = 3.2
+	elif _fire_timer <= 0.0:
+		_telegraphing = false
+		if _telegraph_light != null:
+			_telegraph_light.light_energy = 0.0
+		_fire_timer = fire_interval + randf_range(-0.35, 0.45)
+		_shoot_at(player)
+
+
+func _shoot_at(player: Node3D) -> void:
+	var muzzle_y: float = 1.68 if role == Role.TRAINING_TURRET else 1.38
+	var origin: Vector3 = global_position + Vector3(0.0, muzzle_y, 0.0) + (-global_basis.z * 0.65)
+	var target: Vector3 = player.global_position + Vector3(0.0, 1.28, 0.0)
+	var dir: Vector3 = (target - origin).normalized()
+	var bolt := BlasterBolt.new()
+	get_tree().current_scene.add_child(bolt)
+	bolt.setup(origin, dir, true, 12.0, self, 26.0)
+	AudioDirector.play_sfx_3d("blaster_enemy_fire", origin, -4.5, 0.08, 42.0)
+	if role == Role.RAIDER_ENEMY:
+		_play_anim(&"shoot_recoil")
+
+
+func _face_dir(dir: Vector3, delta: float) -> void:
+	if dir.length_squared() < 0.001:
+		return
+	var target_yaw: float = atan2(-dir.x, -dir.z)
+	rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-7.0 * delta))
