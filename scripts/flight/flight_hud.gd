@@ -6,6 +6,9 @@ extends CanvasLayer
 
 signal jump_planet_requested(planet_id: String)
 signal main_menu_requested()
+signal reset_character_requested()
+signal dev_action_requested(action_id: String)
+signal surface_map_requested()
 
 const COL_BG := Color(0.06, 0.058, 0.055, 0.72)
 const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.16)
@@ -34,6 +37,8 @@ var _pause_backdrop: ColorRect
 var _pause_panel: PanelContainer
 var _pause_settings: SettingsPanel
 var _pause_resume_btn: Button
+var _pause_dev_btn: Button
+var _dev_panel: PanelContainer
 var _hyperspace_rect: ColorRect
 var _is_landed_state: bool = false
 var _flight_phase_label: String = "Orbit"
@@ -45,10 +50,12 @@ var _warning_lbl: Label
 
 # 3D Spherical Holo-Radar SubViewport
 var _radar_vp: SubViewport
+var _radar_holder: PanelContainer
 var _radar_blips_root: Node3D
 var _ship_ref: SixDofShip
 var _active_cam_override: Camera3D
 var _telemetry: Dictionary = {}
+var _orbital_waypoints: Array[Dictionary] = []
 var _map_open: bool = false
 var _paused: bool = false
 var _is_turret_mode: bool = false
@@ -67,6 +74,12 @@ func bind_ship(ship: SixDofShip) -> void:
 	_ship_ref = ship
 	if ship != null and not ship.flight_telemetry.is_connected(_on_telemetry):
 		ship.flight_telemetry.connect(_on_telemetry)
+	if ship != null and _radar_vp != null:
+		ship.set_radar_texture(_radar_vp.get_texture())
+
+
+func get_radar_texture() -> ViewportTexture:
+	return _radar_vp.get_texture() if _radar_vp != null else null
 
 
 func set_camera_override(cam: Camera3D) -> void:
@@ -97,7 +110,7 @@ func _refresh_hint_label() -> void:
 	elif _is_landed_state:
 		_hint_lbl.text = "Space Liftoff · W/S Throttle · G Gear · V 1P/3P · F Exit · M Astrogation · Esc Menu"
 	else:
-		_hint_lbl.text = "W/S Thr · Q/E Roll · G Gear · Z Coupled/Decoupled · Shift Boost · V Cam · F Exit · M Map"
+		_hint_lbl.text = "W/S Speed (0-100%) · Mouse Roll/Pitch · A/D Yaw · P Autopilot · G Gear · F Exit · M Map"
 
 
 func set_planet_label(planet_name: String, planet_id: String = "") -> void:
@@ -311,27 +324,29 @@ func _build_ui() -> void:
 	_hint_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	bot_l.add_child(_hint_lbl)
 
-	# CENTER: 3D Spherical Holographic Radar Orb
-	var radar_holder := PanelContainer.new()
-	radar_holder.name = "SphericalRadarPanel"
-	radar_holder.custom_minimum_size = Vector2(124, 124)
-	radar_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	radar_holder.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.06, 0.08, 0.68), Color(0.28, 0.84, 1.0, 0.35), 62, 4))
-	bot.add_child(radar_holder)
-
-	var rpc := SubViewportContainer.new()
-	rpc.custom_minimum_size = Vector2(114, 114)
-	rpc.stretch = true
-	rpc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	radar_holder.add_child(rpc)
+	# CENTER: 3D Spherical Holographic Radar Orb (SubViewport lives on HUD root so 3D cockpit screen stays live even when 2D orb hides in 1P!)
+	_radar_holder = PanelContainer.new()
+	_radar_holder.name = "SphericalRadarPanel"
+	_radar_holder.custom_minimum_size = Vector2(124, 124)
+	_radar_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_holder.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.06, 0.08, 0.68), Color(0.28, 0.84, 1.0, 0.35), 62, 4))
+	bot.add_child(_radar_holder)
 
 	_radar_vp = SubViewport.new()
-	_radar_vp.size = Vector2i(114, 114)
+	_radar_vp.size = Vector2i(256, 256)
 	_radar_vp.own_world_3d = true
 	_radar_vp.transparent_bg = true
 	_radar_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	rpc.add_child(_radar_vp)
+	add_child(_radar_vp)
 	_build_radar_world()
+
+	var rpc := TextureRect.new()
+	rpc.custom_minimum_size = Vector2(114, 114)
+	rpc.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rpc.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rpc.texture = _radar_vp.get_texture()
+	rpc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_holder.add_child(rpc)
 
 	# RIGHT: Hull / Shield / Torpedoes / Power Router
 	var bot_r := VBoxContainer.new()
@@ -434,20 +449,32 @@ func _build_radar_world() -> void:
 
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.albedo_color = Color(0.24, 0.80, 1.0, 0.55)
+	ring_mat.albedo_color = Color(0.24, 0.86, 0.92, 0.58)
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
-	for rot_deg in [Vector3.ZERO, Vector3(90, 0, 0), Vector3(0, 0, 90)]:
+	for rot_deg in [Vector3.ZERO, Vector3(90, 0, 0), Vector3(0, 0, 90), Vector3(0, 45, 90), Vector3(0, -45, 90)]:
 		var torus := MeshInstance3D.new()
 		var tm := TorusMesh.new()
 		tm.inner_radius = 0.78
-		tm.outer_radius = 0.81
-		tm.rings = 24
+		tm.outer_radius = 0.805
+		tm.rings = 28
 		tm.ring_segments = 6
 		tm.material = ring_mat
 		torus.mesh = tm
 		torus.rotation_degrees = rot_deg
 		_radar_vp.add_child(torus)
+
+	# Equatorial disc concentric range rings (concept_04 spherical tactical orb!)
+	for r_ring in [0.28, 0.52]:
+		var eq := MeshInstance3D.new()
+		var em := TorusMesh.new()
+		em.inner_radius = r_ring - 0.012
+		em.outer_radius = r_ring + 0.012
+		em.rings = 28
+		em.ring_segments = 5
+		em.material = ring_mat
+		eq.mesh = em
+		_radar_vp.add_child(eq)
 
 	var me := MeshInstance3D.new()
 	var cone := CylinderMesh.new()
@@ -506,6 +533,19 @@ func _build_pause_menu() -> void:
 		_pause_settings.grab_initial_focus())
 	pv.add_child(settings_btn)
 
+	var reset_btn := _make_menu_btn("Reset character")
+	reset_btn.pressed.connect(func() -> void:
+		_set_paused(false)
+		reset_character_requested.emit())
+	pv.add_child(reset_btn)
+
+	_pause_dev_btn = _make_menu_btn("Developer tools [F9]")
+	_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
+	_pause_dev_btn.pressed.connect(func() -> void:
+		_pause_panel.visible = false
+		_dev_panel.visible = true)
+	pv.add_child(_pause_dev_btn)
+
 	var menu_btn := _make_menu_btn("Main menu")
 	menu_btn.pressed.connect(func() -> void:
 		_set_paused(false)
@@ -522,27 +562,77 @@ func _build_pause_menu() -> void:
 	_pause_settings.closed.connect(func() -> void:
 		_pause_settings.visible = false
 		_pause_panel.visible = true
+		if _pause_dev_btn != null:
+			_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 		if _pause_resume_btn != null:
 			_pause_resume_btn.grab_focus())
 	pcenter.add_child(_pause_settings)
+
+	_dev_panel = PanelContainer.new()
+	_dev_panel.visible = false
+	_dev_panel.add_theme_stylebox_override("panel", _make_style(Color(0.09, 0.08, 0.06, 0.98), COL_ACCENT, 10, 14))
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 6)
+	_dev_panel.add_child(dv)
+	for entry in [
+		["Toggle Unlock All Studio & Outfitter", "unlock_all"],
+		["+1000 XP", "add_xp"],
+		["Max Level (Lvl 30 + 20 Attr Pts)", "max_level"],
+		["Unlock All Force Training (Rank 4)", "max_force"],
+		["+5000 Credits & +50 All Materials", "grant_mats"],
+		["Toggle God Mode", "god_mode"],
+		["Clear Imperial Heat", "clear_heat"],
+		["Repair & Recall Ship to Pad", "repair_ship"],
+	]:
+		var db := _make_menu_btn(entry[0])
+		db.custom_minimum_size = Vector2(280, 30)
+		var aid: String = entry[1]
+		db.pressed.connect(func() -> void: dev_action_requested.emit(aid))
+		dv.add_child(db)
+	var dback := _make_menu_btn("Back")
+	dback.custom_minimum_size = Vector2(280, 32)
+	dback.pressed.connect(func() -> void:
+		_dev_panel.visible = false
+		_pause_panel.visible = true)
+	dv.add_child(dback)
+	pcenter.add_child(_dev_panel)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).physical_keycode == KEY_F9:
+		if GameSettings != null and GameSettings.dev_mode:
+			if not _paused:
+				_set_paused(true)
+			_pause_panel.visible = false
+			_pause_settings.visible = false
+			_dev_panel.visible = true
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("pause_menu"):
 		if _map_open:
 			_set_map_open(false)
+		elif _paused and _dev_panel != null and _dev_panel.visible:
+			_dev_panel.visible = false
+			_pause_panel.visible = true
+			if _pause_resume_btn != null:
+				_pause_resume_btn.grab_focus()
 		elif _paused and _pause_settings != null and _pause_settings.visible:
 			_pause_settings.visible = false
 			_pause_panel.visible = true
+			if _pause_dev_btn != null:
+				_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 			if _pause_resume_btn != null:
 				_pause_resume_btn.grab_focus()
 		else:
 			_set_paused(not _paused)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("galaxy_map") and not _paused:
-		_set_map_open(not _map_open)
+		if not _map_open and float(_telemetry.get("altitude", 0.0)) < 220.0:
+			surface_map_requested.emit()
+		else:
+			_set_map_open(not _map_open)
 		get_viewport().set_input_as_handled()
 
 
@@ -550,8 +640,13 @@ func _set_paused(p: bool) -> void:
 	_paused = p
 	if _pause_backdrop != null:
 		_pause_backdrop.visible = p
-	if not p and _pause_settings != null:
-		_pause_settings.visible = false
+	if _pause_dev_btn != null:
+		_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
+	if not p:
+		if _pause_settings != null:
+			_pause_settings.visible = false
+		if _dev_panel != null:
+			_dev_panel.visible = false
 		_pause_panel.visible = true
 	if _ship_ref != null:
 		_ship_ref.controls_locked = p or _map_open or _is_turret_mode
@@ -579,6 +674,10 @@ func set_atmo_veil_color(col: Color) -> void:
 		_atmo_veil_mat.set_shader_parameter("veil_color", Vector3(col.r, col.g, col.b))
 
 
+func set_orbital_waypoints(waypoints: Array[Dictionary]) -> void:
+	_orbital_waypoints = waypoints
+
+
 func _on_telemetry(data: Dictionary) -> void:
 	_telemetry = data
 	_ship_lbl.text = str(data.get("ship_name", "Starfighter"))
@@ -588,12 +687,16 @@ func _on_telemetry(data: Dictionary) -> void:
 		int(round(float(data.get("throttle", 0.0)) * 100.0)),
 		float(data.get("altitude", 0.0)),
 	]
+	if _radar_holder != null:
+		var hide_2d_radar: bool = (_ship_ref != null and _ship_ref.is_cockpit_cam and not _is_turret_mode)
+		_radar_holder.modulate.a = 0.0 if hide_2d_radar else 1.0
 	if _sim_status_lbl != null:
 		var g_txt: String = "GEAR DOWN" if bool(data.get("gear_down", false)) else "GEAR UP"
-		var c_txt: String = "COUPLED" if bool(data.get("coupled_mode", true)) else "DECOUPLED"
+		var c_txt: String = "AP HOLD" if bool(data.get("autopilot_enabled", false)) else "AP OFF"
+		var mode_txt: String = "SIM ROLL" if (GameSettings == null or GameSettings.flight_mouse_roll) else "YAW MODE"
 		var vsi: float = float(data.get("vsi", 0.0))
 		var aoa: float = float(data.get("aoa_deg", 0.0))
-		_sim_status_lbl.text = "%s · %s · VSI %+.1f · AoA %.0f°" % [g_txt, c_txt, vsi, aoa]
+		_sim_status_lbl.text = "%s · %s · %s · VSI %+.1f · AoA %.0f°" % [g_txt, c_txt, mode_txt, vsi, aoa]
 	if _atmo_veil_rect != null and _atmo_veil_mat != null:
 		var veil: float = float(data.get("atmo_veil", 0.0))
 		var heat: float = float(data.get("reentry_heat", 0.0))
@@ -674,6 +777,33 @@ func _draw_vectors() -> void:
 				_vector_layer.draw_arc(lp, 9.0, 0.0, TAU, 18, COL_RED, 1.8)
 				_vector_layer.draw_line(sp, lp, Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.45), 1.1)
 
+	# Diegetic Interplanetary Corridor Waypoint Diamonds in High Orbit
+	if cam != null and not _orbital_waypoints.is_empty():
+		var font: Font = ThemeDB.fallback_font
+		var pad_b := 48.0
+		for wp in _orbital_waypoints:
+			var wpos: Vector3 = wp["pos"]
+			var pname: String = str(wp["name"]).to_upper()
+			var dist_m: float = float(wp["dist"])
+			var wcol: Color = wp["color"]
+			var behind: bool = cam.is_position_behind(wpos)
+			var sp: Vector2 = cam.unproject_position(wpos)
+			if behind:
+				sp = sz - sp
+			sp.x = clampf(sp.x, pad_b, sz.x - pad_b)
+			sp.y = clampf(sp.y, pad_b, sz.y - pad_b - 68.0)
+			var dr: float = 10.0
+			_vector_layer.draw_polyline(PackedVector2Array([
+				sp + Vector2(0, -dr), sp + Vector2(dr, 0), sp + Vector2(0, dr), sp + Vector2(-dr, 0), sp + Vector2(0, -dr)
+			]), Color(wcol.r, wcol.g, wcol.b, 0.88), 1.6)
+			if font != null:
+				var dist_txt: String = "%.1fkm" % (dist_m / 1000.0) if dist_m >= 1000.0 else "%.0fm" % dist_m
+				var label_txt: String = "%s · %s" % [pname, dist_txt]
+				var tsz: Vector2 = font.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+				var tpos: Vector2 = sp + Vector2(-tsz.x * 0.5, -18.0)
+				_vector_layer.draw_rect(Rect2(tpos.x - 5.0, tpos.y - 11.0, tsz.x + 10.0, 15.0), Color(0.04, 0.04, 0.05, 0.78), true)
+				_vector_layer.draw_string(font, tpos, label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(wcol.r, wcol.g, wcol.b, 1.0).lightened(0.28))
+
 
 func _update_3d_radar() -> void:
 	if _radar_blips_root == null or _ship_ref == null:
@@ -686,11 +816,19 @@ func _update_3d_radar() -> void:
 	var max_r: float = 280.0
 	var bmat := StandardMaterial3D.new()
 	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bmat.albedo_color = COL_RED
+	bmat.albedo_color = COL_ACCENT
+	var stalk_mat := StandardMaterial3D.new()
+	stalk_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	stalk_mat.albedo_color = Color(0.95, 0.68, 0.24, 0.78)
+	stalk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var sp_mesh := SphereMesh.new()
-	sp_mesh.radius = 0.055
-	sp_mesh.height = 0.11
+	sp_mesh.radius = 0.062
+	sp_mesh.height = 0.124
 	sp_mesh.material = bmat
+	var foot_mesh := SphereMesh.new()
+	foot_mesh.radius = 0.024
+	foot_mesh.height = 0.048
+	foot_mesh.material = stalk_mat
 
 	for node in get_tree().get_nodes_in_group("enemy_starfighters"):
 		var e := node as Node3D
@@ -704,6 +842,23 @@ func _update_3d_radar() -> void:
 		blip.mesh = sp_mesh
 		blip.position = p
 		_radar_blips_root.add_child(blip)
+		# Vertical elevation stalk connecting blip to equatorial plane (concept_04 signature!)
+		var h_abs: float = absf(p.y)
+		if h_abs > 0.03:
+			var stalk := MeshInstance3D.new()
+			var sm := CylinderMesh.new()
+			sm.top_radius = 0.011
+			sm.bottom_radius = 0.011
+			sm.height = h_abs
+			sm.radial_segments = 5
+			sm.material = stalk_mat
+			stalk.mesh = sm
+			stalk.position = Vector3(p.x, p.y * 0.5, p.z)
+			_radar_blips_root.add_child(stalk)
+			var foot := MeshInstance3D.new()
+			foot.mesh = foot_mesh
+			foot.position = Vector3(p.x, 0.0, p.z)
+			_radar_blips_root.add_child(foot)
 
 
 func _show_toast(text: String) -> void:

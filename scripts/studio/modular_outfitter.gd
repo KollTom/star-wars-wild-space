@@ -25,6 +25,7 @@ var _tpl_box: VBoxContainer
 var _slots_box: VBoxContainer
 var _stats_lbl: Label
 var _recipe_lbl: Label
+var _lock_lbl: Label
 var _apply_btn: Button
 var _preview_vp: SubViewport
 var _preview_pivot: Node3D
@@ -60,6 +61,14 @@ func _effective_eng_level() -> int:
 	if _hero_ref != null and _hero_ref.stats != null:
 		return int(_hero_ref.stats.get_derived()["effective_eng_level"])
 	return 1
+
+
+func _is_unlocked(req_level: int) -> bool:
+	if sandbox_mode:
+		return true
+	if GameSettings != null and GameSettings.dev_mode and GameSettings.dev_unlock_all:
+		return true
+	return _effective_eng_level() >= req_level
 
 
 func _make_style(bg: Color, border: Color = COL_HAIRLINE, rad: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxFlat:
@@ -202,6 +211,14 @@ func _build_ui() -> void:
 	_recipe_lbl.add_theme_color_override("font_color", COL_MUTED)
 	right_outer.add_child(_recipe_lbl)
 
+	_lock_lbl = Label.new()
+	_lock_lbl.name = "OutfitterLockBanner"
+	_lock_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lock_lbl.add_theme_font_size_override("font_size", 11)
+	_lock_lbl.add_theme_color_override("font_color", Color(0.95, 0.44, 0.30))
+	_lock_lbl.visible = false
+	right_outer.add_child(_lock_lbl)
+
 	_apply_btn = Button.new()
 	_apply_btn.text = "Apply & equip"
 	_apply_btn.custom_minimum_size = Vector2(0, 34)
@@ -316,14 +333,13 @@ func select_category(cat: String) -> void:
 
 func select_template(template_id: String) -> void:
 	var tpl: Dictionary = ModularCatalog.get_template(active_category, template_id)
-	var eng: int = _effective_eng_level()
-	if not sandbox_mode and eng < int(tpl.get("req_level", 1)):
-		GameEvents.toast_message.emit("Unlocks at Eng Lvl %d" % int(tpl["req_level"]))
-		return
 	active_template_id = str(tpl["id"])
 	equipped_parts.clear()
 	_rebuild_preview_model()
 	_refresh_all()
+	var req: int = int(tpl.get("req_level", 1))
+	if not _is_unlocked(req):
+		GameEvents.toast_message.emit("Previewing %s — unlocks at Eng Lvl %d" % [str(tpl.get("name", "item")), req])
 
 
 func attach_part(slot_id: String, part_id: String, animate: bool = true) -> bool:
@@ -333,13 +349,12 @@ func attach_part(slot_id: String, part_id: String, animate: bool = true) -> bool
 			continue
 		for opt in (hp["options"] as Array):
 			if str(opt["id"]) == part_id:
-				var eng: int = _effective_eng_level()
-				if not sandbox_mode and eng < int(opt.get("req_level", 1)):
-					GameEvents.toast_message.emit("Upgrade unlocks at Eng Lvl %d" % int(opt["req_level"]))
-					return false
 				equipped_parts[slot_id] = part_id
 				_snap_part_3d(slot_id, opt, hp["pos"], hp["normal"], animate)
 				_refresh_slots_and_stats()
+				var req: int = int(opt.get("req_level", 1))
+				if not _is_unlocked(req):
+					GameEvents.toast_message.emit("Previewing %s — unlocks at Eng Lvl %d" % [str(opt.get("label", "part")), req])
 				return true
 	return false
 
@@ -419,7 +434,7 @@ func _refresh_all() -> void:
 	for t in ModularCatalog.get_templates(active_category):
 		var tid: String = str(t["id"])
 		var req: int = int(t.get("req_level", 1))
-		var ok: bool = sandbox_mode or eng >= req
+		var ok: bool = _is_unlocked(req)
 		var b := Button.new()
 		b.text = str(t["name"]) if ok else "%s [L%d]" % [str(t["name"]), req]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -449,7 +464,7 @@ func _refresh_slots_and_stats() -> void:
 		for opt in (hp["options"] as Array):
 			var oid: String = str(opt["id"])
 			var req: int = int(opt.get("req_level", 1))
-			var ok: bool = sandbox_mode or eng >= req
+			var ok: bool = _is_unlocked(req)
 			var b := Button.new()
 			b.text = ("%s" % str(opt["label"])) if ok else "%s [L%d]" % [str(opt["label"]), req]
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -480,11 +495,29 @@ func _refresh_slots_and_stats() -> void:
 			rparts.append("%s: %d" % [str(k).capitalize(), int(rec[k])])
 	_recipe_lbl.text = ("Cost: " + " · ".join(rparts)) if not rparts.is_empty() else "Cost: Free"
 
+	var max_req: int = int(tpl.get("req_level", 1))
+	for hp in (tpl.get("hardpoints", []) as Array):
+		var cid: String = str(equipped_parts.get(str(hp["slot"]), ""))
+		if cid == "":
+			continue
+		for opt in (hp["options"] as Array):
+			if str(opt["id"]) == cid:
+				max_req = maxi(max_req, int(opt.get("req_level", 1)))
+				break
+	var can_apply: bool = _is_unlocked(max_req)
+	if _lock_lbl != null:
+		_lock_lbl.visible = not can_apply
+		_lock_lbl.text = "Preview only — requires Eng Lvl %d (or Dev Mode unlock)." % max_req
+	if _apply_btn != null:
+		_apply_btn.disabled = not can_apply
+		_apply_btn.text = "Apply & equip" if can_apply else "Locked [Eng Lvl %d]" % max_req
+
 
 func _on_apply_pressed() -> void:
 	var int_val: int = _hero_ref.stats.get_attr("int") if (_hero_ref != null and _hero_ref.stats != null) else 3
 	var stats: Dictionary = ModularCatalog.compute_loadout_stats(active_category, active_template_id, equipped_parts, int_val)
-	if not sandbox_mode and _hero_ref != null and _hero_ref.stats != null:
+	var dev_free: bool = (GameSettings != null and GameSettings.is_dev_unlock_active())
+	if not sandbox_mode and not dev_free and _hero_ref != null and _hero_ref.stats != null:
 		if not _hero_ref.stats.consume_resources(stats["recipe"]):
 			GameEvents.toast_message.emit("Not enough materials — gather ore or buy at vendor")
 			return

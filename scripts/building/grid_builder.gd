@@ -41,6 +41,8 @@ func _ready() -> void:
 	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gmat.albedo_color = Color(0.28, 0.86, 1.0, 0.42)
 	_ghost_mesh.material_override = gmat
+	_ghost_mesh.extra_cull_margin = 150.0
+	CurvedWorldHelper.apply_recursive(_ghost_mesh)
 	add_child(_ghost_mesh)
 	_update_ghost_shape()
 
@@ -209,6 +211,7 @@ func _spawn_piece_node(d: Dictionary) -> void:
 		sb.add_child(ol)
 
 	_struct_root.add_child(sb)
+	CurvedWorldHelper.apply_recursive(sb)
 	_placed_nodes[pid] = sb
 	if ptype == "turret":
 		_turret_nodes.append(sb)

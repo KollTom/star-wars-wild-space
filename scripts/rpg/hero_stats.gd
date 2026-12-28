@@ -87,6 +87,8 @@ var discovered_materials: PackedStringArray = PackedStringArray(["durasteel", "c
 var seen_studio_guides: PackedStringArray = PackedStringArray()
 var gear_inventory: Array[Dictionary] = []
 var equipped_gear: Dictionary = {"weapon": {}, "helmet": {}, "armor": {}}
+var kyber_id: String = "cobalt"
+var appearance: Dictionary = HeroAppearance.default_appearance()
 
 # List of {source: String, stat: String, op: String ("add"|"mul"), value: float}
 var _modifiers: Array[Dictionary] = []
@@ -215,6 +217,12 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 			if sd is Dictionary:
 				equipped_gear[slot] = (sd as Dictionary).duplicate(true)
 
+	kyber_id = str(hero_data.get("kyber_id", "cobalt"))
+	if not HeroAppearance.KYBER_SWATCHES.has(kyber_id):
+		kyber_id = "cobalt"
+	appearance = HeroAppearance.sanitize(hero_data.get("appearance", null), kyber_id)
+	kyber_id = str(appearance["kyber_id"])
+
 
 func to_progress_dict() -> Dictionary:
 	var disc_arr: Array[String] = []
@@ -244,6 +252,8 @@ func to_progress_dict() -> Dictionary:
 		"seen_studio_guides": guides_arr,
 		"gear_inventory": inv_arr,
 		"equipped_gear": equipped_gear.duplicate(true),
+		"kyber_id": kyber_id,
+		"appearance": appearance.duplicate(true),
 	}
 
 

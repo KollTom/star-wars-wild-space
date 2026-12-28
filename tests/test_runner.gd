@@ -73,6 +73,19 @@ func run_all() -> void:
 		"test_flight_sim_aerodynamics_gear_and_decoupled",
 		"test_hover_speeder_suspension_and_crash_explosion",
 		"test_seamless_atmo_transition_and_planet_sphere",
+		"test_flight_sim_roll_autopilot_gravity_and_breakup",
+		"test_periodic_kessara_terrain_wrap_and_surface_map",
+		"test_mos_vespera_turret_clearance_los_and_solid_props",
+		"test_dev_mode_reset_and_studio_preview_switch",
+		"test_aerial_plunge_and_1p_gloved_hands",
+		"test_crash_after_exit_pilot_seat_respawn_unlocked",
+		"test_toroidal_wrap_continuity_and_fast_terrain_build",
+		"test_uniform_curved_world_materials",
+		"test_ship_speeds_gravity_and_rich_orbit_travel",
+		"test_character_customization_appearance_persistence_and_coop_sync",
+		"test_curved_world_complete_coverage",
+		"test_planetary_flight_gravity_low_vs_high_speed",
+		"test_m62_aaa_ships_cockpits_capital_and_speeders",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -501,7 +514,7 @@ func test_custom_weapon_equip_hides_stock_and_aligns() -> bool:
 func test_ship_catalog_power_router_and_lead_computer() -> bool:
 	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
 	var order: PackedStringArray = cat.get("ORDER")
-	assert_eq(order.size(), 8, "8 iconic ships registered in ShipCatalog")
+	assert_eq(order.size(), 11, "11 iconic ships registered in ShipCatalog (8 core + 3 capital)")
 	for sid in order:
 		var spec: Dictionary = cat.call("get_spec", sid)
 		assert_true(ResourceLoader.exists(str(spec["model_path"])), "ship GLB exists: %s" % sid)
@@ -666,12 +679,14 @@ func test_solid_parked_ship_collider_and_flush_y() -> bool:
 	var bodies: Array = parked.find_children("*", "StaticBody3D", true, false)
 	assert_true(not bodies.is_empty(), "parked ship has solid StaticBody3D trimesh collider(s)")
 	assert_true(parked.find_child("BoardingRamp", true, false) != null, "YT-1300 includes animated BoardingRamp")
-	assert_true(scene.find_child("CrimsonMesaOutpost", true, false) != null, "Crimson Mesa flyable outpost exists")
-	assert_true(scene.find_child("DuneOasisOutpost", true, false) != null, "Dune Oasis flyable outpost exists")
+	assert_true(scene.find_child("Region_crimson_mesa", true, false) != null, "Crimson Mesa flyable outpost exists")
+	assert_true(scene.find_child("Region_dune_oasis", true, false) != null, "Dune Oasis flyable outpost exists")
 	assert_true(scene.find_child("TIE_0", true, false) != null, "orbital TIE squadron exists overhead in same world")
 	scene.queue_free()
 	await process_frame
 	return true
+
+
 
 
 func test_flight_hud_pause_and_galaxy_map() -> bool:
@@ -869,14 +884,23 @@ func test_ship_sensitivity_cruise_and_crash_physics() -> bool:
 	ship.call("enter_pilot_seat")
 	ship.set("velocity", Vector3(0.0, 0.0, -40.0))
 
-	# Exiting airborne walkable freighter enters autopilot cruise & returns safe cabin pos!
+	# Exiting airborne walkable freighter with Autopilot OFF enters gravity fall (no fake freeze!)
+	ship.set("autopilot_enabled", false)
+	var ex_grav: Dictionary = ship.call("exit_pilot_seat")
+	assert_true(bool(ex_grav["ok"]), "walkable ship allows exiting pilot seat mid-flight")
+	assert_eq(bool(ship.get("cruise_active")), false, "autopilot OFF lets planetary gravity take over when unmanned")
+	var local_ex: Vector3 = ship.to_local(ex_grav["exit_pos"])
+	assert_true(absf(local_ex.x) < 3.5 and absf(local_ex.z) < 5.0 and local_ex.y >= 0.25, "exit position stays inside sealed cabin")
+
+	# Re-enter, enable Autopilot (P), then exit -> activates organic autopilot cruise preserving forward velocity!
+	ship.call("enter_pilot_seat")
+	ship.set("velocity", Vector3(0.0, 0.0, -40.0))
+	ship.call("toggle_autopilot")
 	var ex: Dictionary = ship.call("exit_pilot_seat")
-	assert_true(bool(ex["ok"]), "walkable ship allows exiting pilot seat mid-flight")
-	assert_true(bool(ship.get("cruise_active")), "exiting pilot seat activates autopilot cruise")
+	assert_true(bool(ex["ok"]), "walkable ship allows exiting with autopilot active")
+	assert_true(bool(ship.get("cruise_active")), "exiting pilot seat with autopilot ON activates cruise")
 	var cv: Vector3 = ship.get("cruise_velocity")
 	assert_true(cv.z < -30.0, "cruise preserves forward velocity vector")
-	var local_ex: Vector3 = ship.to_local(ex["exit_pos"])
-	assert_true(absf(local_ex.x) < 3.5 and absf(local_ex.z) < 5.0 and local_ex.y >= 0.25, "exit position stays inside sealed cabin")
 
 	# Crash physics deals shield/hull damage & bounces velocity!
 	var shd_before: float = float(ship.get("shields"))
@@ -1164,6 +1188,8 @@ func test_three_landable_planets_and_companion_droid() -> bool:
 	return true
 
 
+
+
 func test_modular_outfitter_templates_snap_and_stats() -> bool:
 	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
 	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 6, "6 modular outfitter categories defined")
@@ -1264,5 +1290,614 @@ func test_seamless_atmo_transition_and_planet_sphere() -> bool:
 	assert_eq((scene.get("_surface_group") as Node3D).visible, false, "flat baseplate hidden above cloud veil (zero floating edge!)")
 
 	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_flight_sim_roll_autopilot_gravity_and_breakup() -> bool:
+	var gs := root.get_node_or_null("GameSettings")
+	gs.call("reset_defaults")
+	assert_eq(bool(gs.get("flight_mouse_roll")), true, "flight-sim mouse roll enabled by default")
+
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	ship.global_position = Vector3(0.0, 100.0, 0.0)
+	ship.set("is_landed", false)
+	ship.set("autopilot_enabled", false)
+	ship.set("pilot_active", false)
+	ship.set("velocity", Vector3.ZERO)
+	# Unmanned ship with Autopilot OFF drops under gravity!
+	var y_before: float = ship.global_position.y
+	ship.call("_physics_process", 0.25)
+	assert_true(ship.global_position.y < y_before, "unmanned ship falls under planetary gravity when autopilot OFF")
+
+	# Autopilot ON holds altitude with subtle non-zero organic hover drift!
+	ship.set("velocity", Vector3.ZERO)
+	ship.global_position = Vector3(0.0, 100.0, 0.0)
+	ship.call("toggle_autopilot")
+	var p0: Vector3 = ship.global_position
+	var r0: Vector3 = ship.rotation
+	ship.call("_physics_process", 0.45)
+	assert_true(absf(ship.global_position.y - 100.0) < 2.0, "autopilot holds altitude cleanly")
+	assert_true(ship.global_position.distance_to(p0) > 0.01 or ship.rotation.distance_to(r0) > 0.0005, "autopilot has gentle organic drift (not frozen stiff)")
+
+	# Catastrophic crash spawns physical tumbling wreckage chunks & hides intact hull!
+	var fx := load("res://scripts/vehicles/vehicle_crash_fx.gd") as GDScript
+	var chunks: Array = fx.call("spawn_wreckage_breakup", root, ship.global_transform, Vector3(0, 0, -25), Color(0.5, 0.5, 0.5), 1.0)
+	assert_true(chunks.size() >= 6, "catastrophic crash spawns 6+ visible debris chunks")
+	for rb in chunks:
+		if is_instance_valid(rb):
+			rb.queue_free()
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_periodic_kessara_terrain_wrap_and_surface_map() -> bool:
+	var kt := load("res://scripts/worlds/kessara_terrain_builder.gd") as GDScript
+	var h0: float = float(kt.call("sample_height", 120.0, -85.0))
+	var hx: float = float(kt.call("sample_height", 120.0 + 1440.0, -85.0))
+	var hz: float = float(kt.call("sample_height", 120.0, -85.0 + 1440.0))
+	assert_true(absf(h0 - hx) < 0.01, "Kessara terrain X wraps periodically seamlessly")
+	assert_true(absf(h0 - hz) < 0.01, "Kessara terrain Z wraps periodically seamlessly")
+	assert_true((kt.get("REGIONS") as Dictionary).size() == 8, "all 8 Kessara biome regions registered")
+
+	var smap := (load("res://scripts/ui/planet_surface_map.gd") as GDScript).new() as Control
+	root.add_child(smap)
+	await process_frame
+	var uv_ctr: Vector2 = smap.call("world_to_uv", 0.0, 0.0)
+	assert_true(uv_ctr.distance_to(Vector2(0.5, 0.5)) < 0.001, "Mos Vespera world (0,0) maps to center of planet map")
+	var uv_wrap: Vector2 = smap.call("world_to_uv", 720.0 + 10.0, 0.0)
+	var uv_neg: Vector2 = smap.call("world_to_uv", -720.0 + 10.0, 0.0)
+	assert_true(uv_wrap.distance_to(uv_neg) < 0.001, "planet map UV wraps seamlessly across ±720m seam")
+	smap.queue_free()
+	await process_frame
+	return true
+
+
+func test_mos_vespera_turret_clearance_los_and_solid_props() -> bool:
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await physics_frame
+
+	assert_true(scene.find_child("BazaarPropColliders", true, false) != null, "scattered bazaar barrels/crates/amphorae have solid colliders")
+	assert_true(scene.find_child("StreetLanternColliders", true, false) != null, "street lanterns have solid pole colliders")
+	assert_true(scene.find_child("CantinaRoofCap", true, false) != null, "cantina roof has solid standable collider")
+	assert_true(scene.find_child("KessaraPeriodicTerrain", true, false) != null, "periodic Kessara terrain generated")
+	assert_true(scene.find_child("House_imperial_bunker", true, false) != null, "enterable imperial bunker built")
+	assert_true(scene.find_child("House_oasis_waystation", true, false) != null, "enterable oasis waystation built")
+	assert_true(scene.find_child("OrbitalMoon_Primary", true, false) != null, "distinct small orbital moon replaces duplicate planet sphere")
+	assert_true(((scene.find_child("OrbitalMoon_Primary", true, false) as MeshInstance3D).mesh as SphereMesh).radius < 100.0, "orbital moon is smaller & distinct from main planet")
+
+	# Verify turrets are NOT shooting through walls via _has_line_of_sight()
+	var turret: Node3D = null
+	for n in scene.find_children("*", "CharacterBody3D", true, false):
+		if str(n.get("display_name")) == "Sentry Turret":
+			turret = n as Node3D
+			break
+	assert_true(turret != null, "sentry turret found in courtyard")
+	if turret != null:
+		var dummy_target := Node3D.new()
+		scene.add_child(dummy_target)
+		# Place a solid wall directly between turret & target
+		var wall := StaticBody3D.new()
+		wall.collision_layer = 1 << 0
+		var wcs := CollisionShape3D.new(); var wbs := BoxShape3D.new(); wbs.size = Vector3(4.0, 4.0, 0.5)
+		wcs.shape = wbs; wall.add_child(wcs)
+		scene.add_child(wall)
+		wall.global_position = turret.global_position + Vector3(0.0, 1.5, 3.0)
+		dummy_target.global_position = turret.global_position + Vector3(0.0, 0.2, 6.0)
+		await physics_frame
+		assert_eq(bool(turret.call("_has_line_of_sight", dummy_target)), false, "turret LOS raycast blocks firing through walls")
+		wall.queue_free()
+		dummy_target.queue_free()
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_dev_mode_reset_and_studio_preview_switch() -> bool:
+	var gs := root.get_node_or_null("GameSettings")
+	gs.set("dev_mode", true)
+	gs.set("dev_unlock_all", true)
+	var tt := load("res://scripts/rpg/studio_tech_tree.gd") as GDScript
+	assert_true(bool(tt.call("is_unlocked", "category", "ship", 1, false)), "dev_unlock_all unlocks ship category at Lvl 1")
+	gs.set("dev_mode", false)
+	gs.set("dev_unlock_all", false)
+	assert_eq(bool(tt.call("is_unlocked", "category", "ship", 1, false)), false, "disabling dev mode restores normal locks")
+
+	var outfitter := (load("res://scripts/studio/modular_outfitter.gd") as GDScript).new() as Control
+	root.add_child(outfitter)
+	outfitter.call("set_sandbox", false)
+	await process_frame
+	# Locked template still updates the 3D preview!
+	outfitter.call("select_template", "exile_saber")
+	assert_eq(str(outfitter.get("active_template_id")), "exile_saber", "locked template still switches 3D preview at Workbench")
+	var lock_lbl := outfitter.find_child("OutfitterLockBanner", true, false) as Label
+	assert_true(lock_lbl != null and lock_lbl.visible, "inline lock banner shown inside Studio when previewing locked item")
+	outfitter.queue_free()
+	await process_frame
+	return true
+
+
+func test_aerial_plunge_and_1p_gloved_hands() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var fp := hero.find_child("FirstPersonRig", true, false) as Node3D
+	assert_true(fp != null, "FirstPersonRig attached")
+	assert_true(fp.find_child("SaberRightHand1P", true, false) != null, "1P gloved right hand attached to lightsaber")
+	assert_true(fp.find_child("BlasterRightHand1P", true, false) != null, "1P gloved right hand attached to blaster")
+	assert_true((fp.get("BLASTER_ADS_POS") as Vector3).y > -0.10, "1P blaster ADS raised to eye-level sight alignment")
+	assert_true(bool(hero.call("trigger_aerial_plunge")), "airborne lightsaber triggers mace-style aerial plunge")
+	assert_eq(bool(hero.get("is_plunging")), true, "hero enters plunging state")
+	assert_true(hero.velocity.y < -15.0, "aerial plunge drives fast downward dive")
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_crash_after_exit_pilot_seat_respawn_unlocked() -> bool:
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	var hero := scene.get("_hero") as CharacterBody3D
+	var ship := scene.get("_active_ship") as CharacterBody3D
+	ship.set("is_landed", false)
+	ship.global_position = Vector3(26.8, 45.0, 10.6)
+	scene.call("_enter_pilot_mode")
+	scene.call("_exit_seat_to_foot")
+	# Simulate player being downed before ship hits terrain catastrophically
+	hero.set("is_downed", true)
+	hero.set("studio_open", true)
+	scene.call("_on_ship_destroyed")
+	await create_timer(1.85).timeout
+	assert_eq(bool(hero.get("is_downed")), false, "respawn after ship crash clears is_downed")
+	assert_eq(bool(hero.get("studio_open")), false, "respawn after ship crash clears studio_open lock")
+	assert_eq(hero.is_physics_processing(), true, "respawn after ship crash restores player movement processing")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_toroidal_wrap_continuity_and_fast_terrain_build() -> bool:
+	var ktb := load("res://scripts/worlds/kessara_terrain_builder.gd") as GDScript
+	var t_start: int = Time.get_ticks_msec()
+	var tmp := Node3D.new()
+	root.add_child(tmp)
+	var dummy_sh := load("res://assets/shaders/stylized_pbr.gdshader") as Shader
+	var dummy_cb := func(_k: String, c: Color, _uv: Vector2, _tri: bool, _d: float, r: float, m: float) -> Material:
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = c; sm.roughness = r; sm.metallic = m
+		return sm
+	var info: Dictionary = ktb.call("build_kessara_world", tmp, dummy_sh, dummy_cb)
+	var elapsed_ms: int = Time.get_ticks_msec() - t_start
+	assert_true(elapsed_ms < 2500, "Kessara terrain build finishes quickly (%d ms)" % elapsed_ms)
+	var entries: Array = info.get("wrap_entries", [])
+	# 64 terrain chunks + 8 region wrappers (7 outer + mid gorge wreck) + 16 nature cells = 88
+	assert_true(entries.size() >= 87, "chunked terrain + regions + nature cells registered for toroidal wrap (%d)" % entries.size())
+
+	var h_pos: float = float(ktb.call("sample_height", 720.0, 120.0))
+	var h_neg: float = float(ktb.call("sample_height", -720.0, 120.0))
+	assert_true(absf(h_pos - h_neg) < 0.001, "periodic terrain height matches identically across ±720m seam")
+	tmp.queue_free()
+	await process_frame
+
+	# Live toroidal wrap continuity check inside mos_vespera.tscn!
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+
+	scene.call("_update_toroidal_world_wrap", Vector3(710.0, 10.0, 0.0))
+	var wrap_entries: Array = scene.get("_wrap_entries")
+	var ahead_ok := false
+	var behind_ok := false
+	for e in wrap_entries:
+		var n := e["node"] as Node3D
+		if str(n.name).begins_with("ChunkNode_"):
+			if n.position.x > 720.0:
+				ahead_ok = true
+			if n.position.x < 720.0 and n.position.x > 500.0:
+				behind_ok = true
+	assert_true(ahead_ok and behind_ok, "approaching +720m keeps terrain chunks rendered BOTH ahead (>720) and behind (<720)")
+
+	scene.call("_update_toroidal_world_wrap", Vector3(-710.0, 10.0, 0.0))
+	var neg_behind := false
+	var neg_ahead := false
+	for e in wrap_entries:
+		var n := e["node"] as Node3D
+		if str(n.name).begins_with("ChunkNode_"):
+			if n.position.x < -720.0:
+				neg_behind = true
+			if n.position.x > -720.0 and n.position.x < -500.0:
+				neg_ahead = true
+	assert_true(neg_behind and neg_ahead, "after wrapping to -710m, terrain stays rendered BOTH behind (<-720) and ahead (>-720)")
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_uniform_curved_world_materials() -> bool:
+	var sh_pbr := load("res://assets/shaders/curved_world_pbr.gdshader") as Shader
+	var sh_alp := load("res://assets/shaders/curved_world_alpha.gdshader") as Shader
+	assert_true(sh_pbr != null, "curved_world_pbr.gdshader loads")
+	assert_true(sh_alp != null, "curved_world_alpha.gdshader loads")
+
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+
+	var hub := scene.get("_mos_vespera_hub") as Node3D
+	var terr := scene.get("_terrain_root") as Node3D
+	assert_true(hub != null and terr != null, "hub and terrain_root exist")
+
+	var uncurved_count: int = 0
+	for root_n in [hub, terr]:
+		for node in (root_n as Node).find_children("*", "MeshInstance3D", true, false):
+			var mi := node as MeshInstance3D
+			if mi.has_meta("no_curve") or mi.mesh == null:
+				continue
+			if mi.material_override is BaseMaterial3D:
+				uncurved_count += 1
+			elif mi.material_override == null:
+				for si in mi.mesh.get_surface_count():
+					var mat := mi.get_active_material(si)
+					if mat is BaseMaterial3D:
+						uncurved_count += 1
+	assert_eq(uncurved_count, 0, "all static world MeshInstance3D surfaces converted to curved shaders (0 uncurved BaseMaterial3D)")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_ship_speeds_gravity_and_rich_orbit_travel() -> bool:
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	assert_true(float((cat.call("get_spec", "yt1300") as Dictionary)["speed"]) >= 120.0, "YT-1300 speed upgraded >= 120 m/s")
+	assert_true(float((cat.call("get_spec", "xwing") as Dictionary)["speed"]) >= 150.0, "X-Wing speed upgraded >= 150 m/s")
+	assert_true(float((cat.call("get_spec", "delta7") as Dictionary)["speed"]) >= 185.0, "Delta-7 speed upgraded >= 185 m/s")
+
+	# Test piloted & unmanned planetary gravity inside a real world!
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	var ship := scene.get("_active_ship") as CharacterBody3D
+
+	# 1. Piloted flight with Autopilot OFF and throttle=0 MUST sink under planetary gravity
+	ship.set("is_landed", false)
+	ship.set("autopilot_enabled", false)
+	ship.set("throttle", 0.0)
+	ship.velocity = Vector3.ZERO
+	ship.global_position = Vector3(0.0, 60.0, 0.0)
+	scene.call("_enter_pilot_mode")
+	var start_y: float = ship.global_position.y
+	for i in 45:
+		ship.call("_physics_process", 1.0 / 60.0)
+	assert_true(ship.velocity.y < -3.0 and ship.global_position.y < start_y - 1.5, "piloted ship with Autopilot OFF sinks under gravity (y=%.2f, vy=%.2f)" % [ship.global_position.y, ship.velocity.y])
+
+	# 2. Piloted flight with Autopilot ON holds altitude cleanly!
+	ship.velocity = Vector3.ZERO
+	ship.global_position = Vector3(0.0, 60.0, 0.0)
+	ship.set("autopilot_enabled", true)
+	for i in 45:
+		ship.call("_physics_process", 1.0 / 60.0)
+	assert_true(absf(ship.global_position.y - 60.0) < 1.5, "piloted ship with Autopilot ON holds altitude cleanly")
+
+	# 3. Unmanned ship with Autopilot OFF falls reliably under planetary gravity!
+	scene.call("_exit_seat_to_foot")
+	ship.set("autopilot_enabled", false)
+	ship.set("is_landed", false)
+	ship.velocity = Vector3.ZERO
+	ship.global_position = Vector3(0.0, 60.0, 0.0)
+	for i in 45:
+		ship.call("_physics_process", 1.0 / 60.0)
+	assert_true(ship.global_position.y < 58.0, "unmanned ship with Autopilot OFF falls under gravity (y=%.2f)" % ship.global_position.y)
+
+	# 4. Rich orbit layer checks: 3 mini-moons, >= 120 asteroid belt rocks, corridor beacons
+	var belt := scene.find_child("OrbitAsteroidBelt", true, false) as MultiMeshInstance3D
+	assert_true(belt != null and belt.multimesh != null and belt.multimesh.instance_count >= 120, "OrbitAsteroidBelt MultiMesh has >= 120 belt rocks")
+	assert_true(scene.find_child("OrbitalMoon_Primary", true, false) != null, "OrbitalMoon_Primary present")
+	assert_true(scene.find_child("OrbitalMoon_Ringed", true, false) != null, "OrbitalMoon_Ringed present")
+	assert_true(scene.find_child("OrbitalMoon_Crag", true, false) != null, "OrbitalMoon_Crag present")
+	assert_true((scene.get("_planet_beacons") as Array).size() >= 2, "interplanetary corridor beacons spawned for neighbor planets")
+
+	# 5. Seamless deep-space flight: planets pushed way out (4200m), no premature jump at 1100m,
+	#    jumps into hyperspeed at >= 1950m well BEFORE touching the planet!
+	ship.set("is_landed", false)
+	ship.set("pilot_active", true)
+	scene.set("_player_mode", "pilot")
+	var beacons: Array = scene.get("_planet_beacons")
+	assert_true((beacons[0]["pos"] as Vector3).distance_to(Vector3(0.0, 600.0, 0.0)) >= 4000.0, "neighbor planets placed >= 4000m away")
+	var b_dir: Vector3 = (beacons[0]["dir"] as Vector3).normalized()
+	ship.global_position = Vector3(0.0, 600.0, 0.0) + b_dir * 1100.0
+	scene.call("_process", 0.016)
+	assert_eq(bool(scene.get("_jumping")), false, "ship at 1100m does NOT prematurely jump")
+	ship.global_position = Vector3(0.0, 600.0, 0.0) + b_dir * 2050.0
+	scene.call("_process", 0.016)
+	assert_eq(bool(scene.get("_jumping")), true, "flying past 1950m corridor threshold jumps into hyperspeed well before reaching planet")
+	await create_timer(1.25).timeout
+	assert_true(str(scene.get("_current_system_planet")) != "kessara", "hyperspace corridor jump arrives at neighbor planet (%s)" % str(scene.get("_current_system_planet")))
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_character_customization_appearance_persistence_and_coop_sync() -> bool:
+	var ha := load("res://scripts/player/hero_appearance.gd") as GDScript
+	var bad_app: Dictionary = ha.call("sanitize", {"skin_id": "invalid", "hair_style": "nope", "kyber_id": "bad", "show_poncho": false})
+	assert_eq(str(bad_app["skin_id"]), "warm_tan", "HeroAppearance.sanitize falls back on invalid skin")
+	assert_eq(str(bad_app["hair_style"]), "frontier", "HeroAppearance.sanitize falls back on invalid hair style")
+	assert_eq(bool(bad_app["show_poncho"]), false, "HeroAppearance.sanitize preserves show_poncho=false")
+
+	# AccountStore persistence round-trip
+	var tmp_db := "user://test_m616_accounts.json"
+	if FileAccess.file_exists(tmp_db):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_db))
+	var store_cls := load("res://scripts/server/account_store.gd") as GDScript
+	var store: RefCounted = store_cls.new(tmp_db)
+	store.call("authenticate", "custom_user", "secret123")
+	var custom_app := {
+		"skin_id": "twilek_cyan", "hair_style": "lekku", "hair_color": "platinum",
+		"outfit_primary": "ivory", "outfit_accent": "cobalt", "glove_color": "crimson_wrap",
+		"eye_color": "violet", "show_poncho": false, "kyber_id": "amethyst",
+	}
+	var c_res: Dictionary = store.call("create_locked_hero", "custom_user", "Mira", "Force Exile", "amethyst", {}, custom_app)
+	assert_true(bool(c_res["ok"]), "AccountStore creates hero with custom appearance")
+	var hid: String = str((c_res["hero"] as Dictionary)["hero_id"])
+	var store2: RefCounted = store_cls.new(tmp_db)
+	var loaded_h: Dictionary = (store2.call("get_heroes", "custom_user") as Array)[0]
+	var loaded_app: Dictionary = loaded_h.get("appearance", {})
+	assert_eq(str(loaded_app.get("skin_id", "")), "twilek_cyan", "custom skin persists across disk reload")
+	assert_eq(str(loaded_app.get("hair_style", "")), "lekku", "custom lekku style persists across disk reload")
+	assert_eq(bool(loaded_app.get("show_poncho", true)), false, "show_poncho=false persists across disk reload")
+	assert_eq(str(loaded_h.get("kyber_id", "")), "amethyst", "amethyst kyber synced & persisted")
+
+	var updated_app: Dictionary = custom_app.duplicate(true)
+	updated_app["glove_color"] = "beskar_grey"
+	assert_true(bool(store2.call("save_hero_progress", "custom_user", hid, {"appearance": updated_app})), "save_hero_progress persists updated appearance")
+	if FileAccess.file_exists(tmp_db):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_db))
+
+	# HeroController live application (3P poncho hide, Head lekku attachment, 1P glove tint, lightsaber color)
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	hero.call("apply_appearance", custom_app, false)
+	await process_frame
+	var h_model := hero.get("model_root") as Node3D
+	var h_mesh := h_model.find_child("HeroExileMesh", true, false) as MeshInstance3D
+	assert_true(h_mesh != null, "HeroExileMesh found for customization")
+	assert_true(h_model.find_child("CustomHairAttachment", true, false) != null, "CustomHairAttachment mounted on Head bone for lekku")
+	var fp := hero.get("fp_rig") as Node3D
+	var gmat := fp.get("_fp_glove_mat") as StandardMaterial3D
+	assert_true(gmat != null and gmat.albedo_color.is_equal_approx(Color(0.46, 0.14, 0.13)), "1P gloved hand tinted to crimson_wrap")
+	var s3p := hero.get("saber_3p") as Node3D
+	assert_true((s3p.get("blade_color") as Color).is_equal_approx(Color(0.68, 0.24, 0.96)), "3P lightsaber updated to amethyst")
+	hero.queue_free()
+
+	# RemoteHero co-op appearance sync
+	var rh := (load("res://scenes/player/remote_hero.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(rh)
+	rh.call("setup", 42, loaded_h)
+	await process_frame
+	assert_true(rh.find_child("CustomHairAttachment", true, false) != null, "RemoteHero displays squadmate lekku")
+	rh.call("apply_appearance", updated_app, "amethyst")
+	rh.queue_free()
+
+	# UI panels & Plaza Wardrobe exist cleanly
+	var pv := (load("res://scripts/ui/hero_preview_viewport.gd") as GDScript).new() as Control
+	var cp := (load("res://scripts/ui/character_customizer_panel.gd") as GDScript).new(true) as Control
+	root.add_child(pv)
+	root.add_child(cp)
+	await process_frame
+	pv.queue_free()
+	cp.queue_free()
+
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	assert_true(scene.find_child("WardrobeLocker_Plaza", true, false) != null, "WardrobeLocker_Plaza spawned in Mos Vespera")
+	assert_true(scene.get("_wardrobe_ui") != null, "WardrobeMirrorUI modal wired in mos_vespera.tscn")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func _count_uncurved_meshes(root_node: Node) -> int:
+	if root_node == null:
+		return 0
+	var count: int = 0
+	var stack: Array[Node] = [root_node]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n.has_meta("no_curve") and bool(n.get_meta("no_curve")):
+			continue
+		if n is GPUParticles3D:
+			continue
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.layers == 2:
+				continue
+			if mi.name in ["KessaraMoonPrimary", "KessaraMoonSecondary", "CockpitRadarScreen"]:
+				continue
+			if mi.mesh != null:
+				var sc: int = mi.mesh.get_surface_count()
+				for si in sc:
+					var mat: Material = mi.get_surface_override_material(si)
+					if mat == null:
+						mat = mi.mesh.surface_get_material(si)
+					if mat is BaseMaterial3D:
+						count += 1
+		for ch in n.get_children():
+			stack.append(ch)
+	return count
+
+
+func test_curved_world_complete_coverage() -> bool:
+	for sp_path in [
+		"res://assets/shaders/curved_world_pbr.gdshader",
+		"res://assets/shaders/curved_world_pbr_ds.gdshader",
+		"res://assets/shaders/curved_world_alpha.gdshader",
+		"res://assets/shaders/stylized_pbr.gdshader",
+		"res://assets/shaders/hologram_crt.gdshader",
+	]:
+		var f := FileAccess.open(sp_path, FileAccess.READ)
+		assert_true(f != null, "shader readable: %s" % sp_path)
+		var txt: String = f.get_as_text() if f != null else ""
+		assert_true(txt.contains("MAIN_CAM_INV_VIEW_MATRIX"), "%s uses MAIN_CAM_INV_VIEW_MATRIX for shadow consistency" % sp_path)
+		assert_true(not txt.contains("min(dist, 220.0)") and not txt.contains("220.0)"), "%s removed old 220m flat shelf clamp" % sp_path)
+
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+
+	assert_eq(_count_uncurved_meshes(scene.get("_mos_vespera_hub") as Node), 0, "Mos Vespera hub has 0 uncurved BaseMaterial3D meshes")
+	assert_eq(_count_uncurved_meshes(scene.get("_terrain_root") as Node), 0, "Kessara terrain has 0 uncurved BaseMaterial3D meshes")
+	assert_eq(_count_uncurved_meshes(scene.get("_active_ship") as Node), 0, "Active landed ship has 0 uncurved BaseMaterial3D meshes")
+	assert_eq(_count_uncurved_meshes(scene.get("_active_speeder") as Node), 0, "Active speeder has 0 uncurved BaseMaterial3D meshes")
+	assert_eq(_count_uncurved_meshes(scene.get("_sky_traffic") as Node), 0, "Sky traffic has 0 uncurved BaseMaterial3D meshes")
+
+	# Lazy-build & check Ignis Prime and Virelia chunked surfaces!
+	scene.call("_switch_active_planet_surface", "ignis")
+	scene.call("_switch_active_planet_surface", "virelia")
+	var g_i := scene.get("_ignis_group") as Node3D
+	var g_v := scene.get("_virelia_group") as Node3D
+	assert_eq(_count_uncurved_meshes(g_i), 0, "Ignis Prime surface has 0 uncurved BaseMaterial3D meshes")
+	assert_eq(_count_uncurved_meshes(g_v), 0, "Virelia surface has 0 uncurved BaseMaterial3D meshes")
+
+	# GridBuilder placed piece also gets curved material
+	var gb := scene.get("_grid_builder") as Node3D
+	if gb != null:
+		var hero := scene.get("_hero") as Node3D
+		var p_res: Dictionary = gb.call("place_piece", "kessara", "wall", Vector3i(5, 0, -4), 0, false)
+		if bool(p_res.get("ok", false)):
+			assert_eq(_count_uncurved_meshes(gb), 0, "GridBuilder placed pieces have 0 uncurved BaseMaterial3D meshes")
+			gb.call("remove_piece", str((p_res["piece"] as Dictionary)["piece_id"]), true)
+		assert_true(hero != null, "hero valid during grid check")
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_planetary_flight_gravity_low_vs_high_speed() -> bool:
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+	var ship := scene.get("_active_ship") as CharacterBody3D
+
+	# Low speed (0 & 10 m/s), AP OFF -> MUST sink under planetary gravity
+	ship.set("is_landed", false)
+	ship.set("autopilot_enabled", false)
+	ship.set("decoupled_mode", false)
+	ship.set("throttle", 0.0)
+	ship.rotation = Vector3.ZERO
+	ship.velocity = Vector3.ZERO
+	ship.global_position = Vector3(0.0, 60.0, 0.0)
+	scene.call("_enter_pilot_mode")
+	for i in 45:
+		ship.call("_physics_process", 1.0 / 60.0)
+	assert_true(ship.velocity.y < -3.0 and ship.global_position.y < 58.0, "0 m/s AP OFF sinks under gravity (y=%.2f, vy=%.2f)" % [ship.global_position.y, ship.velocity.y])
+
+	ship.rotation = Vector3.ZERO
+	ship.global_position = Vector3(0.0, 60.0, 0.0)
+	ship.velocity = Vector3(0.0, 0.0, -10.0)
+	for i in 30:
+		ship.call("_physics_process", 1.0 / 60.0)
+	assert_true(ship.velocity.y < -0.5, "10 m/s AP OFF still feels low-speed gravity (vy=%.2f)" % ship.velocity.y)
+
+	# High speed (55 m/s and 150 m/s) in Coupled mode, AP OFF, level nose -> ZERO gravity drag
+	for mode_name in ["coupled", "decoupled"]:
+		ship.set("decoupled_mode", mode_name == "decoupled")
+		for spd in [55.0, 150.0]:
+			ship.rotation = Vector3.ZERO
+			ship.global_position = Vector3(0.0, 60.0, 0.0)
+			ship.set("throttle", clampf(spd / maxf(float((ship.get("ship_spec") as Dictionary).get("speed", 120.0)), 1.0), 0.0, 1.0))
+			ship.velocity = Vector3(0.0, 0.0, -spd)
+			for i in 45:
+				ship.call("_physics_process", 1.0 / 60.0)
+			assert_true(absf(ship.velocity.y) < 0.15 and absf(ship.global_position.y - 60.0) < 0.35, "%s %.0f m/s AP OFF has zero gravity drag (y=%.2f, vy=%.3f)" % [mode_name, spd, ship.global_position.y, ship.velocity.y])
+
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_m62_aaa_ships_cockpits_capital_and_speeders() -> bool:
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	var order: PackedStringArray = cat.get("ORDER")
+	assert_eq(order.size(), 11, "ShipCatalog has 11 vessels (8 core + 3 massive capital ships)")
+	for sid in order:
+		var spec: Dictionary = cat.call("get_spec", str(sid))
+		var mp: String = str(spec.get("model_path", ""))
+		assert_true(ResourceLoader.exists(mp), "ship GLB exists: %s" % mp)
+		var ps := load(mp) as PackedScene
+		assert_true(ps != null, "ship GLB loads cleanly: %s" % mp)
+
+	var cr90: Dictionary = cat.call("get_spec", "cr90_corvette")
+	var arq: Dictionary = cat.call("get_spec", "arquitens_cruiser")
+	var ven: Dictionary = cat.call("get_spec", "venator_destroyer")
+	assert_true(bool(cr90.get("capital_class", false)) and float(cr90.get("ship_length", 0.0)) >= 55.0 and (cr90.get("turret_seats", []) as Array).size() >= 3, "CR90 Corvette is massive capital class with >=3 turrets")
+	assert_true(bool(arq.get("capital_class", false)) and float(arq.get("ship_length", 0.0)) >= 90.0 and (arq.get("turret_seats", []) as Array).size() >= 3, "Arquitens Cruiser is massive capital class with >=3 turrets")
+	assert_true(bool(ven.get("capital_class", false)) and float(ven.get("ship_length", 0.0)) >= 165.0 and (ven.get("turret_seats", []) as Array).size() >= 3, "Venator Destroyer is massive capital class with >=3 turrets")
+
+	# All 4 AAA dedicated cockpits load cleanly with radar screen + animated stick nodes
+	for cstyle in ["fighter", "tie", "freighter", "capital_bridge"]:
+		var cp_path := "res://assets/models/cockpits/cockpit_%s.glb" % cstyle
+		assert_true(ResourceLoader.exists(cp_path), "cockpit GLB exists: %s" % cp_path)
+		var cinst := (load(cp_path) as PackedScene).instantiate() as Node3D
+		assert_true(cinst.find_child("CockpitRadarScreen", true, false) != null, "cockpit %s has CockpitRadarScreen" % cstyle)
+		assert_true(cinst.find_child("ThrottleLever", true, false) != null, "cockpit %s has ThrottleLever" % cstyle)
+		cinst.free()
+
+	# Verify layer 2 + no_curve on live ship cockpit frame
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	ship.call("load_ship_spec", cat.call("get_spec", "xwing"))
+	var cframe := ship.get("_cockpit_frame") as Node3D
+	assert_true(cframe != null and bool(cframe.get_meta("no_curve", false)), "ship cockpit frame marked no_curve")
+	var found_l2_screen: bool = false
+	var st: Array[Node] = [cframe]
+	while not st.is_empty():
+		var nd: Node = st.pop_back()
+		if nd is MeshInstance3D and nd.name == "CockpitRadarScreen" and (nd as MeshInstance3D).layers == 2:
+			found_l2_screen = true
+		for ch in nd.get_children():
+			st.append(ch)
+	assert_true(found_l2_screen, "CockpitRadarScreen mounted on layer 2")
+	ship.queue_free()
+
+	# All 3 speeders load real GLB meshes
+	var vcat := load("res://scripts/vehicles/vehicle_catalog.gd") as GDScript
+	for vid in ["speeder_74z", "landspeeder_x34", "repulsor_skiff"]:
+		var vspec: Dictionary = vcat.call("get_spec", vid)
+		var vmp: String = str(vspec.get("model_path", ""))
+		assert_true(ResourceLoader.exists(vmp), "speeder GLB exists: %s" % vmp)
+
+	# Orbital planet shaders & ShipyardSelectorUI exist & compile cleanly
+	for osh in [
+		"res://assets/shaders/orbital_planet.gdshader",
+		"res://assets/shaders/orbital_atmo.gdshader",
+		"res://assets/shaders/orbital_moon.gdshader",
+	]:
+		assert_true(load(osh) is Shader, "orbital shader loads: %s" % osh)
+
+	var sy := (load("res://scripts/ui/shipyard_selector_ui.gd") as GDScript).new() as Control
+	root.add_child(sy)
+	sy.call("open_terminal", "yt1300", "Venator Star Destroyer")
+	await process_frame
+	sy.queue_free()
 	await process_frame
 	return true

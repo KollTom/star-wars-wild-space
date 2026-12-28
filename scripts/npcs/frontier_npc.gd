@@ -31,6 +31,8 @@ var _telegraph_light: OmniLight3D
 var _telegraphing: bool = false
 var _dead: bool = false
 var _wait_timer: float = 0.0
+var _last_damage_source: String = ""
+var _split_active: bool = false
 
 
 func _ready() -> void:
@@ -122,9 +124,10 @@ func apply_combat_knockback(impulse: Vector3) -> void:
 		_knockback = _knockback.normalized() * 16.0
 
 
-func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, _src: String) -> void:
+func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, src: String) -> void:
 	if _dead:
 		return
+	_last_damage_source = src
 	_stagger_timer = 0.36
 	_telegraphing = false
 	if _telegraph_light != null:
@@ -139,7 +142,12 @@ func _on_died() -> void:
 	if _telegraph_light != null:
 		_telegraph_light.light_energy = 0.0
 	collision_layer = 0
-	if role == Role.RAIDER_ENEMY:
+	if _last_damage_source == "saber_plunge" and (role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET):
+		_split_active = true
+		if model_root != null:
+			model_root.visible = false
+		_spawn_split_halves()
+	elif role == Role.RAIDER_ENEMY:
 		_play_anim(&"defeated")
 	elif role == Role.TRAINING_TURRET and model_root != null:
 		var tw := create_tween()
@@ -167,14 +175,66 @@ func _on_died() -> void:
 			_respawn())
 
 
+func _spawn_split_halves() -> void:
+	var host: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else get_parent()
+	if host == null:
+		return
+	var outer_col := Color(0.28, 0.30, 0.34) if role == Role.TRAINING_TURRET else Color(0.38, 0.28, 0.24)
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.albedo_color = outer_col
+	outer_mat.roughness = 0.62
+	outer_mat.metallic = 0.45 if role == Role.TRAINING_TURRET else 0.15
+	var sear_mat := StandardMaterial3D.new()
+	sear_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sear_mat.albedo_color = Color(1.0, 0.56, 0.16)
+	sear_mat.emission_enabled = true
+	sear_mat.emission = Color(1.0, 0.42, 0.08)
+	sear_mat.emission_energy_multiplier = 4.2
+
+	for side in [-1.0, 1.0]:
+		var half := Node3D.new()
+		half.top_level = true
+		host.add_child(half)
+		half.global_transform = global_transform
+		half.translate_object_local(Vector3(side * 0.18, 0.90, 0.0))
+
+		var body_mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.34, 1.45 if role == Role.RAIDER_ENEMY else 1.2, 0.38)
+		bm.material = outer_mat
+		body_mi.mesh = bm
+		half.add_child(body_mi)
+
+		# Glowing orange cauterized lightsaber cleave seam!
+		var seam_mi := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(0.04, 1.40 if role == Role.RAIDER_ENEMY else 1.15, 0.40)
+		sm.material = sear_mat
+		seam_mi.mesh = sm
+		seam_mi.position = Vector3(-side * 0.17, 0.0, 0.0)
+		half.add_child(seam_mi)
+
+		var target_pos: Vector3 = half.global_position + global_basis.x * (side * 1.15) + Vector3(0.0, -0.58, 0.0)
+		var tw := half.create_tween().set_parallel(true)
+		tw.tween_property(half, "global_position", target_pos, 0.52).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(half, "rotation:z", half.rotation.z - side * 1.42, 0.52).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(half, "scale", Vector3(0.05, 0.05, 0.05), 0.38).set_delay(1.1)
+		tw.chain().tween_callback(half.queue_free)
+
+	VehicleCrashFX.spawn_impact_vfx(host, global_position + Vector3(0.0, 1.1, 0.0), "hard")
+
+
 func _respawn() -> void:
 	_dead = false
+	_split_active = false
+	_last_damage_source = ""
 	global_position = _home_pos
 	velocity = Vector3.ZERO
 	_knockback = Vector3.ZERO
 	collision_layer = (1 << 3) if (role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET) else (1 << 2)
 	health.reset()
 	if model_root != null:
+		model_root.visible = true
 		model_root.scale = Vector3.ONE
 	_play_anim(&"idle")
 	_fire_timer = randf_range(1.2, fire_interval)
@@ -231,13 +291,29 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
+func _has_line_of_sight(player: Node3D) -> bool:
+	if player == null or not is_inside_tree():
+		return false
+	var muzzle_y: float = 1.62 if role == Role.TRAINING_TURRET else 1.40
+	var origin: Vector3 = global_position + Vector3(0.0, muzzle_y, 0.0)
+	var target: Vector3 = player.global_position + Vector3(0.0, 1.25, 0.0)
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return true
+	var q := PhysicsRayQueryParameters3D.create(origin, target)
+	q.collision_mask = 1 << 0
+	q.exclude = [get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	return hit.is_empty()
+
+
 func _tick_combat(delta: float) -> void:
 	var player := get_tree().get_first_node_in_group("player") as Node3D
-	if player == null:
+	if player == null or not player.visible:
 		return
 	var diff: Vector3 = player.global_position - global_position
 	var flat_dist: float = Vector2(diff.x, diff.z).length()
-	if flat_dist > aggro_range:
+	if flat_dist > aggro_range or not _has_line_of_sight(player):
 		_telegraphing = false
 		if _telegraph_light != null:
 			_telegraph_light.light_energy = 0.0

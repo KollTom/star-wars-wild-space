@@ -45,6 +45,12 @@ var _selected_hero_id: String = ""
 var _heroes: Array = []
 var _is_online_mode: bool = false
 var _pending_login: bool = false
+var _draft_appearance: Dictionary = HeroAppearance.default_appearance()
+var _hero_preview: HeroPreviewViewport
+var _customizer_panel: CharacterCustomizerPanel
+var _cr_tab_stats_btn: Button
+var _cr_tab_app_btn: Button
+var _cr_stats_scroll: ScrollContainer
 
 
 func _ready() -> void:
@@ -269,15 +275,35 @@ func _build_ui() -> void:
 	cr_title.add_theme_color_override("font_color", COL_INK)
 	_create_section.add_child(cr_title)
 
-	var cr_scroll := ScrollContainer.new()
-	cr_scroll.custom_minimum_size = Vector2(0, 320)
-	cr_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_create_section.add_child(cr_scroll)
+	var cr_tabs := HBoxContainer.new()
+	cr_tabs.add_theme_constant_override("separation", 6)
+	_create_section.add_child(cr_tabs)
+	_cr_tab_stats_btn = _make_btn("Identity & Stats", true)
+	_cr_tab_stats_btn.custom_minimum_size = Vector2(0, 30)
+	_cr_tab_stats_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cr_tab_stats_btn.pressed.connect(func() -> void: _set_create_tab(false))
+	cr_tabs.add_child(_cr_tab_stats_btn)
+	_cr_tab_app_btn = _make_btn("Appearance", false)
+	_cr_tab_app_btn.custom_minimum_size = Vector2(0, 30)
+	_cr_tab_app_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cr_tab_app_btn.pressed.connect(func() -> void: _set_create_tab(true))
+	cr_tabs.add_child(_cr_tab_app_btn)
+
+	_cr_stats_scroll = ScrollContainer.new()
+	_cr_stats_scroll.custom_minimum_size = Vector2(0, 300)
+	_cr_stats_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_create_section.add_child(_cr_stats_scroll)
 
 	var cr_inner := VBoxContainer.new()
 	cr_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_inner.add_theme_constant_override("separation", 7)
-	cr_scroll.add_child(cr_inner)
+	_cr_stats_scroll.add_child(cr_inner)
+
+	_customizer_panel = CharacterCustomizerPanel.new(false)
+	_customizer_panel.name = "MainMenuCustomizer"
+	_customizer_panel.visible = false
+	_customizer_panel.appearance_changed.connect(_on_customizer_changed)
+	_create_section.add_child(_customizer_panel)
 
 	var preset_lbl := Label.new()
 	preset_lbl.text = "Presets (1-click fill)"
@@ -319,9 +345,17 @@ func _build_ui() -> void:
 
 	_kyber_opt = OptionButton.new()
 	_kyber_opt.custom_minimum_size = Vector2(0, 32)
-	for kid in ["cobalt", "viridian", "amber", "ivory"]:
-		_kyber_opt.add_item("Kyber: " + kid.capitalize())
-		_kyber_opt.set_item_metadata(_kyber_opt.item_count - 1, kid)
+	for kid in HeroAppearance.KYBER_ORDER:
+		var kinfo: Dictionary = HeroAppearance.KYBER_SWATCHES[kid]
+		_kyber_opt.add_item("Kyber: " + str(kinfo["name"]))
+		_kyber_opt.set_item_metadata(_kyber_opt.item_count - 1, str(kid))
+	_kyber_opt.item_selected.connect(func(idx: int) -> void:
+		var k_id: String = str(_kyber_opt.get_item_metadata(idx))
+		_draft_appearance["kyber_id"] = k_id
+		if _customizer_panel != null:
+			_customizer_panel.set_appearance(_draft_appearance, false)
+		if _hero_preview != null:
+			_hero_preview.set_appearance(_draft_appearance))
 	cr_inner.add_child(_kyber_opt)
 
 	_attr_pool_lbl = Label.new()
@@ -402,10 +436,19 @@ func _build_ui() -> void:
 	_error_lbl.add_theme_color_override("font_color", COL_ERR)
 	left_col.add_child(_error_lbl)
 
-	# Right calm space (leaves visual room for future 3D hero preview turntable)
-	var right_spacer := Control.new()
-	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hsplit.add_child(right_spacer)
+	# Right live 3D drag-to-orbit hero turntable preview
+	var preview_panel := PanelContainer.new()
+	preview_panel.name = "HeroPreviewFrame"
+	preview_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_panel.add_theme_stylebox_override("panel", _make_style(Color(0.055, 0.050, 0.048, 0.42), COL_HAIRLINE, 10, 8))
+	hsplit.add_child(preview_panel)
+
+	_hero_preview = HeroPreviewViewport.new()
+	_hero_preview.name = "MainMenuHeroPreview"
+	_hero_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hero_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_panel.add_child(_hero_preview)
 
 
 func _set_error(msg: String) -> void:
@@ -503,14 +546,50 @@ func _rebuild_hero_list() -> void:
 			btn.add_theme_stylebox_override("normal", _make_style(Color(0.18, 0.145, 0.10, 0.96), COL_ACCENT, 6, 10))
 		btn.pressed.connect(func() -> void:
 			_selected_hero_id = hid
+			_sync_roster_preview()
 			_rebuild_hero_list())
 		_hero_list_box.add_child(btn)
+	_sync_roster_preview()
+
+
+func _sync_roster_preview() -> void:
+	if _hero_preview == null:
+		return
+	var sel: Dictionary = _get_selected_hero()
+	if sel.is_empty():
+		_hero_preview.set_appearance(HeroAppearance.default_appearance())
+	else:
+		_hero_preview.set_appearance(HeroAppearance.sanitize(sel.get("appearance", null), str(sel.get("kyber_id", "cobalt"))))
+
+
+func _set_create_tab(show_appearance: bool) -> void:
+	if _cr_stats_scroll != null:
+		_cr_stats_scroll.visible = not show_appearance
+	if _customizer_panel != null:
+		_customizer_panel.visible = show_appearance
+	if _cr_tab_stats_btn != null:
+		_cr_tab_stats_btn.add_theme_stylebox_override("normal", _make_style(Color(0.18, 0.145, 0.10, 0.96) if not show_appearance else COL_SURFACE_RAISED, COL_ACCENT if not show_appearance else COL_HAIRLINE, 6, 8))
+	if _cr_tab_app_btn != null:
+		_cr_tab_app_btn.add_theme_stylebox_override("normal", _make_style(Color(0.18, 0.145, 0.10, 0.96) if show_appearance else COL_SURFACE_RAISED, COL_ACCENT if show_appearance else COL_HAIRLINE, 6, 8))
+
+
+func _on_customizer_changed(new_app: Dictionary) -> void:
+	_draft_appearance = HeroAppearance.sanitize(new_app)
+	if _hero_preview != null:
+		_hero_preview.set_appearance(_draft_appearance)
+	if _kyber_opt != null:
+		var kid: String = str(_draft_appearance["kyber_id"])
+		for i in _kyber_opt.item_count:
+			if str(_kyber_opt.get_item_metadata(i)) == kid:
+				_kyber_opt.select(i)
+				break
 
 
 func _open_create_hero() -> void:
 	_set_error("")
 	_roster_section.visible = false
 	_create_section.visible = true
+	_set_create_tab(false)
 	_apply_preset("kaelen_voss")
 	_hero_name_edit.grab_focus()
 
@@ -526,12 +605,17 @@ func _apply_preset(preset_id: String) -> void:
 				_arch_opt.select(i)
 				_on_arch_selected(i)
 				break
-	var kid: String = str(p["kyber_id"])
+	_draft_appearance = HeroAppearance.default_appearance(preset_id)
+	var kid: String = str(_draft_appearance["kyber_id"])
 	if _kyber_opt != null:
 		for i in _kyber_opt.item_count:
 			if str(_kyber_opt.get_item_metadata(i)) == kid:
 				_kyber_opt.select(i)
 				break
+	if _customizer_panel != null:
+		_customizer_panel.set_appearance(_draft_appearance, false)
+	if _hero_preview != null:
+		_hero_preview.set_appearance(_draft_appearance)
 	_attr_vals = (p["attributes"] as Dictionary).duplicate(true)
 	_refresh_attr_ui()
 
@@ -579,12 +663,12 @@ func _on_arch_selected(idx: int) -> void:
 func _on_confirm_create_hero() -> void:
 	var hname: String = _hero_name_edit.text.strip_edges()
 	var arch: String = _arch_opt.get_item_text(_arch_opt.selected)
-	var kyber: String = str(_kyber_opt.get_item_metadata(_kyber_opt.selected))
+	var kyber: String = str(_draft_appearance.get("kyber_id", str(_kyber_opt.get_item_metadata(_kyber_opt.selected))))
 	if _attr_points_remaining() != 0:
 		_set_error("Spend all %d attribute points before continuing" % HeroStats.CUSTOM_POOL)
 		return
 	_set_error("")
-	HolonetNet.request_create_hero(hname, arch, kyber, _attr_vals.duplicate(true))
+	HolonetNet.request_create_hero(hname, arch, kyber, _attr_vals.duplicate(true), _draft_appearance.duplicate(true))
 
 
 func _on_heroes_updated(heroes: Array, err: String) -> void:
@@ -611,7 +695,7 @@ func _on_enter_solo() -> void:
 		_set_error("Create a hero first")
 		return
 	HolonetNet.start_offline_solo(hero)
-	get_tree().change_scene_to_file("res://scenes/worlds/kessara/mos_vespera.tscn")
+	LoadingScreen.load_scene(get_tree(), "res://scenes/worlds/kessara/mos_vespera.tscn")
 
 
 func _on_create_room() -> void:
@@ -637,7 +721,7 @@ func _on_join_room() -> void:
 
 
 func _on_room_entered(_room_info: Dictionary) -> void:
-	get_tree().change_scene_to_file("res://scenes/worlds/kessara/mos_vespera.tscn")
+	LoadingScreen.load_scene(get_tree(), "res://scenes/worlds/kessara/mos_vespera.tscn")
 
 
 func _on_room_error(msg: String) -> void:

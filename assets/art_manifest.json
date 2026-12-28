@@ -1,6 +1,64 @@
 {
   "version": 1,
-  "pipeline": "zero-cost-blender-5.3-mcp + procedural-cc0-audio",
+  "pipeline": "zero-cost-blender-5.3-mcp + procedural-cc0-audio + sozai-cc0-1.0",
+  "sozai_attributions": [
+    {
+      "id": "polyhaven:rusty_metal_grid",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Integrated & modified into YT-1300 cabin grated floor PBR"
+    },
+    {
+      "id": "polyhaven:metal_plate",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Blended into plated durasteel hull PBR maps"
+    },
+    {
+      "id": "polyhaven:blue_metal_plate",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Blended into Imperial slate & painted hull PBR maps"
+    },
+    {
+      "id": "polyhaven:fabric_leather_02",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Modified into YT-1300 tufted curved leather sofa PBR"
+    },
+    {
+      "id": "polyhaven:combination_wrench",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Rescaled & integrated onto YT-1300 cabin workbench"
+    },
+    {
+      "id": "polyhaven:adjustable_wrench",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Rescaled & integrated onto YT-1300 cabin workbench"
+    },
+    {
+      "id": "ambientcg:MetalPlates001",
+      "provider": "ambientCG (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Reference & blending into hull panel PBR maps"
+    },
+    {
+      "id": "ambientcg:Carpet004",
+      "provider": "ambientCG (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Modified into YT-1300 Corellian woven cabin rug PBR"
+    }
+  ],
   "assets": {
     "assets/audio/saber_ignite.wav": {
       "source": "procedural_synthesis",
@@ -251,6 +309,76 @@
       "source": "blender_5.3_mcp_procedural",
       "license": "CC0-1.0",
       "type": "glb_model"
+    },
+    "assets/models/ships/ship_cr90_corvette.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_arquitens_cruiser.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/ships/ship_venator_destroyer.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/cockpits/cockpit_fighter.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/cockpits/cockpit_tie.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/cockpits/cockpit_freighter.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/cockpits/cockpit_capital_bridge.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/vehicles/speeder_74z.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/vehicles/landspeeder_x34.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/vehicles/repulsor_skiff.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/textures/ships/*": {
+      "source": "blender_5.3_numpy_pbr + sozai_cc0_blends",
+      "license": "CC0-1.0",
+      "type": "pbr_texture_pack",
+      "sets": [
+        "hull_plated_ivory",
+        "hull_imperial_slate",
+        "hull_gunmetal_ribbed",
+        "hull_painted_crimson",
+        "hull_painted_cobalt",
+        "hull_painted_olive",
+        "solar_hex_grid",
+        "cabin_grated_floor",
+        "cabin_padded_wall",
+        "cabin_tufted_leather",
+        "cabin_woven_rug",
+        "cockpit_console_panel",
+        "capital_hull_greeble"
+      ]
     }
   }
 }

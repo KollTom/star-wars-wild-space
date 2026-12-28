@@ -190,3 +190,99 @@ static func attach_fire_plume(target: Node3D, local_offset: Vector3 = Vector3(0.
 	fire_lgt.shadow_enabled = false
 	root.add_child(fire_lgt)
 	return root
+
+
+static func spawn_wreckage_breakup(parent_node: Node, origin_xform: Transform3D, lin_vel: Vector3, hull_col: Color = Color(0.36, 0.34, 0.32), scale_mult: float = 1.0) -> Array[RigidBody3D]:
+	# Spawns 8 physical tumbling wreckage chunks (hull plates, wings, engine nacelles)
+	# with charred metallic outer faces + glowing ember undersides & attached fire/smoke plumes!
+	var spawned: Array[RigidBody3D] = []
+	if parent_node == null:
+		return spawned
+
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.albedo_color = hull_col.darkened(0.45)
+	outer_mat.metallic = 0.62
+	outer_mat.roughness = 0.68
+
+	var ember_mat := StandardMaterial3D.new()
+	ember_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ember_mat.albedo_color = Color(1.0, 0.48, 0.10)
+	ember_mat.emission_enabled = true
+	ember_mat.emission = Color(1.0, 0.36, 0.06)
+	ember_mat.emission_energy_multiplier = 4.2
+
+	var chunk_specs: Array[Dictionary] = [
+		{"sz": Vector3(1.8, 0.32, 2.4), "off": Vector3(-1.4, 0.4, 0.0), "kind": "box"},
+		{"sz": Vector3(1.8, 0.32, 2.4), "off": Vector3(1.4, 0.4, 0.0),  "kind": "box"},
+		{"sz": Vector3(1.2, 0.55, 2.2), "off": Vector3(0.0, 0.5, -1.6), "kind": "box"},
+		{"sz": Vector3(0.65, 0.65, 1.8),"off": Vector3(-0.9, 0.2, 1.8), "kind": "cyl"},
+		{"sz": Vector3(0.65, 0.65, 1.8),"off": Vector3(0.9, 0.2, 1.8),  "kind": "cyl"},
+		{"sz": Vector3(1.1, 0.26, 1.3), "off": Vector3(0.2, 0.9, 0.4),  "kind": "box"},
+		{"sz": Vector3(0.85, 0.22, 1.1),"off": Vector3(-0.8, 0.7, -0.8),"kind": "box"},
+		{"sz": Vector3(0.9, 0.40, 0.9), "off": Vector3(0.7, 0.6, 0.9),  "kind": "box"},
+	]
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(Time.get_ticks_usec()) & 0x7fffffff
+
+	for i in chunk_specs.size():
+		var spec: Dictionary = chunk_specs[i]
+		var sz: Vector3 = (spec["sz"] as Vector3) * scale_mult
+		var rb := RigidBody3D.new()
+		rb.name = "WreckChunk_%d" % i
+		rb.top_level = true
+		rb.collision_layer = 0
+		rb.collision_mask = 1 << 0
+		rb.mass = maxf(2.0, sz.x * sz.y * sz.z * 8.0)
+
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = sz
+		cs.shape = bs
+		rb.add_child(cs)
+
+		var mi := MeshInstance3D.new()
+		if str(spec["kind"]) == "cyl":
+			var cm := CylinderMesh.new()
+			cm.top_radius = sz.x * 0.45
+			cm.bottom_radius = sz.x * 0.50
+			cm.height = sz.z
+			cm.material = outer_mat
+			mi.mesh = cm
+			mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		else:
+			var bm := BoxMesh.new()
+			bm.size = sz
+			bm.material = outer_mat
+			mi.mesh = bm
+		rb.add_child(mi)
+
+		# Glowing molten inner fracture seam
+		var seam := MeshInstance3D.new()
+		var sbm := BoxMesh.new()
+		sbm.size = Vector3(sz.x * 0.72, maxf(0.06, sz.y * 0.25), sz.z * 0.72)
+		sbm.material = ember_mat
+		seam.mesh = sbm
+		seam.position = Vector3(0.0, -sz.y * 0.42, 0.0)
+		rb.add_child(seam)
+
+		parent_node.add_child(rb)
+		var local_off: Vector3 = (spec["off"] as Vector3) * scale_mult
+		rb.global_position = origin_xform * local_off
+		rb.rotation = Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0, TAU), rng.randf_range(-0.4, 0.4))
+
+		var burst_dir: Vector3 = (local_off.normalized() + Vector3(0.0, rng.randf_range(0.55, 1.25), 0.0)).normalized()
+		rb.linear_velocity = lin_vel * 0.35 + burst_dir * rng.randf_range(7.0, 15.5) * maxf(0.65, scale_mult * 0.85)
+		rb.angular_velocity = Vector3(rng.randf_range(-5.5, 5.5), rng.randf_range(-5.5, 5.5), rng.randf_range(-5.5, 5.5))
+
+		if i < 3:
+			attach_fire_plume(rb, Vector3(0.0, sz.y * 0.45, 0.0))
+
+		spawned.append(rb)
+		var tree: SceneTree = parent_node.get_tree()
+		if tree != null:
+			tree.create_timer(5.5).timeout.connect(func() -> void:
+				if is_instance_valid(rb):
+					rb.queue_free())
+	return spawned
+

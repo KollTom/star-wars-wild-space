@@ -41,7 +41,7 @@ func _ready() -> void:
 			var cr: Dictionary = store.create_locked_hero("offline_local", "Exile", "Force Exile", "cobalt")
 			heroes = cr.get("heroes", [])
 		HolonetNet.start_offline_solo(heroes[0])
-		get_tree().change_scene_to_file.call_deferred(VERTICAL_SLICE_SCENE)
+		LoadingScreen.load_scene(get_tree(), VERTICAL_SLICE_SCENE)
 		return
 
 	get_tree().change_scene_to_file.call_deferred(MAIN_MENU_SCENE)

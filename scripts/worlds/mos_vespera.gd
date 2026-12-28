@@ -21,6 +21,24 @@ const SPEEDER_BAY_POS := Vector3(-6.0, 0.85, 16.4)
 const ORBIT_ALT_START: float = 110.0
 const ORBIT_ALT_FULL: float = 440.0
 const ORBIT_CENTER_Y: float = 600.0
+const INTERPLANETARY_PLANET_DIST: float = 4200.0
+const INTERPLANETARY_JUMP_DIST: float = 1950.0
+const INTERPLANETARY_FALLBACK_DIST: float = 2600.0
+
+const ORBIT_CORRIDORS: Dictionary = {
+	"kessara": {
+		"ignis": Vector3(0.88, 0.04, -0.47),
+		"virelia": Vector3(0.55, -0.03, 0.83),
+	},
+	"ignis": {
+		"kessara": Vector3(-0.88, -0.04, 0.47),
+		"virelia": Vector3(-0.32, -0.02, 0.94),
+	},
+	"virelia": {
+		"kessara": Vector3(-0.55, 0.03, -0.83),
+		"ignis": Vector3(0.32, 0.02, -0.94),
+	},
+}
 
 const PLANET_THEMES: Dictionary = {
 	"kessara": {"name": "Kessara",     "color": Color(0.76, 0.48, 0.28), "atmo": Color(0.95, 0.68, 0.42), "sun": Color(1.0, 0.78, 0.52)},
@@ -36,8 +54,15 @@ var _active_ship: SixDofShip
 var _active_speeder: HoverVehicle
 var _orbital_planet_sphere: MeshInstance3D
 var _orbital_planet_atmo: MeshInstance3D
+var _orbital_planet_shader: Shader
+var _orbital_atmo_shader: Shader
+var _orbital_moon_shader: Shader
 var _selected_speeder_id: String = "speeder_74z"
 var _stylized_shader: Shader
+var _curved_pbr_shader: Shader
+var _curved_alpha_shader: Shader
+var _curved_mat_cache: Dictionary = {}
+var _curved_mesh_cache: Dictionary = {}
 var _holo_shader: Shader
 var _remote_heroes: Dictionary[int, RemoteHero] = {}
 var _comms_voice: CommsVoice
@@ -55,15 +80,30 @@ var _jumping: bool = false
 
 # Sky / Atmosphere / Orbit elements
 var _sky_mat: ProceduralSkyMaterial
-var _pano_sky_mat: PanoramaSkyMaterial
+var _pano_sky_mat: ShaderMaterial
 var _world_env: Environment
 var _sun_light: DirectionalLight3D
 var _sky_res: Sky
 var _pbr_mat_cache: Dictionary = {}
 var _surface_group: Node3D
+var _mos_vespera_hub: Node3D
+var _terrain_root: Node3D
+var _wrap_entries: Array[Dictionary] = []
 var _ignis_group: Node3D
 var _virelia_group: Node3D
+var _ignis_built: bool = false
+var _virelia_built: bool = false
 var _orbit_group: Node3D
+var _orbital_moons: Array[Node3D] = []
+var _orbital_belt_mm: MultiMeshInstance3D
+var _orbital_nebula_nodes: Array[Node3D] = []
+var _orbital_buoy_nodes: Array[Node3D] = []
+var _planet_beacons: Array[Dictionary] = []
+var _beacon_root: Node3D
+var _moon_primary: MeshInstance3D
+var _moon_primary_halo: MeshInstance3D
+var _moon_ringed: Node3D
+var _moon_crag: MeshInstance3D
 var _heat_sys: ImperialHeatSystem
 var _bounty_sys: BountySystem
 var _grid_builder: GridBuilder
@@ -75,8 +115,16 @@ var _modal_backdrop: ColorRect
 var _sabacc_ui: SabaccTableUI
 var _shrine_ui: ForceShrineUI
 var _bv_ui: BountyVendorUI
+var _wardrobe_ui: CharacterCustomizerPanel
+var _shipyard_ui: ShipyardSelectorUI
+var _surface_map: PlanetSurfaceMap
+var _surface_map_layer: CanvasLayer
 var _near_resource: ResourceNode
 var _near_shrine: ForceShrine
+var _near_house_node: Node3D
+var _vaporator_positions: Array[Vector3] = []
+var _vaporator_cds: Array[float] = []
+var _near_vap_idx: int = -1
 var _stars_mesh: MultiMeshInstance3D
 var _distant_planet_mesh: MeshInstance3D
 var _distant_planet_atmo: MeshInstance3D
@@ -88,25 +136,28 @@ var _sky_space := Color(0.012, 0.016, 0.030)
 
 func _ready() -> void:
 	_stylized_shader = load("res://assets/shaders/stylized_pbr.gdshader") as Shader
+	_curved_pbr_shader = load("res://assets/shaders/curved_world_pbr.gdshader") as Shader
+	_curved_alpha_shader = load("res://assets/shaders/curved_world_alpha.gdshader") as Shader
 	_holo_shader = load("res://assets/shaders/hologram_crt.gdshader") as Shader
 
 	_surface_group = Node3D.new()
 	_surface_group.name = "KessaraSurface"
 	add_child(_surface_group)
 
+	_mos_vespera_hub = Node3D.new()
+	_mos_vespera_hub.name = "MosVesperaHub"
+	_surface_group.add_child(_mos_vespera_hub)
+
+	# Ignis Prime & Virelia surfaces are lazy-built on first hyperspace arrival for fast boot!
 	_ignis_group = Node3D.new()
 	_ignis_group.name = "IgnisSurface"
 	_ignis_group.visible = false
 	add_child(_ignis_group)
-	PlanetSurfaceBuilder.build_ignis_surface(_ignis_group)
-	_set_subtree_collision(_ignis_group, false)
 
 	_virelia_group = Node3D.new()
 	_virelia_group.name = "VireliaSurface"
 	_virelia_group.visible = false
 	add_child(_virelia_group)
-	PlanetSurfaceBuilder.build_virelia_surface(_virelia_group)
-	_set_subtree_collision(_virelia_group, false)
 
 	_orbit_group = Node3D.new()
 	_orbit_group.name = "OrbitalLayer"
@@ -131,6 +182,16 @@ func _ready() -> void:
 	GameEvents.item_drop_requested.connect(_on_local_item_drop_requested)
 	GameEvents.enemy_defeated.connect(_on_enemy_defeated)
 	GameEvents.modular_loadout_applied.connect(_on_modular_loadout_applied)
+
+	# Register Mos Vespera hub for seamless toroidal wrap and curve ALL static + dynamic surfaces uniformly!
+	_wrap_entries.append({"node": _mos_vespera_hub, "base_xz": Vector2.ZERO})
+	CurvedWorldHelper.apply_recursive(_mos_vespera_hub)
+	if _terrain_root != null:
+		CurvedWorldHelper.apply_recursive(_terrain_root)
+	if _hero != null and _hero.get("model_root") != null:
+		CurvedWorldHelper.apply_recursive(_hero.get("model_root") as Node)
+	if _sky_traffic != null:
+		CurvedWorldHelper.apply_recursive(_sky_traffic)
 
 	AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
 
@@ -164,12 +225,17 @@ func _setup_lighting_and_sky() -> void:
 	_sky_mat.sun_angle_max = 18.0
 	_sky_mat.sun_curve = 0.14
 
-	# M6.1 Hand-painted Kessara Twin-Moon Twilight Panorama Skybox!
+	# M6.1 Hand-painted Kessara Twin-Moon Twilight Panorama Skybox (smooth horizon fade for curved world!)
 	var sky_tex := load("res://assets/textures/kessara/sky_kessara_twilight.png") as Texture2D
-	if sky_tex != null:
-		_pano_sky_mat = PanoramaSkyMaterial.new()
-		_pano_sky_mat.panorama = sky_tex
-		_pano_sky_mat.energy_multiplier = 1.18
+	var sky_sh := load("res://assets/shaders/kessara_sky.gdshader") as Shader
+	if sky_tex != null and sky_sh != null:
+		_pano_sky_mat = ShaderMaterial.new()
+		_pano_sky_mat.shader = sky_sh
+		_pano_sky_mat.set_shader_parameter("panorama_tex", sky_tex)
+		_pano_sky_mat.set_shader_parameter("haze_color", Vector3(0.82, 0.52, 0.42))
+		_pano_sky_mat.set_shader_parameter("deep_haze_color", Vector3(0.36, 0.21, 0.16))
+		_pano_sky_mat.set_shader_parameter("energy_multiplier", 1.16)
+		_pano_sky_mat.set_shader_parameter("space_fade", 0.0)
 
 	_sky_res = Sky.new()
 	_sky_res.sky_material = _pano_sky_mat if _pano_sky_mat != null else _sky_mat
@@ -305,6 +371,18 @@ func _add_staircase(start_pos: Vector3, dir_xz: Vector3, width: float, total_ris
 	var right := fwd.cross(Vector3.UP).normalized()
 	var slope_deg: float = rad_to_deg(atan2(total_rise, total_run))
 	var rail_len: float = sqrt(total_rise * total_rise + total_run * total_run)
+	# Smooth invisible sloped collision ramp overlaid on the staircase so hero & NPCs glide up effortlessly!
+	var ramp_sb := StaticBody3D.new()
+	ramp_sb.position = start_pos + fwd * (total_run * 0.5) + Vector3(0.0, total_rise * 0.5 - 0.08, 0.0)
+	ramp_sb.rotation_degrees = Vector3(slope_deg, yaw, 0.0)
+	ramp_sb.collision_layer = 1 << 0
+	ramp_sb.collision_mask = 0
+	var ramp_cs := CollisionShape3D.new()
+	var ramp_bs := BoxShape3D.new()
+	ramp_bs.size = Vector3(width, 0.16, rail_len + 0.18)
+	ramp_cs.shape = ramp_bs
+	ramp_sb.add_child(ramp_cs)
+	(parent if parent != null else _mos_vespera_hub).add_child(ramp_sb)
 	for sgn in [-1.0, 1.0]:
 		var side_mid: Vector3 = start_pos + fwd * (total_run * 0.5) + right * (sgn * (width * 0.5 + 0.16))
 		_add_solid_box(Vector3(0.28, maxf(0.35, total_rise * 0.65 + 0.45), total_run + 0.3), side_mid + Vector3(0.0, total_rise * 0.38, 0.0), wall_mat, Vector3(0.0, yaw, 0.0), false, parent)
@@ -357,10 +435,14 @@ func _add_solid_box(size: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
+	if size.x > 8.0 or size.z > 8.0:
+		bm.subdivide_width = clampi(int(size.x / 6.0), 1, 12)
+		bm.subdivide_depth = clampi(int(size.z / 6.0), 1, 12)
 	mi.mesh = bm
 	mi.material_override = mat
+	mi.extra_cull_margin = 150.0
 	sb.add_child(mi)
-	(parent if parent != null else _surface_group).add_child(sb)
+	(parent if parent != null else _mos_vespera_hub).add_child(sb)
 	return sb
 
 
@@ -372,13 +454,13 @@ func _build_ground_and_outposts() -> void:
 	var pad_mat    := _make_textured_pbr_mat("durasteel_panel",  Color(0.90, 0.92, 0.95), Vector2(0.85, 0.85), true, 0.12, 0.56, 0.68)
 	var wood_mat   := _make_textured_pbr_mat("weathered_wood",   Color(0.98, 0.92, 0.84), Vector2(1.2, 1.2),   true, 0.06, 0.82, 0.0)
 
-	# Expansive deep canyon abyss floor (Y = -28.0m) + wide desert shelf outside Mos Vespera
-	_add_solid_box(Vector3(1600.0, 2.0, 1600.0), Vector3(0.0, -29.0, -60.0), sand_mat)
-	# Outer flyable Kessara desert plains (west, north, far-east, far-south) with a DEEP wide canyon chasm east of the landing pad!
-	_add_solid_box(Vector3(600.0, 28.0, 1200.0), Vector3(-318.0, -14.0, -60.0), mesa_mat)
-	_add_solid_box(Vector3(1200.0, 28.0, 560.0), Vector3(80.0, -14.0, -340.0), mesa_mat)
-	_add_solid_box(Vector3(540.0, 28.0, 900.0),  Vector3(410.0, -14.0, -40.0), mesa_mat)
-	_add_solid_box(Vector3(640.0, 28.0, 540.0),  Vector3(-60.0, -14.0, 315.0), mesa_mat)
+	# Full Seamless Periodic Kessara Planet Terrain (1440×1440m wrap-around, 7 outer biomes,
+	# stylized palms/agave/hoodoos/bone arches/wrecks/trade roads, and 7 ENTERABLE houses!)
+	var k_info: Dictionary = KessaraTerrainBuilder.build_kessara_world(_surface_group, _stylized_shader, Callable(self, "_make_textured_pbr_mat"))
+	_terrain_root = k_info.get("terrain_root", null)
+	_wrap_entries.clear()
+	for entry in (k_info.get("wrap_entries", []) as Array):
+		_wrap_entries.append(entry)
 
 	# TIER 2 (Main Mos Vespera Cobblestone Bazaar Plaza perched on canyon cliff rim, Y = 0.0, Z = -14.0..+15.0!)
 	_add_solid_box(Vector3(42.0, 28.0, 56.0), Vector3(-2.5, -14.0, -13.0), mesa_mat)
@@ -415,60 +497,16 @@ func _build_ground_and_outposts() -> void:
 	_add_solid_box(Vector3(2.4, 5.5, 2.4), Vector3(-11.5, 2.75, -30.0), mesa_mat, Vector3.ZERO, true)
 	_add_solid_box(Vector3(2.4, 5.5, 2.4), Vector3(11.5, 2.75, -30.0), mesa_mat, Vector3.ZERO, true)
 
-	# Dramatic Stratified Red-Ochre Canyon Cliffs framing WEST/NORTH & sweeping OPEN EASTERN GORGE (concept_05!)
-	_add_solid_box(Vector3(46.0, 26.0, 18.0), Vector3(-34.0, 11.0, -56.0), mesa_mat, Vector3(0, 24, 0))
-	_add_solid_box(Vector3(32.0, 32.0, 18.0), Vector3(-44.0, 14.0, -14.0), mesa_mat, Vector3(0, 10, 0))
-	_add_solid_box(Vector3(24.0, 20.0, 52.0), Vector3(-38.0, 9.0, 18.0), mesa_mat, Vector3(0, -8, 0))
-	# Distant Monument-Valley sculpted canyon mesas & sweeping Cathedral Spire FAR across the eastern gorge (concept_05!)
+	# Sculpted organic Canyon Mesas framing WEST/NORTH & sweeping OPEN EASTERN GORGE (ZERO blocky cliff boxes!)
 	var canyon_glb := "res://assets/models/worlds/mos_vespera/canyon_arch_and_mesas.glb"
-	# Sculpted distant mesas across the north-east and far-east canyon rim (organic faceted cliffs, ZERO blocky stacks!)
+	_place_glb(canyon_glb, Vector3(-52.0, -4.0, -24.0),  68.0, Vector3(1.55, 1.35, 1.55), true, false)
+	_place_glb(canyon_glb, Vector3(-58.0, -6.0, 28.0),  118.0, Vector3(1.45, 1.15, 1.45), true, false)
 	_place_glb(canyon_glb, Vector3(135.0, -14.0, -125.0), -35.0, Vector3(2.8, 2.2, 2.4), false, false)
 	_place_glb(canyon_glb, Vector3(185.0, -18.0, -36.0),  -72.0, Vector3(3.0, 2.9, 2.8), false, false)
 	_place_glb(canyon_glb, Vector3(155.0, -24.0, 62.0),   -112.0, Vector3(2.6, 2.1, 2.4), false, false)
-	# Sweeping foreground-right canyon ridge framing the deep gorge edge
-	_add_solid_box(Vector3(38.0, 22.0, 54.0), Vector3(138.0, -16.0, 48.0), mesa_mat, Vector3(4, 18, -6))
 
 	# Dedicated Cantilevered Cliffside Octagonal Shipyard Pad + Lattice Gantry Crane (concept_05!)
 	_place_glb("res://assets/models/worlds/mos_vespera/cantilever_pad.glb", Vector3(26.0, 0.0, 10.5), -18.0, Vector3.ONE, true, false)
-
-	# --- FLYABLE OUTPOST 1: Crimson Mesa Outpost (-220, 14, -260) ---
-	var mesa_outpost := Node3D.new()
-	mesa_outpost.name = "CrimsonMesaOutpost"
-	mesa_outpost.position = Vector3(-220.0, 0.0, -260.0)
-	_surface_group.add_child(mesa_outpost)
-	_add_solid_box(Vector3(44.0, 14.0, 44.0), Vector3(0.0, 7.0, 0.0), mesa_mat, Vector3.ZERO, false, mesa_outpost)
-	_add_solid_box(Vector3(24.0, 0.25, 24.0), Vector3(0.0, 14.12, 0.0), pad_mat, Vector3.ZERO, false, mesa_outpost)
-	_spawn_landing_beacon(mesa_outpost, Vector3(11.0, 14.2, 11.0), Color(0.95, 0.66, 0.24))
-	_place_glb("res://assets/models/worlds/mos_vespera/moisture_vaporator.glb", Vector3(-16.0, 14.0, -14.0), 30.0, Vector3.ONE, true, false, mesa_outpost)
-	for c_off in [Vector3(-12.0, 14.0, 12.0), Vector3(-14.0, 14.0, 8.0)]:
-		var sc := SalvageCrate.new()
-		sc.position = c_off
-		sc.crate_label = "mesa cache"
-		sc.loot_tier = 1
-		mesa_outpost.add_child(sc)
-	for r_off in [Vector3(-15.0, 14.1, -6.0), Vector3(14.0, 14.1, -12.0)]:
-		var r := NPC_SCENE.instantiate() as FrontierNPC
-		r.role = FrontierNPC.Role.RAIDER_ENEMY
-		r.display_name = "Mesa Raider"
-		r.position = r_off
-		mesa_outpost.add_child(r)
-
-	# --- FLYABLE OUTPOST 2: Twin-Spire Dune Oasis (260, 6, -240) ---
-	var oasis_outpost := Node3D.new()
-	oasis_outpost.name = "DuneOasisOutpost"
-	oasis_outpost.position = Vector3(260.0, 0.0, -240.0)
-	_surface_group.add_child(oasis_outpost)
-	_add_solid_box(Vector3(46.0, 6.0, 46.0), Vector3(0.0, 3.0, 0.0), sand_mat, Vector3.ZERO, false, oasis_outpost)
-	_add_solid_box(Vector3(24.0, 0.25, 24.0), Vector3(0.0, 6.12, 0.0), pad_mat, Vector3.ZERO, false, oasis_outpost)
-	_spawn_landing_beacon(oasis_outpost, Vector3(-11.0, 6.2, 11.0), Color(0.28, 0.86, 1.0))
-	_place_glb("res://assets/models/worlds/mos_vespera/sandstone_dome_house.glb", Vector3(15.0, 6.0, -13.0), -110.0, Vector3.ONE, true, false, oasis_outpost)
-	_place_glb("res://assets/models/worlds/mos_vespera/canyon_arch_and_mesas.glb", Vector3(-16.0, 6.0, -16.0), 40.0, Vector3(0.9, 0.9, 0.9), true, false, oasis_outpost)
-	for c_off in [Vector3(12.0, 6.0, 12.0), Vector3(15.0, 6.0, 7.5)]:
-		var sc2 := SalvageCrate.new()
-		sc2.position = c_off
-		sc2.crate_label = "oasis supply"
-		sc2.loot_tier = 1
-		oasis_outpost.add_child(sc2)
 
 
 func _spawn_landing_beacon(parent: Node, pos: Vector3, col: Color) -> void:
@@ -514,12 +552,20 @@ func _place_glb(res_path: String, pos: Vector3, yaw_deg: float = 0.0, scale_v: V
 	inst.position = pos
 	inst.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	inst.scale = scale_v
-	(parent if parent != null else _surface_group).add_child(inst)
+	(parent if parent != null else _mos_vespera_hub).add_child(inst)
 	if with_collision:
 		for node in inst.find_children("*", "MeshInstance3D", true, false):
 			var mi := node as MeshInstance3D
 			if mi.mesh != null:
 				mi.create_trimesh_collision()
+				for child in mi.get_children():
+					if child is StaticBody3D:
+						var sb_g := child as StaticBody3D
+						sb_g.collision_layer = 1 << 0
+						sb_g.collision_mask = 0
+						for cs in sb_g.get_children():
+							if cs is CollisionShape3D and (cs as CollisionShape3D).shape is ConcavePolygonShape3D:
+								((cs as CollisionShape3D).shape as ConcavePolygonShape3D).backface_collision = true
 	if tint_meshes:
 		for node in inst.find_children("*", "MeshInstance3D", true, false):
 			var mi := node as MeshInstance3D
@@ -541,35 +587,55 @@ func _place_glb(res_path: String, pos: Vector3, yaw_deg: float = 0.0, scale_v: V
 
 func _place_architecture_and_props() -> void:
 	const BASE := "res://assets/models/worlds/mos_vespera/"
-	# Hero Twin-Dome Cantina & Overlooking Upper-Terrace Sandstone Domes (keeping native PBR maps!)
+	var pbr_cb := Callable(self, "_make_textured_pbr_mat")
+	# Hero Twin-Dome Cantina (+ explicit solid rooftop cap so players can stand on top!)
 	_place_glb(BASE + "mos_cantina.glb", Vector3(-13.5, 0.0, 1.5), -90.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "sandstone_dome_house.glb", Vector3(-14.5, 2.45, -13.8), -38.0, Vector3(1.06, 1.08, 1.06), true, false)
-	_place_glb(BASE + "sandstone_dome_house.glb", Vector3(-12.5, 0.0, 14.5), -135.0, Vector3(1.12, 1.06, 1.12), true, false)
-	_place_glb(BASE + "sandstone_dome_house.glb", Vector3(10.8, 0.0, -10.8), 75.0, Vector3(0.98, 1.02, 0.98), true, false)
-	_place_glb(BASE + "sandstone_dome_house.glb", Vector3(10.5, 0.0, -1.5), 96.0, Vector3(0.86, 0.88, 0.86), true, false)
+	var roof_cap := StaticBody3D.new()
+	roof_cap.name = "CantinaRoofCap"
+	roof_cap.position = Vector3(-13.5, 6.2, 1.5)
+	roof_cap.collision_layer = 1 << 0
+	var rcs := CollisionShape3D.new(); var rbs := BoxShape3D.new(); rbs.size = Vector3(11.6, 0.8, 12.2)
+	rcs.shape = rbs; roof_cap.add_child(rcs)
+	_mos_vespera_hub.add_child(roof_cap)
+
+	# ALL standalone Mos Vespera houses are ENTERABLE with solid standable domes/roofs & cleared footprints!
+	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(-14.6, 2.48, -14.2), -28.0, "Terrace Resident Locker", "locker", pbr_cb)
+	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(-19.4, 0.0, 14.8), -120.0, "West Quarter Supply Chest", "locker", pbr_cb)
+	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(11.2, 0.0, -10.8), 75.0, "East Quarter Locker", "locker", pbr_cb)
+	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(11.0, 0.0, -1.5), 96.0, "Merchant Quarters Chest", "locker", pbr_cb)
+
 	# Ornate Carved Masonry Archways framing the bazaar & upper stairs (concept_05!)
 	_place_glb(BASE + "terrace_arch_gate.glb", Vector3(0.5, 0.0, -9.2), 0.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "terrace_arch_gate.glb", Vector3(-5.2, 0.0, 8.8), 52.0, Vector3(0.92, 0.92, 0.92), true, false)
-	# Stratified Canyon Arch & Towering Monolithic Mesas behind north plaza
-	_place_glb(BASE + "canyon_arch_and_mesas.glb", Vector3(0.0, 0.0, -17.5), 0.0, Vector3(1.12, 1.12, 1.12), true, false)
-	# Richly Stocked Bazaar Market Stalls lining the cobblestone promenade
+	# Stratified Canyon Arch & Towering Monolithic Mesas pushed cleanly behind north skirmish courtyard
+	_place_glb(BASE + "canyon_arch_and_mesas.glb", Vector3(0.0, 0.0, -23.5), 0.0, Vector3(1.12, 1.12, 1.12), true, false)
+	# Richly Stocked Bazaar Market Stalls (upper terrace stall moved OFF the Tier 1 staircase landing!)
 	_place_glb(BASE + "market_stall.glb", Vector3(5.2, 0.0, 6.2), 140.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "market_stall.glb", Vector3(7.4, 0.0, 1.4), 96.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "market_stall.glb", Vector3(-5.8, 0.0, 10.6), -38.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "market_stall.glb", Vector3(-8.2, 2.48, -9.2), 12.0, Vector3(0.95, 0.95, 0.95), true, false)
-	# Moisture Vaporators
-	_place_glb(BASE + "moisture_vaporator.glb", Vector3(11.5, 0.0, -14.8), 25.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "moisture_vaporator.glb", Vector3(-18.5, 0.0, -24.0), -40.0, Vector3.ONE, true, false)
+	_place_glb(BASE + "market_stall.glb", Vector3(-11.4, 2.48, -17.6), 12.0, Vector3(0.95, 0.95, 0.95), true, false)
+	# Interactive Moisture Vaporators
+	_vaporator_positions = [Vector3(11.5, 0.0, -14.8), Vector3(-18.5, 0.0, -24.0)]
+	_vaporator_cds = [0.0, 0.0]
+	_place_glb(BASE + "moisture_vaporator.glb", _vaporator_positions[0], 25.0, Vector3.ONE, true, false)
+	_place_glb(BASE + "moisture_vaporator.glb", _vaporator_positions[1], -40.0, Vector3.ONE, true, false)
 
-	# Wrought-Iron Street Lanterns (6 key distance-culled warm pools keep GPU <= 16ms on iGPU!)
+	# Wrought-Iron Street Lanterns (solid poles so players can't clip through them!)
 	var lantern_pts := [
 		[Vector3(-6.4, 0.0, -4.8), true],  [Vector3(-6.4, 0.0, 6.2), true],   [Vector3(4.2, 0.0, -3.8), true],
 		[Vector3(14.5, 0.0, 6.8), true],   [Vector3(15.6, -1.32, 24.4), true], [Vector3(3.2, -1.32, 24.4), false],
 		[Vector3(-5.6, 2.48, -11.4), true], [Vector3(-3.8, 0.0, -13.2), false], [Vector3(3.8, 0.0, -13.2), false],
 	]
+	var lantern_cols := StaticBody3D.new()
+	lantern_cols.name = "StreetLanternColliders"
+	lantern_cols.collision_layer = 1 << 0
+	_mos_vespera_hub.add_child(lantern_cols)
 	for entry in lantern_pts:
 		var lpos: Vector3 = entry[0]
 		_place_glb(BASE + "street_lantern.glb", lpos, 0.0, Vector3.ONE, false, false)
+		var lcs := CollisionShape3D.new(); var lcy := CylinderShape3D.new()
+		lcy.radius = 0.22; lcy.height = 3.5; lcs.shape = lcy; lcs.position = lpos + Vector3(0.0, 1.75, 0.0)
+		lantern_cols.add_child(lcs)
 		if bool(entry[1]):
 			var l := OmniLight3D.new()
 			l.position = lpos + Vector3(0.0, 3.15, -0.5)
@@ -581,7 +647,7 @@ func _place_architecture_and_props() -> void:
 			l.distance_fade_begin = 24.0
 			l.distance_fade_length = 8.0
 			l.shadow_enabled = false
-			_surface_group.add_child(l)
+			_mos_vespera_hub.add_child(l)
 
 
 func _build_catenary_lanterns_and_godrays() -> void:
@@ -640,7 +706,7 @@ func _build_catenary_lanterns_and_godrays() -> void:
 	r_mmi.name = "CatenaryRopesMM"
 	r_mmi.multimesh = mm_rope
 	r_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_surface_group.add_child(r_mmi)
+	_mos_vespera_hub.add_child(r_mmi)
 
 	var mm_bulb := MultiMesh.new()
 	mm_bulb.transform_format = MultiMesh.TRANSFORM_3D
@@ -654,7 +720,7 @@ func _build_catenary_lanterns_and_godrays() -> void:
 	b_mmi.name = "CatenaryBulbsMM"
 	b_mmi.multimesh = mm_bulb
 	b_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_surface_group.add_child(b_mmi)
+	_mos_vespera_hub.add_child(b_mmi)
 
 	# 2. Painterly Crepuscular God-Ray Sunbeams slicing down over the canyon gorge (concept_05 right!)
 	var godray_sh := load("res://assets/shaders/sunbeam_godray.gdshader") as Shader
@@ -683,7 +749,8 @@ func _build_catenary_lanterns_and_godrays() -> void:
 			gm.position = ray[0]
 			gm.rotation_degrees = ray[1]
 			gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_surface_group.add_child(gm)
+			gm.set_meta("no_curve", true)
+			_mos_vespera_hub.add_child(gm)
 
 	# 3. Soft Circular Warm Canyon Dust Motes (Radial GradientTexture2D — ZERO square quads!)
 	var dust := GPUParticles3D.new()
@@ -723,7 +790,7 @@ func _build_catenary_lanterns_and_godrays() -> void:
 	dmat.albedo_color = Color(1.0, 0.86, 0.58, 0.48)
 	dmesh.material = dmat
 	dust.draw_pass_1 = dmesh
-	_surface_group.add_child(dust)
+	_mos_vespera_hub.add_child(dust)
 
 
 func _scatter_bazaar_multimesh_props() -> void:
@@ -760,7 +827,13 @@ func _scatter_bazaar_multimesh_props() -> void:
 	]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6105
+	var prop_cols := StaticBody3D.new()
+	prop_cols.name = "BazaarPropColliders"
+	prop_cols.collision_layer = 1 << 0
+	prop_cols.collision_mask = 0
+	_mos_vespera_hub.add_child(prop_cols)
 	for entry in specs:
+		var base_nm: String = str(entry[0]).get_basename()
 		var ps := load(BASE + str(entry[0])) as PackedScene
 		if ps == null:
 			continue
@@ -783,10 +856,30 @@ func _scatter_bazaar_multimesh_props() -> void:
 			var yaw: float = rng.randf_range(0.0, TAU)
 			var sc: float = rng.randf_range(0.86, 1.24)
 			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), p))
+			# Primitive solid physics collider for EVERY scattered barrel, crate, amphora & boulder!
+			var cs := CollisionShape3D.new()
+			if base_nm == "prop_barrel" or base_nm == "prop_amphora":
+				var cy := CylinderShape3D.new()
+				cy.radius = (0.36 if base_nm == "prop_barrel" else 0.28) * sc
+				cy.height = (0.90 if base_nm == "prop_barrel" else 0.80) * sc
+				cs.shape = cy
+				cs.position = p + Vector3(0.0, cy.height * 0.5, 0.0)
+			elif base_nm == "prop_crate":
+				var bx := BoxShape3D.new()
+				bx.size = Vector3(1.08, 0.78, 0.78) * sc
+				cs.shape = bx
+				cs.position = p + Vector3(0.0, bx.size.y * 0.5, 0.0)
+				cs.rotation = Vector3(0.0, yaw, 0.0)
+			else:
+				var sp := SphereShape3D.new()
+				sp.radius = 0.88 * sc
+				cs.shape = sp
+				cs.position = p + Vector3(0.0, sp.radius * 0.65, 0.0)
+			prop_cols.add_child(cs)
 		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "Dress_" + str(entry[0]).get_basename()
+		mmi.name = "Dress_" + base_nm
 		mmi.multimesh = mm
-		_surface_group.add_child(mmi)
+		_mos_vespera_hub.add_child(mmi)
 
 
 func _place_cantina_holos() -> void:
@@ -804,7 +897,7 @@ func _place_cantina_holos() -> void:
 		cl.distance_fade_begin = 20.0
 		cl.distance_fade_length = 6.0
 		cl.shadow_enabled = false
-		_surface_group.add_child(cl)
+		_mos_vespera_hub.add_child(cl)
 
 	var holo_sabacc := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
@@ -818,7 +911,7 @@ func _place_cantina_holos() -> void:
 	holo_sabacc.mesh = cyl
 	holo_sabacc.position = Vector3(-12.3, 1.25, 5.1)
 	holo_sabacc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_surface_group.add_child(holo_sabacc)
+	_mos_vespera_hub.add_child(holo_sabacc)
 
 	var bounty_holo := MeshInstance3D.new()
 	var pyr := PrismMesh.new()
@@ -830,7 +923,7 @@ func _place_cantina_holos() -> void:
 	bounty_holo.mesh = pyr
 	bounty_holo.position = Vector3(-10.7, 1.48, -2.7)
 	bounty_holo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_surface_group.add_child(bounty_holo)
+	_mos_vespera_hub.add_child(bounty_holo)
 
 	_cantina_music = AudioStreamPlayer3D.new()
 	_cantina_music.bus = &"Music"
@@ -839,7 +932,7 @@ func _place_cantina_holos() -> void:
 	_cantina_music.unit_size = 5.5
 	_cantina_music.max_distance = 24.0
 	_cantina_music.volume_db = -4.0
-	_surface_group.add_child(_cantina_music)
+	_mos_vespera_hub.add_child(_cantina_music)
 	if _cantina_music.stream != null:
 		_cantina_music.play()
 
@@ -855,7 +948,7 @@ func _spawn_salvage_crates() -> void:
 		sc.position = info[0]
 		sc.crate_label = info[1]
 		sc.loot_tier = int(info[2])
-		_surface_group.add_child(sc)
+		_mos_vespera_hub.add_child(sc)
 
 
 func _spawn_npcs_and_enemies() -> void:
@@ -866,7 +959,7 @@ func _spawn_npcs_and_enemies() -> void:
 	c1.display_name = "Moisture Trader"
 	c1.position = Vector3(2.5, 0.08, 3.0)
 	c1.patrol_offsets = [Vector3.ZERO, Vector3(-5.0, 0, -2.0), Vector3(-4.0, 0, 5.0), Vector3(1.5, 0, 6.0)]
-	_surface_group.add_child(c1)
+	_mos_vespera_hub.add_child(c1)
 
 	# Patrolling Twi'lek Frontier Scout across the bazaar & archway!
 	var c2 := NPC_SCENE.instantiate() as FrontierNPC
@@ -875,7 +968,7 @@ func _spawn_npcs_and_enemies() -> void:
 	c2.display_name = "Twi'lek Pathfinder"
 	c2.position = Vector3(-1.8, 0.08, -2.5)
 	c2.patrol_offsets = [Vector3.ZERO, Vector3(4.2, 0, -3.8), Vector3(6.8, 0, 1.4), Vector3(-0.5, 0, 4.2)]
-	_surface_group.add_child(c2)
+	_mos_vespera_hub.add_child(c2)
 
 	# Overlook Balcony Twi'lek Scout & Merchant watching the cantilevered landing pad (concept_05!)
 	for b_info in [
@@ -893,7 +986,7 @@ func _spawn_npcs_and_enemies() -> void:
 		p.visual_variant = b_info[3]
 		p.position = b_info[0]
 		p.rotation_degrees = Vector3(0.0, b_info[1], 0.0)
-		_surface_group.add_child(p)
+		_mos_vespera_hub.add_child(p)
 
 	# Rolling R4-K7 Astromech Droid on the cobblestones (concept_05 foreground!)
 	var astro := NPC_SCENE.instantiate() as FrontierNPC
@@ -901,7 +994,7 @@ func _spawn_npcs_and_enemies() -> void:
 	astro.display_name = "R4-K7"
 	astro.position = Vector3(2.8, 0.08, 10.2)
 	astro.patrol_offsets = [Vector3.ZERO, Vector3(-4.2, 0, -2.5), Vector3(1.8, 0, -6.5), Vector3(5.2, 0, -2.0)]
-	_surface_group.add_child(astro)
+	_mos_vespera_hub.add_child(astro)
 
 	# GNK-7 Gonk Utility Droid
 	var gonk := NPC_SCENE.instantiate() as FrontierNPC
@@ -909,45 +1002,58 @@ func _spawn_npcs_and_enemies() -> void:
 	gonk.display_name = "GNK-7"
 	gonk.position = Vector3(1.2, 0.08, -2.4)
 	gonk.patrol_offsets = [Vector3.ZERO, Vector3(6.5, 0, -1.0), Vector3(6.0, 0, -5.5), Vector3(-1.5, 0, -4.5)]
-	_surface_group.add_child(gonk)
+	_mos_vespera_hub.add_child(gonk)
 
-	# Armored Canyon Raiders in north skirmish canyon
-	for rpos in [Vector3(-4.8, 0.08, -24.5), Vector3(5.2, 0.08, -26.2)]:
+	# Armored Canyon Raiders & Sentry Turrets positioned in verified OPEN courtyard (ZERO wall overlap!)
+	for rpos in [Vector3(-4.2, 0.08, -24.5), Vector3(4.5, 0.08, -25.8)]:
 		var r := NPC_SCENE.instantiate() as FrontierNPC
 		r.role = FrontierNPC.Role.RAIDER_ENEMY
 		r.visual_variant = "raider"
 		r.display_name = "Canyon Raider"
 		r.position = rpos
 		r.fire_interval = 2.5
-		_surface_group.add_child(r)
+		_mos_vespera_hub.add_child(r)
 
-	for tpos in [Vector3(-8.5, 0.08, -28.0), Vector3(8.5, 0.08, -29.5)]:
+	for tpos in [Vector3(-6.2, 0.08, -29.0), Vector3(6.2, 0.08, -29.5)]:
 		var t := NPC_SCENE.instantiate() as FrontierNPC
 		t.role = FrontierNPC.Role.TRAINING_TURRET
 		t.display_name = "Sentry Turret"
 		t.position = tpos
 		t.fire_interval = 2.2
 		t.aggro_range = 28.0
-		_surface_group.add_child(t)
+		_mos_vespera_hub.add_child(t)
 
 
 func _build_orbital_layer() -> void:
 	# Overhead real space layer seamlessly reachable by climbing above Kessara!
+	# Rich Star Wars orbital field: 3 distinct mini-moons (one ringed!), 160-instance belt,
+	# 32 solid collidable hero asteroids (10 with ore crystals), 3 rotating nav buoys,
+	# 760 multi-tinted stars, 6 nebula wisps, and interplanetary corridor beacons!
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1977
 	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color(0.32, 0.28, 0.26)
+	rock_mat.albedo_color = Color(0.36, 0.31, 0.28)
 	rock_mat.roughness = 0.94
+	var ice_rock_mat := StandardMaterial3D.new()
+	ice_rock_mat.albedo_color = Color(0.46, 0.50, 0.56)
+	ice_rock_mat.roughness = 0.88
+	var crystal_mat := StandardMaterial3D.new()
+	crystal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	crystal_mat.albedo_color = Color(0.32, 0.88, 1.0)
+	var amber_crystal_mat := StandardMaterial3D.new()
+	amber_crystal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	amber_crystal_mat.albedo_color = Color(1.0, 0.72, 0.28)
 
-	for i in 24:
-		var s: float = rng.randf_range(4.0, 12.0)
+	# 1. 32 Solid collidable hero asteroids (10 featuring glowing mineral crystal outcrops!)
+	for i in 32:
+		var s: float = rng.randf_range(4.5, 14.5)
 		var body := StaticBody3D.new()
 		body.name = "OrbitAsteroid_%d" % i
 		body.collision_layer = 1 << 0
 		body.collision_mask = 0
-		var ang: float = rng.randf_range(0.0, TAU)
-		var dist: float = rng.randf_range(105.0, 340.0)
-		body.position = Vector3(cos(ang) * dist, ORBIT_CENTER_Y + rng.randf_range(-55.0, 120.0), sin(ang) * dist - 140.0)
+		var ang: float = TAU * float(i) / 32.0 + rng.randf_range(-0.18, 0.18)
+		var dist: float = rng.randf_range(120.0, 520.0)
+		body.position = Vector3(cos(ang) * dist, ORBIT_CENTER_Y + rng.randf_range(-75.0, 145.0), sin(ang) * dist - 80.0)
 		body.rotation = Vector3(rng.randf_range(0, PI), rng.randf_range(0, PI), rng.randf_range(0, PI))
 		var col := CollisionShape3D.new()
 		var sp_col := SphereShape3D.new()
@@ -960,71 +1066,304 @@ func _build_orbital_layer() -> void:
 		sm.height = s * 1.8
 		sm.radial_segments = 7
 		sm.rings = 4
-		sm.material = rock_mat
+		sm.material = ice_rock_mat if (i % 3 == 0) else rock_mat
 		rock.mesh = sm
 		rock.scale = Vector3(rng.randf_range(0.7, 1.3), rng.randf_range(0.6, 1.15), rng.randf_range(0.7, 1.3))
 		body.add_child(rock)
+		if i < 10:
+			for k in 3:
+				var shard := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.05
+				cm.bottom_radius = rng.randf_range(0.4, 0.9)
+				cm.height = rng.randf_range(2.2, 5.2)
+				cm.radial_segments = 5
+				cm.material = crystal_mat if (i % 2 == 0) else amber_crystal_mat
+				shard.mesh = cm
+				var sdir := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.2, 1.0), rng.randf_range(-1, 1)).normalized()
+				shard.position = sdir * (s * 0.85)
+				shard.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(0, TAU), rng.randf_range(-0.6, 0.6))
+				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				body.add_child(shard)
 		_orbit_group.add_child(body)
 
-	# Starfield dome centered overhead (follows observer cleanly in _process!)
+	# 2. 160-instance decorative wide tilted Asteroid Belt (single GPU MultiMesh draw call!)
+	var belt_mm := MultiMesh.new()
+	belt_mm.transform_format = MultiMesh.TRANSFORM_3D
+	belt_mm.instance_count = 160
+	var belt_rock := SphereMesh.new()
+	belt_rock.radius = 1.0
+	belt_rock.height = 1.75
+	belt_rock.radial_segments = 6
+	belt_rock.rings = 3
+	belt_rock.material = rock_mat
+	belt_mm.mesh = belt_rock
+	for i in 160:
+		var ba: float = rng.randf_range(0.0, TAU)
+		var br: float = rng.randf_range(160.0, 780.0)
+		var by: float = sin(ba) * br * 0.08 + rng.randf_range(-95.0, 125.0)
+		var bsc: float = rng.randf_range(1.6, 8.8)
+		var bas := Basis.from_euler(Vector3(rng.randf_range(0, TAU), rng.randf_range(0, TAU), rng.randf_range(0, TAU)))
+		bas = bas.scaled(Vector3(bsc * rng.randf_range(0.7, 1.4), bsc * rng.randf_range(0.5, 1.1), bsc * rng.randf_range(0.7, 1.3)))
+		belt_mm.set_instance_transform(i, Transform3D(bas, Vector3(cos(ba) * br, by, sin(ba) * br)))
+	_orbital_belt_mm = MultiMeshInstance3D.new()
+	_orbital_belt_mm.name = "OrbitAsteroidBelt"
+	_orbital_belt_mm.multimesh = belt_mm
+	_orbital_belt_mm.position = Vector3(0.0, ORBIT_CENTER_Y, 0.0)
+	_orbital_belt_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_orbital_belt_mm.visible = false
+	_orbit_group.add_child(_orbital_belt_mm)
+
+	# 3. 3 Rotating Orbital Navigation Relay Buoys along the orbital lane
+	var buoy_metal := StandardMaterial3D.new()
+	buoy_metal.albedo_color = Color(0.52, 0.56, 0.62)
+	buoy_metal.metallic = 0.78
+	buoy_metal.roughness = 0.36
+	var buoy_glow := StandardMaterial3D.new()
+	buoy_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	buoy_glow.albedo_color = Color(0.28, 0.88, 1.0)
+	var buoy_amber := StandardMaterial3D.new()
+	buoy_amber.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	buoy_amber.albedo_color = Color(1.0, 0.72, 0.24)
+	_orbital_buoy_nodes.clear()
+	for bi in 3:
+		var bang: float = TAU * float(bi) / 3.0 + 0.45
+		var bnode := Node3D.new()
+		bnode.name = "OrbitalBuoy_%d" % bi
+		bnode.position = Vector3(cos(bang) * 240.0, ORBIT_CENTER_Y + float(bi - 1) * 32.0, sin(bang) * 240.0)
+		bnode.visible = false
+		var ring_mi := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 5.4; tm.outer_radius = 6.2; tm.rings = 20; tm.ring_segments = 8
+		tm.material = buoy_metal
+		ring_mi.mesh = tm
+		bnode.add_child(ring_mi)
+		var core_mi := MeshInstance3D.new()
+		var csm := SphereMesh.new()
+		csm.radius = 2.0; csm.height = 4.0
+		csm.material = buoy_glow if bi != 1 else buoy_amber
+		core_mi.mesh = csm
+		bnode.add_child(core_mi)
+		var ant_mi := MeshInstance3D.new()
+		var acm := CylinderMesh.new()
+		acm.top_radius = 0.18; acm.bottom_radius = 0.38; acm.height = 16.0
+		acm.material = buoy_metal
+		ant_mi.mesh = acm
+		bnode.add_child(ant_mi)
+		_orbit_group.add_child(bnode)
+		_orbital_buoy_nodes.append(bnode)
+
+	# 4. Richer Multi-Tinted Starfield pushed far behind distant planets (5200..6800m!)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.instance_count = 360
+	mm.use_colors = true
+	mm.instance_count = 760
 	var star_m := BoxMesh.new()
-	star_m.size = Vector3(2.4, 2.4, 2.4)
+	star_m.size = Vector3(11.5, 11.5, 11.5)
 	var smat := StandardMaterial3D.new()
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.albedo_color = Color(0.95, 0.96, 1.0)
+	smat.vertex_color_use_as_albedo = true
+	smat.albedo_color = Color.WHITE
 	star_m.material = smat
 	mm.mesh = star_m
-	for i in 360:
+	var star_palette := [
+		Color(0.98, 0.97, 0.94),
+		Color(0.76, 0.88, 1.0),
+		Color(1.0, 0.86, 0.64),
+		Color(0.88, 0.82, 1.0),
+	]
+	for i in 760:
 		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		mm.set_instance_transform(i, Transform3D(Basis(), dir * rng.randf_range(850.0, 1250.0)))
+		var st_sc: float = rng.randf_range(0.65, 1.75)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * st_sc), dir * rng.randf_range(5200.0, 6800.0)))
+		mm.set_instance_color(i, star_palette[i % star_palette.size()])
 	_stars_mesh = MultiMeshInstance3D.new()
+	_stars_mesh.name = "OrbitalStarfield"
 	_stars_mesh.multimesh = mm
 	_stars_mesh.visible = false
 	_orbit_group.add_child(_stars_mesh)
 
-	# Distant planet backdrop (hidden on Kessara so you see the REAL terrain below; shown in Ignis/Virelia orbit!)
-	_distant_planet_mesh = MeshInstance3D.new()
+	# 5. Subtle Volumetric Additive Nebula Dust Wisps around far orbital horizon (wide, soft, layered!)
+	var neb_grad_colors := [
+		Color(0.95, 0.54, 0.24, 0.085),
+		Color(0.42, 0.28, 0.78, 0.09),
+		Color(0.22, 0.72, 0.76, 0.08),
+	]
+	_orbital_nebula_nodes.clear()
+	for ni in 6:
+		var n_ang: float = TAU * float(ni) / 6.0 + 0.22
+		var n_col: Color = neb_grad_colors[ni % neb_grad_colors.size()]
+		var gtex := GradientTexture2D.new()
+		gtex.width = 64; gtex.height = 64
+		gtex.fill = GradientTexture2D.FILL_RADIAL
+		gtex.fill_from = Vector2(0.5, 0.5)
+		gtex.fill_to = Vector2(0.5, 0.0)
+		var grad := Gradient.new()
+		grad.colors = PackedColorArray([n_col, Color(n_col.r, n_col.g, n_col.b, n_col.a * 0.36), Color(n_col.r, n_col.g, n_col.b, 0.0)])
+		grad.offsets = PackedFloat32Array([0.0, 0.42, 1.0])
+		gtex.gradient = grad
+		var nmat := StandardMaterial3D.new()
+		nmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		nmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		nmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		nmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		nmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		nmat.albedo_texture = gtex
+		var qm := QuadMesh.new()
+		qm.size = Vector2(5600.0, 2400.0)
+		qm.material = nmat
+		var nmi := MeshInstance3D.new()
+		nmi.name = "NebulaWisp_%d" % ni
+		nmi.mesh = qm
+		nmi.position = Vector3(cos(n_ang) * 4800.0, ORBIT_CENTER_Y + rng.randf_range(-420.0, 560.0), sin(n_ang) * 4800.0)
+		nmi.look_at_from_position(nmi.position, Vector3(0.0, ORBIT_CENTER_Y, 0.0), Vector3.UP)
+		nmi.rotate_object_local(Vector3.BACK, rng.randf_range(-0.35, 0.35))
+		nmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		nmi.visible = false
+		_orbit_group.add_child(nmi)
+		_orbital_nebula_nodes.append(nmi)
+
+	# 6. 3 Distinct Mini-Moons in Orbit (Primary cratered, Ringed ochre-ice, Close basalt Crag!)
+	_orbital_moons.clear()
+	_orbital_planet_shader = load("res://assets/shaders/orbital_planet.gdshader") as Shader
+	_orbital_atmo_shader = load("res://assets/shaders/orbital_atmo.gdshader") as Shader
+	_orbital_moon_shader = load("res://assets/shaders/orbital_moon.gdshader") as Shader
+
+	_moon_primary = MeshInstance3D.new()
+	_moon_primary.name = "OrbitalMoon_Primary"
 	var psp := SphereMesh.new()
-	psp.radius = 280.0
-	psp.height = 560.0
-	psp.radial_segments = 32
-	psp.rings = 16
-	psp.material = StandardMaterial3D.new()
-	_distant_planet_mesh.mesh = psp
-	_distant_planet_mesh.position = Vector3(-160.0, ORBIT_CENTER_Y - 190.0, -680.0)
-	_distant_planet_mesh.visible = false
-	_orbit_group.add_child(_distant_planet_mesh)
+	psp.radius = 72.0; psp.height = 144.0; psp.radial_segments = 40; psp.rings = 24
+	if _orbital_moon_shader != null:
+		var moon_smat := ShaderMaterial.new()
+		moon_smat.shader = _orbital_moon_shader
+		moon_smat.set_shader_parameter("base_color", Color(0.70, 0.66, 0.61))
+		moon_smat.set_shader_parameter("maria_color", Color(0.36, 0.34, 0.33))
+		moon_smat.set_shader_parameter("rim_color", Color(0.95, 0.78, 0.56))
+		psp.material = moon_smat
+	else:
+		var moon_mat := StandardMaterial3D.new()
+		moon_mat.roughness = 0.94
+		moon_mat.albedo_color = Color(0.68, 0.66, 0.62)
+		psp.material = moon_mat
+	_moon_primary.mesh = psp
+	_moon_primary.position = Vector3(520.0, ORBIT_CENTER_Y + 190.0, -980.0)
+	_moon_primary.visible = false
+	_orbit_group.add_child(_moon_primary)
+	_distant_planet_mesh = _moon_primary
+	_orbital_moons.append(_moon_primary)
 
-	_distant_planet_atmo = MeshInstance3D.new()
+	_moon_primary_halo = MeshInstance3D.new()
+	_moon_primary_halo.name = "OrbitalMoon_PrimaryHalo"
 	var asp := SphereMesh.new()
-	asp.radius = 294.0
-	asp.height = 588.0
-	var amat := StandardMaterial3D.new()
-	amat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	amat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	amat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	amat.cull_mode = BaseMaterial3D.CULL_FRONT
-	asp.material = amat
-	_distant_planet_atmo.mesh = asp
-	_distant_planet_atmo.position = _distant_planet_mesh.position
-	_distant_planet_atmo.visible = false
-	_orbit_group.add_child(_distant_planet_atmo)
+	asp.radius = 78.0; asp.height = 156.0; asp.radial_segments = 32; asp.rings = 18
+	if _orbital_atmo_shader != null:
+		var asmat := ShaderMaterial.new()
+		asmat.shader = _orbital_atmo_shader
+		asmat.set_shader_parameter("atmo_color", Color(0.95, 0.72, 0.44))
+		asmat.set_shader_parameter("intensity", 0.9)
+		asmat.set_shader_parameter("rim_power", 3.6)
+		asp.material = asmat
+	else:
+		var amat := StandardMaterial3D.new()
+		amat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		amat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		amat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		amat.cull_mode = BaseMaterial3D.CULL_FRONT
+		amat.albedo_color = Color(0.95, 0.72, 0.44, 0.22)
+		asp.material = amat
+	_moon_primary_halo.mesh = asp
+	_moon_primary_halo.position = _moon_primary.position
+	_moon_primary_halo.visible = false
+	_orbit_group.add_child(_moon_primary_halo)
+	_distant_planet_atmo = _moon_primary_halo
+	_orbital_moons.append(_moon_primary_halo)
 
-	# Massive curved 3D Orbital Planet Sphere sitting beneath high orbit (replaces flat baseplate behind cloud veil!)
+	_moon_ringed = Node3D.new()
+	_moon_ringed.name = "OrbitalMoon_Ringed"
+	_moon_ringed.position = Vector3(-640.0, ORBIT_CENTER_Y + 115.0, -620.0)
+	_moon_ringed.rotation_degrees = Vector3(16.0, 22.0, -24.0)
+	_moon_ringed.visible = false
+	var r_body := MeshInstance3D.new()
+	var rsp := SphereMesh.new()
+	rsp.radius = 42.0; rsp.height = 84.0; rsp.radial_segments = 32; rsp.rings = 18
+	if _orbital_moon_shader != null:
+		var r_smat := ShaderMaterial.new()
+		r_smat.shader = _orbital_moon_shader
+		r_smat.set_shader_parameter("base_color", Color(0.80, 0.72, 0.58))
+		r_smat.set_shader_parameter("maria_color", Color(0.46, 0.39, 0.32))
+		r_smat.set_shader_parameter("rim_color", Color(0.96, 0.86, 0.68))
+		rsp.material = r_smat
+	else:
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = Color(0.76, 0.68, 0.56)
+		rmat.roughness = 0.88
+		rsp.material = rmat
+	r_body.mesh = rsp
+	_moon_ringed.add_child(r_body)
+	var ring_disc := MeshInstance3D.new()
+	var r_cyl := TorusMesh.new()
+	r_cyl.inner_radius = 58.0; r_cyl.outer_radius = 96.0; r_cyl.rings = 48; r_cyl.ring_segments = 6
+	var r_disc_mat := StandardMaterial3D.new()
+	r_disc_mat.albedo_color = Color(0.84, 0.76, 0.62, 0.52)
+	r_disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	r_disc_mat.roughness = 0.82
+	r_cyl.material = r_disc_mat
+	ring_disc.mesh = r_cyl
+	ring_disc.scale = Vector3(1.0, 0.06, 1.0)
+	_moon_ringed.add_child(ring_disc)
+	_orbit_group.add_child(_moon_ringed)
+	_orbital_moons.append(_moon_ringed)
+
+	_moon_crag = MeshInstance3D.new()
+	_moon_crag.name = "OrbitalMoon_Crag"
+	var csp := SphereMesh.new()
+	csp.radius = 24.0; csp.height = 48.0; csp.radial_segments = 24; csp.rings = 14
+	if _orbital_moon_shader != null:
+		var c_smat := ShaderMaterial.new()
+		c_smat.shader = _orbital_moon_shader
+		c_smat.set_shader_parameter("base_color", Color(0.32, 0.31, 0.34))
+		c_smat.set_shader_parameter("maria_color", Color(0.14, 0.14, 0.17))
+		c_smat.set_shader_parameter("rim_color", Color(0.28, 0.78, 0.92))
+		c_smat.set_shader_parameter("glow_amount", 0.55)
+		csp.material = c_smat
+	else:
+		var cmat := StandardMaterial3D.new()
+		cmat.albedo_color = Color(0.28, 0.27, 0.30)
+		cmat.roughness = 0.90
+		cmat.emission_enabled = true
+		cmat.emission = Color(0.26, 0.68, 0.86)
+		cmat.emission_energy_multiplier = 0.45
+		csp.material = cmat
+	_moon_crag.mesh = csp
+	_moon_crag.position = Vector3(290.0, ORBIT_CENTER_Y - 35.0, 420.0)
+	_moon_crag.scale = Vector3(1.15, 0.88, 1.05)
+	_moon_crag.visible = false
+	_orbit_group.add_child(_moon_crag)
+	_orbital_moons.append(_moon_crag)
+
+	# 7. Distant Interplanetary Destination Corridor Beacons
+	_beacon_root = Node3D.new()
+	_beacon_root.name = "InterplanetaryBeacons"
+	_beacon_root.visible = false
+	_orbit_group.add_child(_beacon_root)
+	_rebuild_planet_corridor_beacons()
+
+	# Massive curved 3D Orbital Planet Sphere sitting beneath high orbit
 	_orbital_planet_sphere = MeshInstance3D.new()
 	_orbital_planet_sphere.name = "OrbitalPlanetSphere"
 	var osp := SphereMesh.new()
-	osp.radius = 900.0
-	osp.height = 1800.0
-	osp.radial_segments = 48
-	osp.rings = 24
-	var omat := StandardMaterial3D.new()
-	omat.albedo_color = Color(0.76, 0.48, 0.28)
-	omat.roughness = 0.92
-	osp.material = omat
+	osp.radius = 900.0; osp.height = 1800.0; osp.radial_segments = 64; osp.rings = 36
+	if _orbital_planet_shader != null:
+		var o_smat := ShaderMaterial.new()
+		o_smat.shader = _orbital_planet_shader
+		o_smat.set_shader_parameter("planet_type", _planet_type_idx(_current_system_planet))
+		o_smat.set_shader_parameter("rot_offset", 0.35)
+		osp.material = o_smat
+	else:
+		var omat := StandardMaterial3D.new()
+		omat.albedo_color = Color(0.76, 0.48, 0.28)
+		omat.roughness = 0.92
+		osp.material = omat
 	_orbital_planet_sphere.mesh = osp
 	_orbital_planet_sphere.position = Vector3(0.0, -540.0, -80.0)
 	_orbital_planet_sphere.visible = false
@@ -1033,21 +1372,127 @@ func _build_orbital_layer() -> void:
 	_orbital_planet_atmo = MeshInstance3D.new()
 	_orbital_planet_atmo.name = "OrbitalPlanetAtmoRim"
 	var oasp := SphereMesh.new()
-	oasp.radius = 928.0
-	oasp.height = 1856.0
-	oasp.radial_segments = 48
-	oasp.rings = 24
-	var oamat := StandardMaterial3D.new()
-	oamat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	oamat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	oamat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	oamat.cull_mode = BaseMaterial3D.CULL_FRONT
-	oamat.albedo_color = Color(0.95, 0.68, 0.42, 0.34)
-	oasp.material = oamat
+	oasp.radius = 932.0; oasp.height = 1864.0; oasp.radial_segments = 64; oasp.rings = 36
+	if _orbital_atmo_shader != null:
+		var oa_smat := ShaderMaterial.new()
+		oa_smat.shader = _orbital_atmo_shader
+		oa_smat.set_shader_parameter("atmo_color", Color(0.95, 0.68, 0.42))
+		oa_smat.set_shader_parameter("intensity", 1.35)
+		oa_smat.set_shader_parameter("rim_power", 3.1)
+		oasp.material = oa_smat
+	else:
+		var oamat := StandardMaterial3D.new()
+		oamat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		oamat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		oamat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		oamat.cull_mode = BaseMaterial3D.CULL_FRONT
+		oamat.albedo_color = Color(0.95, 0.68, 0.42, 0.34)
+		oasp.material = oamat
 	_orbital_planet_atmo.mesh = oasp
 	_orbital_planet_atmo.position = _orbital_planet_sphere.position
 	_orbital_planet_atmo.visible = false
 	_orbit_group.add_child(_orbital_planet_atmo)
+
+
+func _planet_type_idx(pid: String) -> int:
+	if pid == "ignis":
+		return 1
+	if pid == "virelia":
+		return 2
+	return 0
+
+
+func _rebuild_planet_corridor_beacons() -> void:
+	if _beacon_root == null:
+		return
+	for ch in _beacon_root.get_children():
+		ch.queue_free()
+	_planet_beacons.clear()
+	var corridors: Dictionary = ORBIT_CORRIDORS.get(_current_system_planet, {})
+	for dest_id in corridors.keys():
+		var dir: Vector3 = (corridors[dest_id] as Vector3).normalized()
+		var bpos: Vector3 = Vector3(0.0, ORBIT_CENTER_Y, 0.0) + dir * INTERPLANETARY_PLANET_DIST
+		var theme: Dictionary = PLANET_THEMES.get(dest_id, PLANET_THEMES["kessara"])
+		var pcol: Color = theme["color"]
+		var bcol: Color = theme["atmo"]
+
+		var holder := Node3D.new()
+		holder.name = "Beacon_" + str(dest_id)
+		holder.position = bpos
+		holder.look_at_from_position(bpos, Vector3(0.0, ORBIT_CENTER_Y, 0.0), Vector3.UP)
+
+		# Dramatic shaded distant planet sphere (way far out at 4.2km!)
+		var orb := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 210.0; sp.height = 420.0; sp.radial_segments = 40; sp.rings = 24
+		if _orbital_planet_shader != null:
+			var d_smat := ShaderMaterial.new()
+			d_smat.shader = _orbital_planet_shader
+			d_smat.set_shader_parameter("planet_type", _planet_type_idx(str(dest_id)))
+			d_smat.set_shader_parameter("rot_offset", 1.1 if str(dest_id) == "ignis" else 2.4)
+			sp.material = d_smat
+		else:
+			var omat := StandardMaterial3D.new()
+			omat.albedo_color = pcol
+			omat.roughness = 0.88
+			omat.emission_enabled = true
+			omat.emission = bcol
+			omat.emission_energy_multiplier = 0.28
+			sp.material = omat
+		orb.mesh = sp
+		holder.add_child(orb)
+
+		# Glowing additive atmospheric halo rim around distant planet
+		var halo := MeshInstance3D.new()
+		var hsp := SphereMesh.new()
+		hsp.radius = 236.0; hsp.height = 472.0; hsp.radial_segments = 32; hsp.rings = 18
+		if _orbital_atmo_shader != null:
+			var h_smat := ShaderMaterial.new()
+			h_smat.shader = _orbital_atmo_shader
+			h_smat.set_shader_parameter("atmo_color", bcol)
+			h_smat.set_shader_parameter("intensity", 1.4)
+			h_smat.set_shader_parameter("rim_power", 3.0)
+			hsp.material = h_smat
+		else:
+			var hmat := StandardMaterial3D.new()
+			hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			hmat.cull_mode = BaseMaterial3D.CULL_FRONT
+			hmat.albedo_color = Color(bcol.r, bcol.g, bcol.b, 0.34)
+			hsp.material = hmat
+		halo.mesh = hsp
+		holder.add_child(halo)
+
+		# Subtle distant orbital nav ring
+		var gate := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 275.0; tm.outer_radius = 290.0; tm.rings = 32; tm.ring_segments = 6
+		var gmat := StandardMaterial3D.new()
+		gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		gmat.albedo_color = Color(bcol.r, bcol.g, bcol.b, 0.38)
+		tm.material = gmat
+		gate.mesh = tm
+		gate.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		holder.add_child(gate)
+
+		_beacon_root.add_child(holder)
+		_planet_beacons.append({
+			"id": str(dest_id),
+			"name": str(theme["name"]),
+			"dir": dir,
+			"pos": bpos,
+			"color": bcol,
+		})
+
+
+func _convert_to_curved_mat(src: BaseMaterial3D) -> ShaderMaterial:
+	return CurvedWorldHelper.convert_material(src)
+
+
+func _apply_curved_materials_recursive(root: Node) -> void:
+	CurvedWorldHelper.apply_recursive(root)
 
 
 func _spawn_player_and_hud() -> void:
@@ -1065,6 +1510,9 @@ func _spawn_player_and_hud() -> void:
 
 	_hud = HUD_SCENE.instantiate() as WildSpaceHUD
 	_hud.name = "HUD"
+	_hud.reset_character_requested.connect(_reset_character_full)
+	_hud.dev_action_requested.connect(_on_dev_action)
+	_hud.planet_map_requested.connect(_open_surface_map)
 	add_child(_hud)
 	_hud.set_hero(_hero)
 
@@ -1072,12 +1520,32 @@ func _spawn_player_and_hud() -> void:
 	_flight_hud.name = "FlightHUD"
 	_flight_hud.visible = false
 	_flight_hud.jump_planet_requested.connect(_on_hyperspace_jump)
+	_flight_hud.reset_character_requested.connect(_reset_character_full)
+	_flight_hud.dev_action_requested.connect(_on_dev_action)
+	_flight_hud.surface_map_requested.connect(_open_surface_map)
 	_flight_hud.main_menu_requested.connect(func() -> void:
 		get_tree().paused = false
 		if HolonetNet != null:
 			HolonetNet.disconnect_session()
 		get_tree().change_scene_to_file("res://scenes/ui/main_menu.tscn"))
 	add_child(_flight_hud)
+
+	# Unified zoomable hand-drawn Planet Surface Map overlay (layer 11)
+	_surface_map_layer = CanvasLayer.new()
+	_surface_map_layer.name = "PlanetSurfaceMapLayer"
+	_surface_map_layer.layer = 11
+	_surface_map_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_surface_map_layer)
+	_surface_map = PlanetSurfaceMap.new()
+	_surface_map.visible = false
+	_surface_map.closed.connect(_close_surface_map)
+	_surface_map.switch_to_galaxy_requested.connect(func() -> void:
+		_close_surface_map()
+		if _player_mode != "foot" and _flight_hud != null:
+			_flight_hud._set_map_open(true)
+		else:
+			GameEvents.toast_message.emit("Board your ship to plot hyperspace jumps"))
+	_surface_map_layer.add_child(_surface_map)
 
 	if HolonetNet.is_online_coop():
 		GameEvents.session_info_changed.emit("Co-op", HolonetNet.current_room_code, HolonetNet.current_room_peers.size() + 1)
@@ -1091,7 +1559,7 @@ func _place_workbench_and_studio() -> void:
 	_workbench.position = Vector3(3.6, 0.0, 2.2)
 	_workbench.rotation_degrees = Vector3(0.0, -52.0, 0.0)
 	_workbench.open_studio_requested.connect(func() -> void: _open_studio(true))
-	_surface_group.add_child(_workbench)
+	_mos_vespera_hub.add_child(_workbench)
 
 	_studio = STUDIO_SCENE.instantiate() as BlueprintStudio
 	_studio.name = "BlueprintStudio"
@@ -1137,7 +1605,7 @@ func _setup_shipyard_pad() -> void:
 	scr.mesh = sm
 	scr.position = Vector3(0, 1.15, 0.26)
 	term.add_child(scr)
-	_surface_group.add_child(term)
+	_mos_vespera_hub.add_child(term)
 
 	# Spawn LIVE seamless SixDofShip on the pad!
 	_active_ship = SHIP_SCENE.instantiate() as SixDofShip
@@ -1147,6 +1615,7 @@ func _setup_shipyard_pad() -> void:
 	add_child(_active_ship)
 	_flight_hud.bind_ship(_active_ship)
 	_spawn_active_ship(_selected_ship_id)
+	_active_ship.set_radar_texture(_flight_hud.get_radar_texture())
 
 	# Orbital TIE Squadron patrolling overhead (reachable seamlessly!)
 	for i in 4:
@@ -1160,6 +1629,7 @@ func _setup_shipyard_pad() -> void:
 
 
 func _spawn_active_ship(ship_id: String) -> void:
+	_selected_ship_id = ship_id
 	var chosen_spec: Dictionary = ShipCatalog.get_spec(ship_id)
 	if ship_id.begins_with("custom:") and HolonetNet != null:
 		for bp_var in HolonetNet.get_blueprints():
@@ -1168,12 +1638,125 @@ func _spawn_active_ship(ship_id: String) -> void:
 				chosen_spec = ShipCatalog.from_custom_blueprint(d)
 				break
 	_active_ship.load_ship_spec(chosen_spec)
-	_active_ship.is_landed = true
+	var is_cap: bool = bool(chosen_spec.get("capital_class", false))
 	_active_ship.pilot_active = false
 	_active_ship.velocity = Vector3.ZERO
 	_active_ship.throttle = 0.0
 	_active_ship.rotation_degrees = Vector3(0.0, -64.0, 0.0)
-	_active_ship.global_position = Vector3(PAD_SHIP_POS.x, PAD_SHIP_POS.y + _active_ship.bottom_offset + 0.02, PAD_SHIP_POS.z)
+	if is_cap:
+		var moor: Vector3 = chosen_spec.get("moor_pos", Vector3(120.0, 48.0, 0.0))
+		_active_ship.is_landed = false
+		_active_ship.autopilot_enabled = true
+		_active_ship.set_meta("capital_moored", true)
+		_active_ship.global_position = moor
+		CurvedWorldHelper.apply_recursive(_active_ship)
+		CurvedWorldHelper.set_curvature_enabled(_active_ship, false)
+	else:
+		_active_ship.is_landed = true
+		_active_ship.set_meta("capital_moored", false)
+		_active_ship.global_position = Vector3(PAD_SHIP_POS.x, PAD_SHIP_POS.y + _active_ship.bottom_offset + 0.02, PAD_SHIP_POS.z)
+		CurvedWorldHelper.apply_recursive(_active_ship)
+		CurvedWorldHelper.set_curvature_enabled(_active_ship, true)
+	if _flight_hud != null:
+		_active_ship.set_radar_texture(_flight_hud.get_radar_texture())
+
+
+func _reset_character_full() -> void:
+	if _player_mode == "vehicle" and _active_speeder != null:
+		_active_speeder.exit_vehicle()
+	elif _player_mode == "turret" and _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
+		_active_ship.turrets[_active_turret_idx].set_active(false)
+	elif _player_mode == "pilot" and _active_ship != null:
+		_active_ship.exit_pilot_seat()
+	_player_mode = "foot"
+	_active_turret_idx = -1
+	_hero_aboard_ship = false
+	if _flight_hud != null:
+		_flight_hud.visible = false
+		_flight_hud.set_camera_override(null)
+	if _hud != null:
+		_hud.visible = true
+	if _hero != null:
+		_hero.respawn_at_start(Vector3(0.0, 0.25, 7.5))
+		_hero.sync_camera_preference()
+
+
+func _on_dev_action(action_id: String) -> void:
+	if GameSettings == null or not GameSettings.dev_mode or _hero == null:
+		return
+	match action_id:
+		"unlock_all":
+			GameSettings.dev_unlock_all = not GameSettings.dev_unlock_all
+			GameEvents.toast_message.emit("DEV: Studio & Outfitter Unlock-All = %s" % ("ON" if GameSettings.dev_unlock_all else "OFF"))
+		"add_xp":
+			_hero.grant_reward(1000, 0, {}, "dev")
+			GameEvents.toast_message.emit("DEV: +1000 XP")
+		"max_level":
+			_hero.stats.level = HeroStats.MAX_LEVEL
+			_hero.stats.unspent_points += 20
+			_hero._refresh_derived_stats(true)
+			_hero._emit_progression_state()
+			_hero.commit_hero_progress()
+			GameEvents.toast_message.emit("DEV: Level 30 + 20 Attribute Points")
+		"max_force":
+			_hero.stats.force_rank = ForceTraining.MAX_RANK
+			_hero.stats.force_xp = 9999
+			GameEvents.force_rank_changed.emit(_hero.stats.force_rank, str(ForceTraining.get_rank_spec(_hero.stats.force_rank)["title"]))
+			_hero.commit_hero_progress()
+			GameEvents.toast_message.emit("DEV: All Force / Jedi Training unlocked (Rank 4)!")
+		"grant_mats":
+			_hero.grant_reward(0, 5000, {"durasteel": 50, "circuits": 50, "tibanna": 50, "beskar": 50, "kyber": 50}, "dev")
+			GameEvents.toast_message.emit("DEV: +5000 cr & +50 all materials")
+		"god_mode":
+			GameSettings.dev_god_mode = not GameSettings.dev_god_mode
+			if _hero.health != null:
+				_hero.health.invulnerable = GameSettings.dev_god_mode
+			GameEvents.toast_message.emit("DEV: God Mode = %s" % ("ON" if GameSettings.dev_god_mode else "OFF"))
+		"refill_vitals":
+			if _hero.health != null:
+				_hero.health.reset()
+			_hero.stamina = _hero.max_stamina
+			_hero.jetpack_fuel = _hero.max_jetpack_fuel
+			GameEvents.toast_message.emit("DEV: Vitals & Jetpack refilled")
+		"clear_heat":
+			if _heat_sys != null:
+				_heat_sys.clear_heat("dev override")
+		"repair_ship":
+			_spawn_active_ship(_selected_ship_id)
+			GameEvents.toast_message.emit("DEV: Ship repaired & recalled to pad")
+
+
+func _open_surface_map() -> void:
+	if _surface_map == null:
+		return
+	var ppos: Vector3 = _active_ship.global_position if _player_mode in ["pilot", "turret"] else (_active_speeder.global_position if _player_mode == "vehicle" and _active_speeder != null else _hero.global_position)
+	var pyaw: float = _active_ship.rotation.y if _player_mode in ["pilot", "turret"] else _hero.rotation.y
+	_surface_map.set_markers(
+		ppos, pyaw,
+		_active_ship.global_position if _active_ship != null else Vector3.ZERO, _active_ship != null,
+		_active_speeder.global_position if _active_speeder != null else Vector3.ZERO, _active_speeder != null and not _active_speeder.is_destroyed,
+		_current_system_planet
+	)
+	_surface_map.visible = true
+	if _hero != null:
+		_hero.studio_open = true
+	if _active_ship != null:
+		_active_ship.controls_locked = true
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_surface_map() -> void:
+	if _surface_map == null:
+		return
+	_surface_map.visible = false
+	if _player_mode == "foot":
+		if _hero != null:
+			_hero.studio_open = false
+	elif _active_ship != null:
+		_active_ship.controls_locked = false
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _on_ship_destroyed() -> void:
@@ -1181,32 +1764,30 @@ func _on_ship_destroyed() -> void:
 	get_tree().create_timer(1.6).timeout.connect(func() -> void:
 		if not is_instance_valid(self):
 			return
-		if _player_mode != "foot":
+		var was_seated: bool = (_player_mode in ["pilot", "turret"])
+		var was_aboard: bool = _hero_aboard_ship
+		if was_seated:
 			if _player_mode == "turret" and _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
 				_active_ship.turrets[_active_turret_idx].set_active(false)
 			_player_mode = "foot"
 			_active_turret_idx = -1
-			_hero.visible = true
-			_hero.set_physics_process(true)
-			_hero.studio_open = false
-			_hero.sync_camera_preference()
 			_flight_hud.visible = false
 			_flight_hud.set_camera_override(null)
 			_hud.visible = true
 		_current_system_planet = "kessara"
-		_surface_group.visible = true
+		_switch_active_planet_surface("kessara")
 		_distant_planet_mesh.visible = false
 		_distant_planet_atmo.visible = false
 		_hero_aboard_ship = false
 		_spawn_active_ship(_selected_ship_id)
-		_hero.global_position = Vector3(17.5, 0.25, 10.5)
-		_hero.velocity = Vector3.ZERO
-		if not DisplayServer.get_name().begins_with("headless"):
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+		if was_seated or was_aboard or (_hero != null and _hero.is_downed):
+			_hero.respawn_at_start(Vector3(17.5, 0.25, 10.5))
+			_hero.sync_camera_preference())
 
 
 func _cycle_pad_ship() -> void:
-	if _active_ship == null or not _active_ship.is_landed or _active_ship.global_position.distance_to(PAD_SHIP_POS) > 20.0:
+	var is_moored_cap: bool = (_active_ship != null and bool(_active_ship.get_meta("capital_moored", false)))
+	if _active_ship == null or (not is_moored_cap and (not _active_ship.is_landed or _active_ship.global_position.distance_to(PAD_SHIP_POS) > 20.0)):
 		GameEvents.toast_message.emit("Dock ship at Mos Vespera pad to swap vessels")
 		return
 	var cycle_ids: Array[String] = []
@@ -1218,7 +1799,12 @@ func _cycle_pad_ship() -> void:
 			if str(d.get("category", "")) == "ship":
 				cycle_ids.append("custom:" + str(d.get("blueprint_id", "")))
 	var cur_idx: int = cycle_ids.find(_selected_ship_id)
-	_selected_ship_id = cycle_ids[(cur_idx + 1) % cycle_ids.size()] if not cycle_ids.is_empty() else "yt1300"
+	var next_id: String = cycle_ids[(cur_idx + 1) % cycle_ids.size()] if not cycle_ids.is_empty() else "yt1300"
+	_deploy_ship_by_id(next_id)
+
+
+func _deploy_ship_by_id(ship_id: String) -> void:
+	_selected_ship_id = ship_id
 	if _hero != null:
 		_hero.equipped_ship_id = _selected_ship_id
 		_hero.commit_hero_progress()
@@ -1226,7 +1812,10 @@ func _cycle_pad_ship() -> void:
 		HolonetNet.active_hero["equipped_ship"] = _selected_ship_id
 	_spawn_active_ship(_selected_ship_id)
 	var spec: Dictionary = _active_ship.ship_spec
-	GameEvents.toast_message.emit("Docked ship: %s (%s)" % [str(spec.get("name", "Ship")), str(spec.get("class_label", "Vessel"))])
+	if bool(spec.get("capital_class", false)):
+		GameEvents.toast_message.emit("Moored overhead: %s (%dm) — use Shuttle to bridge" % [str(spec.get("name", "Capital Ship")), int(round(float(spec.get("ship_length", 0.0))))])
+	else:
+		GameEvents.toast_message.emit("Docked ship: %s (%s)" % [str(spec.get("name", "Ship")), str(spec.get("class_label", "Vessel"))])
 
 
 func _enter_pilot_mode() -> void:
@@ -1272,9 +1861,16 @@ func _exit_seat_to_foot() -> void:
 		if not bool(res["ok"]):
 			GameEvents.toast_message.emit(str(res["reason"]))
 			return
-		_hero.global_position = res["exit_pos"]
-		_hero.velocity = Vector3.ZERO
-		_hero_aboard_ship = bool(_active_ship.ship_spec.get("walkable", false))
+		var is_cap_exit: bool = bool(_active_ship.ship_spec.get("capital_class", false))
+		if is_cap_exit and _current_system_planet == "kessara" and _active_ship.global_position.y < 260.0:
+			_hero.global_position = Vector3(17.5, 0.25, 10.5)
+			_hero.velocity = Vector3.ZERO
+			_hero_aboard_ship = false
+			GameEvents.toast_message.emit("Shuttle returned to Mos Vespera pad")
+		else:
+			_hero.global_position = res["exit_pos"]
+			_hero.velocity = Vector3.ZERO
+			_hero_aboard_ship = bool(_active_ship.ship_spec.get("walkable", false))
 	_player_mode = "foot"
 	_hero.visible = true
 	_hero.set_physics_process(true)
@@ -1297,28 +1893,115 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 		if not is_instance_valid(self):
 			return
 		_current_system_planet = planet_id if PLANET_THEMES.has(planet_id) else "kessara"
-		var is_kessara: bool = (_current_system_planet == "kessara")
 		_switch_active_planet_surface(_current_system_planet)
-		_distant_planet_mesh.visible = not is_kessara
-		_distant_planet_atmo.visible = not is_kessara
-		if not is_kessara:
-			var t: Dictionary = PLANET_THEMES[_current_system_planet]
-			(_distant_planet_mesh.mesh.material as StandardMaterial3D).albedo_color = t["color"]
+		var t: Dictionary = PLANET_THEMES[_current_system_planet]
+		if _moon_primary != null:
+			var moon_col: Color = Color(0.70, 0.66, 0.61)
+			var maria_col: Color = Color(0.36, 0.34, 0.33)
+			if _current_system_planet == "ignis":
+				moon_col = Color(0.54, 0.56, 0.62)
+				maria_col = Color(0.24, 0.24, 0.29)
+			elif _current_system_planet == "virelia":
+				moon_col = Color(0.74, 0.72, 0.66)
+				maria_col = Color(0.34, 0.40, 0.38)
+			if _moon_primary.mesh.material is ShaderMaterial:
+				var msm := _moon_primary.mesh.material as ShaderMaterial
+				msm.set_shader_parameter("base_color", moon_col)
+				msm.set_shader_parameter("maria_color", maria_col)
+			elif _moon_primary.mesh.material is StandardMaterial3D:
+				(_moon_primary.mesh.material as StandardMaterial3D).albedo_color = moon_col
+		if _moon_primary_halo != null:
 			var acol: Color = t["atmo"]
-			(_distant_planet_atmo.mesh.material as StandardMaterial3D).albedo_color = Color(acol.r, acol.g, acol.b, 0.28)
+			if _moon_primary_halo.mesh.material is ShaderMaterial:
+				(_moon_primary_halo.mesh.material as ShaderMaterial).set_shader_parameter("atmo_color", acol)
+			elif _moon_primary_halo.mesh.material is StandardMaterial3D:
+				(_moon_primary_halo.mesh.material as StandardMaterial3D).albedo_color = Color(acol.r, acol.g, acol.b, 0.22)
+		if _orbital_planet_sphere != null and _orbital_planet_sphere.mesh.material is ShaderMaterial:
+			(_orbital_planet_sphere.mesh.material as ShaderMaterial).set_shader_parameter("planet_type", _planet_type_idx(_current_system_planet))
+		if _orbital_planet_atmo != null and _orbital_planet_atmo.mesh.material is ShaderMaterial:
+			(_orbital_planet_atmo.mesh.material as ShaderMaterial).set_shader_parameter("atmo_color", t["atmo"])
+		_rebuild_planet_corridor_beacons()
+		if _active_ship != null:
 			_active_ship.is_landed = false
 			_active_ship.global_position = Vector3(0.0, ORBIT_CENTER_Y, 0.0)
-			_active_ship.velocity = Vector3.ZERO
+			_active_ship.velocity = -_active_ship.global_basis.z * 48.0
+		if _flight_hud != null:
+			_flight_hud.set_planet_label(str(t["name"]), _current_system_planet)
 		if _heat_sys != null:
 			_heat_sys.clear_heat("hyperspace jump")
-		GameEvents.toast_message.emit("Arrived in %s — descend to land or fight in orbit" % str(PLANET_THEMES[_current_system_planet]["name"])))
+		GameEvents.toast_message.emit("Arrived in %s — descend to land or fight in orbit" % str(t["name"])))
 	get_tree().create_timer(2.25).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			_jumping = false)
 
 
+func _wrap_entity_if_needed(node: Node3D) -> bool:
+	if node == null or node.global_position.y >= 260.0:
+		return false
+	var h: float = KessaraTerrainBuilder.WRAP_HALF
+	var pos: Vector3 = node.global_position
+	var wrapped: bool = false
+	if pos.x > h:
+		pos.x -= KessaraTerrainBuilder.WORLD_SIZE
+		wrapped = true
+	elif pos.x < -h:
+		pos.x += KessaraTerrainBuilder.WORLD_SIZE
+		wrapped = true
+	if pos.z > h:
+		pos.z -= KessaraTerrainBuilder.WORLD_SIZE
+		wrapped = true
+	elif pos.z < -h:
+		pos.z += KessaraTerrainBuilder.WORLD_SIZE
+		wrapped = true
+	if wrapped:
+		node.global_position = pos
+		node.reset_physics_interpolation()
+	return wrapped
+
+
+func _update_toroidal_world_wrap(obs_pos: Vector3) -> void:
+	if _current_system_planet != "kessara" or obs_pos.y >= 260.0:
+		return
+	var ws: float = KessaraTerrainBuilder.WORLD_SIZE
+	for entry in _wrap_entries:
+		var n: Node3D = entry["node"]
+		if not is_instance_valid(n):
+			continue
+		var base_xz: Vector2 = entry["base_xz"]
+		var ox: float = round((obs_pos.x - base_xz.x) / ws) * ws
+		var oz: float = round((obs_pos.z - base_xz.y) / ws) * ws
+		var target_pos := Vector3(base_xz.x + ox, 0.0, base_xz.y + oz)
+		if n.position.distance_squared_to(target_pos) > 0.01:
+			n.position = target_pos
+			n.reset_physics_interpolation()
+	# Keep unmanned landed ship, moored capital ship & speeder glued to Mos Vespera pad across toroidal wraps!
+	if _active_ship != null and not _active_ship.pilot_active and (_active_ship.is_landed or bool(_active_ship.get_meta("capital_moored", false))):
+		var sp_x: float = _active_ship.global_position.x + round((obs_pos.x - _active_ship.global_position.x) / ws) * ws
+		var sp_z: float = _active_ship.global_position.z + round((obs_pos.z - _active_ship.global_position.z) / ws) * ws
+		if absf(sp_x - _active_ship.global_position.x) > 1.0 or absf(sp_z - _active_ship.global_position.z) > 1.0:
+			_active_ship.global_position = Vector3(sp_x, _active_ship.global_position.y, sp_z)
+			_active_ship.reset_physics_interpolation()
+	if _active_speeder != null and not _active_speeder.pilot_active:
+		var vx: float = _active_speeder.global_position.x + round((obs_pos.x - _active_speeder.global_position.x) / ws) * ws
+		var vz: float = _active_speeder.global_position.z + round((obs_pos.z - _active_speeder.global_position.z) / ws) * ws
+		if absf(vx - _active_speeder.global_position.x) > 1.0 or absf(vz - _active_speeder.global_position.z) > 1.0:
+			_active_speeder.global_position = Vector3(vx, _active_speeder.global_position.y, vz)
+			_active_speeder.reset_physics_interpolation()
+
+
 func _physics_process(_delta: float) -> void:
-	if _hero == null or _active_ship == null or _player_mode != "foot":
+	if _hero == null or _active_ship == null:
+		return
+	# Seamless round-planet wrap-around at ±720m (disabled in high orbit so you can fly to other planets!)
+	if _player_mode == "foot":
+		_wrap_entity_if_needed(_hero)
+	elif _player_mode == "vehicle" and _active_speeder != null:
+		_wrap_entity_if_needed(_active_speeder)
+	if _wrap_entity_if_needed(_active_ship) and _hero_aboard_ship:
+		_wrap_entity_if_needed(_hero)
+	var obs_phys: Vector3 = _active_ship.global_position if _player_mode == "pilot" or _player_mode == "turret" else (_active_speeder.global_position if _player_mode == "vehicle" and _active_speeder != null else _hero.global_position)
+	_update_toroidal_world_wrap(obs_phys)
+	if _player_mode != "foot":
 		return
 	var is_walkable: bool = bool(_active_ship.ship_spec.get("walkable", false))
 	if not is_walkable:
@@ -1354,7 +2037,8 @@ func _process(delta: float) -> void:
 		if use_kessara_pano:
 			if _sky_res.sky_material != _pano_sky_mat:
 				_sky_res.sky_material = _pano_sky_mat
-			_pano_sky_mat.energy_multiplier = lerpf(1.05, 0.08, smoothstep(0.0, 0.75, space_blend))
+			_pano_sky_mat.set_shader_parameter("energy_multiplier", lerpf(1.12, 0.14, smoothstep(0.0, 0.75, space_blend)))
+			_pano_sky_mat.set_shader_parameter("space_fade", smoothstep(0.15, 0.78, space_blend))
 		else:
 			if _sky_res.sky_material != _sky_mat:
 				_sky_res.sky_material = _sky_mat
@@ -1387,11 +2071,76 @@ func _process(delta: float) -> void:
 		_orbital_planet_sphere.visible = show_orbit_sphere
 		_orbital_planet_atmo.visible = show_orbit_sphere
 		var pt: Dictionary = PLANET_THEMES[_current_system_planet]
-		(_orbital_planet_sphere.mesh.material as StandardMaterial3D).albedo_color = pt["color"]
 		var p_acol: Color = pt["atmo"]
-		(_orbital_planet_atmo.mesh.material as StandardMaterial3D).albedo_color = Color(p_acol.r, p_acol.g, p_acol.b, 0.34)
+		if _orbital_planet_sphere.mesh.material is ShaderMaterial:
+			var psm := _orbital_planet_sphere.mesh.material as ShaderMaterial
+			psm.set_shader_parameter("planet_type", _planet_type_idx(_current_system_planet))
+			if _sun_light != null:
+				psm.set_shader_parameter("sun_dir", _sun_light.global_basis.z)
+		elif _orbital_planet_sphere.mesh.material is StandardMaterial3D:
+			(_orbital_planet_sphere.mesh.material as StandardMaterial3D).albedo_color = pt["color"]
+		if _orbital_planet_atmo.mesh.material is ShaderMaterial:
+			var asm := _orbital_planet_atmo.mesh.material as ShaderMaterial
+			asm.set_shader_parameter("atmo_color", p_acol)
+			if _sun_light != null:
+				asm.set_shader_parameter("sun_dir", _sun_light.global_basis.z)
+		elif _orbital_planet_atmo.mesh.material is StandardMaterial3D:
+			(_orbital_planet_atmo.mesh.material as StandardMaterial3D).albedo_color = Color(p_acol.r, p_acol.g, p_acol.b, 0.34)
 	if _flight_hud != null:
 		_flight_hud.set_atmo_veil_color((PLANET_THEMES[_current_system_planet] as Dictionary)["atmo"])
+	# Keep rich orbital props (3 mini-moons, asteroid belt, nebula wisps, buoys, beacons) visible only in high orbit!
+	for mn in _orbital_moons:
+		if is_instance_valid(mn):
+			mn.visible = show_orbit_sphere
+	if _orbital_belt_mm != null:
+		_orbital_belt_mm.visible = show_orbit_sphere
+		if show_orbit_sphere:
+			_orbital_belt_mm.rotate_y(delta * 0.012)
+	for neb in _orbital_nebula_nodes:
+		if is_instance_valid(neb):
+			neb.visible = show_orbit_sphere
+	for buoy in _orbital_buoy_nodes:
+		if is_instance_valid(buoy):
+			buoy.visible = show_orbit_sphere
+			if show_orbit_sphere:
+				buoy.rotate_y(delta * 0.35)
+	if _beacon_root != null:
+		_beacon_root.visible = show_orbit_sphere
+
+	# Seamless Interplanetary Deep-Space Flight Corridor Check (fly straight to Ignis/Virelia/Kessara!)
+	if _flight_hud != null:
+		if _player_mode != "foot" and alt >= 280.0 and not _jumping and not _planet_beacons.is_empty():
+			var ship_pos: Vector3 = _active_ship.global_position
+			var wps: Array[Dictionary] = []
+			var best_id: String = ""
+			var best_name: String = ""
+			var best_dot: float = -2.0
+			var flat_pos := Vector2(ship_pos.x, ship_pos.z)
+			var flat_dist: float = flat_pos.length()
+			var flat_dir: Vector3 = Vector3(ship_pos.x, 0.0, ship_pos.z).normalized() if flat_dist > 1.0 else -_active_ship.global_basis.z
+			for b in _planet_beacons:
+				var bpos: Vector3 = b["pos"]
+				wps.append({
+					"id": b["id"],
+					"name": b["name"],
+					"pos": bpos,
+					"dist": ship_pos.distance_to(bpos),
+					"color": b["color"],
+				})
+				var dp: float = flat_dir.dot(b["dir"])
+				if dp > best_dot:
+					best_dot = dp
+					best_id = str(b["id"])
+					best_name = str(b["name"])
+			_flight_hud.set_orbital_waypoints(wps)
+			if best_id != "" and ((flat_dist >= INTERPLANETARY_JUMP_DIST and best_dot > 0.62) or flat_dist >= INTERPLANETARY_FALLBACK_DIST):
+				GameEvents.toast_message.emit("Entering %s slipstream corridor..." % best_name)
+				_on_hyperspace_jump(best_id)
+		else:
+			_flight_hud.set_orbital_waypoints([])
+	for vi in _vaporator_cds.size():
+		if _vaporator_cds[vi] > 0.0:
+			_vaporator_cds[vi] = maxf(0.0, _vaporator_cds[vi] - delta)
 	var active_surf: Node3D = _ignis_group if _current_system_planet == "ignis" else (_virelia_group if _current_system_planet == "virelia" else _surface_group)
 	if active_surf != null:
 		active_surf.visible = not show_orbit_sphere
@@ -1457,49 +2206,113 @@ func _process(delta: float) -> void:
 		prompt = "Bounty Guild Board"
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(5.2, 0.0, 6.2)) <= 3.1:
 		next_near = "vendor"
-		prompt = "Frontier Supply Vendor"
+		prompt = "Alloy & Parts Stall"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(7.4, 0.0, 1.4)) <= 3.1:
+		next_near = "food_stall"
+		prompt = "Spice & Rations Food Stall"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-5.8, 0.0, 10.6)) <= 3.1:
+		next_near = "black_market"
+		prompt = "Black-Market Slicer Booth"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-11.4, 2.48, -17.6)) <= 3.2:
+		next_near = "curio_stall"
+		prompt = "Relic & Curio Trader"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-17.4, 0.08, 1.5)) <= 3.1:
+		next_near = "barkeep"
+		prompt = "Order Frontier Drink (Cantina Barkeep)"
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-7.6, 0.0, 2.2)) <= 2.7:
+		next_near = "wardrobe_plaza"
+		prompt = "Customize Appearance (Wardrobe Mirror)"
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(11.5, 0.0, -18.5)) <= 3.0:
 		next_near = "relay"
 		prompt = "Slice Imperial Relay (clear Heat)"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.0 and _active_ship.is_landed:
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.0 and (_active_ship.is_landed or bool(_active_ship.get_meta("capital_moored", false))):
 		next_near = "terminal"
-		prompt = "Cycle ship (%s)" % str(_active_ship.ship_spec.get("name", "Ship"))
+		prompt = "Open Shipyard Terminal (%s)" % str(_active_ship.ship_spec.get("name", "Ship"))
 	elif _active_speeder != null and not _active_speeder.is_destroyed and _hero.global_position.distance_to(_active_speeder.global_position) <= 3.2:
 		next_near = "speeder"
 		prompt = "Mount %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(SPEEDER_TERM_POS) <= 2.6:
 		next_near = "speeder_terminal"
 		prompt = "Cycle speeder (%s)" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
-	elif is_walkable:
-		if loc_h.distance_to(Vector3(0.0, 0.8, -4.3)) <= 2.3:
-			next_near = "pilot"
-			prompt = "Take pilot seat"
-		elif not _active_ship.turrets.is_empty() and loc_h.distance_to(Vector3(0.0, 0.8, 0.0)) <= 2.0:
-			next_near = "turret"
-			prompt = "Enter %s" % _active_ship.turrets[0].seat_label
-		elif loc_h.distance_to(Vector3(2.6, 1.0, -1.6)) <= 2.0:
-			next_near = "bacta"
-			prompt = "Use bacta healing pod"
-		elif loc_h.distance_to(Vector3(2.8, 0.8, 1.8)) <= 2.1:
-			next_near = "bench"
-			prompt = "Onboard fabrication workbench"
-		elif loc_h.distance_to(Vector3(-2.1, 0.8, -1.0)) <= 2.2:
-			next_near = "sabacc"
-			prompt = "Play Holo-Sabacc"
-	elif _active_ship.is_landed and _hero.global_position.distance_to(_active_ship.global_position) <= 5.8:
-		next_near = "pilot"
-		prompt = "Enter %s cockpit" % str(_active_ship.ship_spec.get("name", "Fighter"))
+	else:
+		# Check Moisture Vaporators, Living Droids (R4-K7 / GNK-7), and Enterable House Interior Lockers!
+		_near_vap_idx = -1
+		for vi in _vaporator_positions.size():
+			if _vaporator_cds[vi] <= 0.0 and _hero.global_position.distance_to(_vaporator_positions[vi]) <= 2.8:
+				_near_vap_idx = vi
+				next_near = "vaporator"
+				prompt = "Harvest Moisture Vaporator"
+				break
+		if next_near == "":
+			_near_house_node = null
+			for hnode in get_tree().get_nodes_in_group("house_interactables"):
+				var hn := hnode as Node3D
+				if hn != null and hn.is_visible_in_tree() and _hero.global_position.distance_to(hn.global_position) <= 2.5:
+					_near_house_node = hn
+					next_near = "house_locker"
+					prompt = str(hn.get_meta("house_label", "Interior Supply Locker"))
+					break
+		if next_near == "":
+			for dnode in get_tree().get_nodes_in_group("force_pushable"):
+				var fn := dnode as FrontierNPC
+				if fn == null or not fn.is_visible_in_tree() or _hero.global_position.distance_to(fn.global_position) > 2.6:
+					continue
+				if fn.role == FrontierNPC.Role.ASTROMECH_DROID:
+					next_near = "r4_ping"
+					prompt = "Talk to R4-K7 (Ore & Enemy Ping)"
+					break
+				elif fn.role == FrontierNPC.Role.GONK_DROID:
+					next_near = "gonk_charge"
+					prompt = "Recharge at GNK-7 (Full Fuel & Stamina)"
+					break
+		if next_near == "":
+			if is_walkable:
+				if loc_h.distance_to(Vector3(0.0, 0.8, -4.3)) <= 2.3:
+					next_near = "pilot"
+					prompt = "Take pilot seat"
+				elif not _active_ship.turrets.is_empty() and loc_h.distance_to(Vector3(0.0, 0.8, 0.0)) <= 2.0:
+					next_near = "turret"
+					prompt = "Enter %s" % _active_ship.turrets[0].seat_label
+				elif loc_h.distance_to(Vector3(2.68, 1.0, -2.35)) <= 2.1:
+					next_near = "bacta"
+					prompt = "Use bacta healing pod"
+				elif loc_h.distance_to(Vector3(-2.92, 0.8, 2.05)) <= 2.1:
+					next_near = "bench"
+					prompt = "Onboard fabrication workbench"
+				elif loc_h.distance_to(Vector3(-1.50, 0.8, -1.05)) <= 2.2:
+					next_near = "sabacc"
+					prompt = "Play Holo-Sabacc"
+				elif loc_h.distance_to(Vector3(-3.24, 0.8, 3.55)) <= 2.2:
+					next_near = "wardrobe_cabin"
+					prompt = "Crew Quarters Wardrobe"
+			elif _active_ship.is_landed and _hero.global_position.distance_to(_active_ship.global_position) <= 5.8:
+				next_near = "pilot"
+				prompt = "Enter %s cockpit" % str(_active_ship.ship_spec.get("name", "Fighter"))
 
 	if next_near != _ship_station_near:
 		_ship_station_near = next_near
 		GameEvents.interact_prompt_changed.emit(next_near != "", prompt)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+	# Intercept Escape & M at _input priority so custom modals/maps ALWAYS close cleanly
+	# BEFORE WildSpaceHUD (layer 5) can open the Pause Menu underneath!
+	if _surface_map != null and _surface_map.visible:
+		if event.is_action_pressed("pause_menu") or event.is_action_pressed("galaxy_map"):
+			_close_surface_map()
+			get_viewport().set_input_as_handled()
+		return
 	if _modal_backdrop != null and _modal_backdrop.visible:
 		if event.is_action_pressed("pause_menu"):
 			_close_m5_modals()
 			get_viewport().set_input_as_handled()
+		return
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _modal_backdrop != null and _modal_backdrop.visible:
+		return
+	if _surface_map != null and _surface_map.visible:
 		return
 	if _player_mode != "foot":
 		if event.is_action_pressed("force_push") and not get_tree().paused:
@@ -1526,6 +2339,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _sabacc_ui != null:
 					_open_m5_modal(_sabacc_ui)
 					_sabacc_ui.start_game(25)
+			"wardrobe_plaza", "wardrobe_cabin":
+				if _wardrobe_ui != null and _hero != null and _hero.stats != null:
+					_wardrobe_ui.set_appearance(_hero.stats.appearance, false)
+					_open_m5_modal(_wardrobe_ui)
 			"bounties":
 				if _bv_ui != null and _bounty_sys != null:
 					_open_m5_modal(_bv_ui)
@@ -1534,6 +2351,50 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _bv_ui != null:
 					_open_m5_modal(_bv_ui)
 					_bv_ui.open_vendor(_hero)
+			"food_stall":
+				if _bv_ui != null:
+					_open_m5_modal(_bv_ui)
+					_bv_ui.open_food_stall(_hero)
+			"black_market":
+				if _bv_ui != null:
+					_open_m5_modal(_bv_ui)
+					_bv_ui.open_black_market(_hero)
+			"curio_stall":
+				if _bv_ui != null:
+					_open_m5_modal(_bv_ui)
+					_bv_ui.open_curio_stall(_hero)
+			"barkeep":
+				if _hero != null and _hero.health != null:
+					_hero.health.heal(35.0)
+					GameEvents.toast_message.emit("Barkeep: 'Stay sharp out past the gorge.' (+35 HP)")
+			"vaporator":
+				if _near_vap_idx >= 0 and _near_vap_idx < _vaporator_cds.size():
+					_vaporator_cds[_near_vap_idx] = 45.0
+					_hero.grant_reward(15, 22, {"durasteel": 1}, "vaporator")
+					GameEvents.toast_message.emit("Condensed coolant harvested (+22 cr, +1 Durasteel)")
+			"r4_ping":
+				GameEvents.sensor_pulse_triggered.emit(_hero.global_position, 45.0)
+				GameEvents.toast_message.emit("R4-K7: *Bleep-boop!* Area threats & salvage scanned!")
+			"gonk_charge":
+				_hero.stamina = _hero.max_stamina
+				_hero.jetpack_fuel = _hero.max_jetpack_fuel
+				GameEvents.toast_message.emit("GNK-7: *Gonk!* Jetpack & stamina fully recharged!")
+			"house_locker":
+				if _near_house_node != null and is_instance_valid(_near_house_node):
+					var kind: String = str(_near_house_node.get_meta("house_kind", "locker"))
+					if kind == "relay":
+						if _heat_sys != null:
+							_heat_sys.clear_heat("bunker console sliced")
+					elif float(_near_house_node.get_meta("house_cooldown", 0.0)) > Time.get_unix_time_from_system():
+						GameEvents.toast_message.emit("Already searched recently — come back later")
+					else:
+						_near_house_node.set_meta("house_cooldown", Time.get_unix_time_from_system() + 60.0)
+						if kind == "curio":
+							_hero.grant_reward(140, 45, {"kyber": 1}, "sanctuary")
+							GameEvents.toast_message.emit("Sanctuary reliquary: +140 XP · +45 cr · +1 Kyber!")
+						else:
+							_hero.grant_reward(40, 35, {"durasteel": 2, "circuits": 1}, "locker")
+							GameEvents.toast_message.emit("Locker opened: +35 cr · +2 Durasteel · +1 Circuits")
 			"relay":
 				if _heat_sys != null:
 					_heat_sys.clear_heat("relay sliced")
@@ -1549,7 +2410,12 @@ func _unhandled_input(event: InputEvent) -> void:
 						_remove_world_pickup(pid_rm)
 						_near_pickup_node = null
 			"terminal":
-				_cycle_pad_ship()
+				if _shipyard_ui != null:
+					var cap_name: String = str(_active_ship.ship_spec.get("name", "")) if (_active_ship != null and bool(_active_ship.get_meta("capital_moored", false))) else ""
+					_shipyard_ui.open_terminal(_selected_ship_id, cap_name)
+					_open_m5_modal(_shipyard_ui)
+				else:
+					_cycle_pad_ship()
 			"speeder":
 				GameEvents.interact_prompt_changed.emit(false, "")
 				_enter_speeder_mode()
@@ -1614,7 +2480,22 @@ func _set_subtree_collision(root_n: Node, enabled: bool) -> void:
 			co.collision_layer = 0
 
 
+func _ensure_planet_surface_built(planet_id: String) -> void:
+	if planet_id == "ignis" and not _ignis_built:
+		_ignis_built = true
+		PlanetSurfaceBuilder.build_ignis_surface(_ignis_group)
+		_apply_curved_materials_recursive(_ignis_group)
+		_set_subtree_collision(_ignis_group, false)
+	elif planet_id == "virelia" and not _virelia_built:
+		_virelia_built = true
+		PlanetSurfaceBuilder.build_virelia_surface(_virelia_group)
+		_apply_curved_materials_recursive(_virelia_group)
+		_set_subtree_collision(_virelia_group, false)
+
+
 func _switch_active_planet_surface(planet_id: String) -> void:
+	_current_system_planet = planet_id
+	_ensure_planet_surface_built(planet_id)
 	var groups: Dictionary = {"kessara": _surface_group, "ignis": _ignis_group, "virelia": _virelia_group}
 	for pid in groups.keys():
 		var g := groups[pid] as Node3D
@@ -1634,7 +2515,7 @@ func _spawn_kessara_m5_stations() -> void:
 	_kessara_shrine = ForceShrine.new()
 	_kessara_shrine.shrine_name = "Kessara Canyon Shrine"
 	_kessara_shrine.position = Vector3(-32.0, 0.0, -34.0)
-	_surface_group.add_child(_kessara_shrine)
+	_mos_vespera_hub.add_child(_kessara_shrine)
 
 	for info in [
 		[Vector3(-9.5, 0.0, -14.0), "durasteel"],
@@ -1645,7 +2526,7 @@ func _spawn_kessara_m5_stations() -> void:
 		var rn := ResourceNode.new()
 		rn.resource_type = info[1]
 		rn.position = info[0]
-		_surface_group.add_child(rn)
+		_mos_vespera_hub.add_child(rn)
 
 	# Imperial Security Relay Terminal (slice to scrub Heat!)
 	var relay := MeshInstance3D.new()
@@ -1660,7 +2541,68 @@ func _spawn_kessara_m5_stations() -> void:
 	rm.material = rmat
 	relay.mesh = rm
 	relay.position = Vector3(11.5, 0.92, -18.5)
-	_surface_group.add_child(relay)
+	_mos_vespera_hub.add_child(relay)
+
+	# Mos Vespera Plaza Wardrobe Mirror Locker (M6.1.6 Character Customization — Clone Wars brass & durasteel trim!)
+	var wlocker := StaticBody3D.new()
+	wlocker.name = "WardrobeLocker_Plaza"
+	wlocker.position = Vector3(-7.6, 0.0, 2.2)
+	wlocker.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	wlocker.collision_layer = 1 << 0
+	var wcol := CollisionShape3D.new()
+	var wbs := BoxShape3D.new()
+	wbs.size = Vector3(1.48, 2.32, 0.58)
+	wcol.shape = wbs
+	wcol.position = Vector3(0.0, 1.16, 0.0)
+	wlocker.add_child(wcol)
+	var wfmat := StandardMaterial3D.new()
+	wfmat.albedo_color = Color(0.20, 0.21, 0.24)
+	wfmat.metallic = 0.68
+	wfmat.roughness = 0.42
+	var brass_mat := StandardMaterial3D.new()
+	brass_mat.albedo_color = Color(0.76, 0.56, 0.28)
+	brass_mat.metallic = 0.78
+	brass_mat.roughness = 0.34
+	var add_wbox := func(sz: Vector3, pos: Vector3, mat: Material) -> void:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = sz
+		bm.material = mat
+		mi.mesh = bm
+		mi.position = pos
+		wlocker.add_child(mi)
+	add_wbox.call(Vector3(1.42, 2.22, 0.52), Vector3(0.0, 1.11, 0.0), wfmat)
+	add_wbox.call(Vector3(1.56, 0.16, 0.64), Vector3(0.0, 0.08, 0.02), wfmat)
+	add_wbox.call(Vector3(1.56, 0.14, 0.64), Vector3(0.0, 2.24, 0.04), wfmat)
+	for sx in [-0.56, 0.56]:
+		add_wbox.call(Vector3(0.10, 1.88, 0.12), Vector3(sx, 1.16, 0.26), brass_mat)
+	add_wbox.call(Vector3(1.22, 0.10, 0.12), Vector3(0.0, 2.05, 0.26), brass_mat)
+	add_wbox.call(Vector3(1.22, 0.10, 0.12), Vector3(0.0, 0.26, 0.26), brass_mat)
+	var wmirror := MeshInstance3D.new()
+	var wmm := BoxMesh.new()
+	wmm.size = Vector3(1.00, 1.68, 0.05)
+	var wmmat := StandardMaterial3D.new()
+	wmmat.albedo_color = Color(0.22, 0.68, 0.84)
+	wmmat.metallic = 0.72
+	wmmat.roughness = 0.12
+	wmmat.emission_enabled = true
+	wmmat.emission = Color(0.22, 0.74, 0.94)
+	wmmat.emission_energy_multiplier = 0.72
+	wmm.material = wmmat
+	wmirror.mesh = wmm
+	wmirror.position = Vector3(0.0, 1.16, 0.26)
+	wlocker.add_child(wmirror)
+	var wlamp := MeshInstance3D.new()
+	var wlm := BoxMesh.new()
+	wlm.size = Vector3(0.92, 0.10, 0.20)
+	var wlmat := StandardMaterial3D.new()
+	wlmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wlmat.albedo_color = Color(1.0, 0.76, 0.34)
+	wlm.material = wlmat
+	wlamp.mesh = wlm
+	wlamp.position = Vector3(0.0, 2.34, 0.20)
+	wlocker.add_child(wlamp)
+	_mos_vespera_hub.add_child(wlocker)
 
 
 func _setup_m5_systems_and_modals() -> void:
@@ -1724,7 +2666,35 @@ func _setup_m5_systems_and_modals() -> void:
 	_bv_ui.visible = false
 	_bv_ui.closed.connect(_close_m5_modals)
 	_bv_ui.droid_purchased.connect(_sync_companion_droid)
+	_bv_ui.heat_bribe_requested.connect(func() -> void:
+		if _heat_sys != null:
+			_heat_sys.clear_heat("black-market bribe"))
 	mc.add_child(_bv_ui)
+
+	_wardrobe_ui = CharacterCustomizerPanel.new(true)
+	_wardrobe_ui.name = "WardrobeMirrorUI"
+	_wardrobe_ui.visible = false
+	_wardrobe_ui.cancelled.connect(_close_m5_modals)
+	_wardrobe_ui.confirmed.connect(func(new_app: Dictionary) -> void:
+		if _hero != null:
+			_hero.apply_appearance(new_app, true)
+		_close_m5_modals()
+		GameEvents.toast_message.emit("Appearance updated!"))
+	mc.add_child(_wardrobe_ui)
+
+	_shipyard_ui = ShipyardSelectorUI.new()
+	_shipyard_ui.name = "ShipyardSelectorUI"
+	_shipyard_ui.visible = false
+	_shipyard_ui.closed.connect(_close_m5_modals)
+	_shipyard_ui.deploy_requested.connect(func(ship_id: String) -> void:
+		_close_m5_modals()
+		_deploy_ship_by_id(ship_id))
+	_shipyard_ui.board_capital_requested.connect(func() -> void:
+		_close_m5_modals()
+		if _active_ship != null and bool(_active_ship.get_meta("capital_moored", false)):
+			GameEvents.interact_prompt_changed.emit(false, "")
+			_enter_pilot_mode())
+	mc.add_child(_shipyard_ui)
 
 	_sync_companion_droid()
 
@@ -1733,6 +2703,10 @@ func _open_m5_modal(target: Control) -> void:
 	_sabacc_ui.visible = false
 	_shrine_ui.visible = false
 	_bv_ui.visible = false
+	if _wardrobe_ui != null:
+		_wardrobe_ui.visible = false
+	if _shipyard_ui != null:
+		_shipyard_ui.visible = false
 	target.visible = true
 	_modal_backdrop.visible = true
 	if _hero != null:
@@ -1745,6 +2719,10 @@ func _close_m5_modals() -> void:
 	_sabacc_ui.visible = false
 	_shrine_ui.visible = false
 	_bv_ui.visible = false
+	if _wardrobe_ui != null:
+		_wardrobe_ui.visible = false
+	if _shipyard_ui != null:
+		_shipyard_ui.visible = false
 	_modal_backdrop.visible = false
 	if _hero != null:
 		_hero.studio_open = false
@@ -1760,6 +2738,7 @@ func _sync_companion_droid() -> void:
 		_companion_droid.name = "CompanionDroid"
 		add_child(_companion_droid)
 	_companion_droid.setup(_hero, _hero.stats.companion_droid_bp)
+	CurvedWorldHelper.apply_recursive(_companion_droid)
 
 
 func _setup_speeder_bay() -> void:
@@ -1793,7 +2772,7 @@ func _setup_speeder_bay() -> void:
 	scr.mesh = sm
 	scr.position = Vector3(0.0, 1.10, -0.25)
 	term.add_child(scr)
-	_surface_group.add_child(term)
+	_mos_vespera_hub.add_child(term)
 
 	_active_speeder = HoverVehicle.new()
 	_active_speeder.name = "ActiveHoverSpeeder"
@@ -1803,6 +2782,7 @@ func _setup_speeder_bay() -> void:
 	_active_speeder.vehicle_destroyed.connect(_on_speeder_destroyed)
 	add_child(_active_speeder)
 	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+	CurvedWorldHelper.apply_recursive(_active_speeder)
 
 
 func _cycle_speeder() -> void:
@@ -1810,8 +2790,10 @@ func _cycle_speeder() -> void:
 		return
 	_selected_speeder_id = VehicleCatalog.get_next_vehicle_id(_selected_speeder_id)
 	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+	CurvedWorldHelper.apply_recursive(_active_speeder)
 	_active_speeder.global_position = SPEEDER_BAY_POS
 	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	CurvedWorldHelper.apply_recursive(_active_speeder)
 	GameEvents.toast_message.emit("Speeder ready: %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")))
 
 
@@ -1841,6 +2823,9 @@ func _exit_speeder_mode() -> void:
 func _on_vehicle_pilot_damage(amount: float, lethal: bool) -> void:
 	if _hero == null or _hero.health == null:
 		return
+	# Never hurt or down a player who already exited the ship onto the ground!
+	if _player_mode == "foot" and not _hero_aboard_ship:
+		return
 	if lethal:
 		if _player_mode == "vehicle":
 			_exit_speeder_mode()
@@ -1857,6 +2842,7 @@ func _on_speeder_destroyed(_pilot_killed: bool) -> void:
 	get_tree().create_timer(3.0).timeout.connect(func() -> void:
 		if is_instance_valid(self) and _active_speeder != null:
 			_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+			CurvedWorldHelper.apply_recursive(_active_speeder)
 			_active_speeder.global_position = SPEEDER_BAY_POS
 			_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0))
 
@@ -1868,11 +2854,13 @@ func _on_modular_loadout_applied(category: String, loadout: Dictionary, _stats: 
 		_selected_ship_id = tid
 		_spawn_active_ship(tid)
 		_active_ship.apply_modular_upgrades(parts)
+		CurvedWorldHelper.apply_recursive(_active_ship)
 		GameEvents.toast_message.emit("Upgraded %s deployed to Shipyard Pad!" % str(loadout.get("name", "Ship")))
 	elif category == "vehicle" and _active_speeder != null:
 		_selected_speeder_id = tid
 		_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(tid))
 		_active_speeder.apply_modular_upgrades(parts)
+		CurvedWorldHelper.apply_recursive(_active_speeder)
 		_active_speeder.global_position = SPEEDER_BAY_POS
 		_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 		GameEvents.toast_message.emit("Upgraded %s deployed to Speeder Bay!" % str(loadout.get("name", "Speeder")))
@@ -1911,6 +2899,7 @@ func _spawn_world_pickup(pickup_id: String, item_data: Dictionary, world_pos: Ve
 	var wp := WorldItemPickup.new()
 	add_child(wp)
 	wp.setup(pickup_id, item_data, world_pos)
+	CurvedWorldHelper.apply_recursive(wp)
 	_world_pickups[pickup_id] = wp
 
 
@@ -1927,6 +2916,10 @@ func _wire_coop_networking() -> void:
 	HolonetNet.peer_left_room.connect(_on_peer_left_room)
 	HolonetNet.peer_state_received.connect(_on_peer_state_received)
 	HolonetNet.peer_combat_received.connect(_on_peer_combat_received)
+	HolonetNet.peer_appearance_received.connect(func(pid: int, app: Dictionary, kid: String) -> void:
+		if _remote_heroes.has(pid):
+			_remote_heroes[pid].apply_appearance(app, kid)
+			CurvedWorldHelper.apply_recursive(_remote_heroes[pid]))
 	HolonetNet.local_revived.connect(_on_local_revived)
 	HolonetNet.world_item_spawned.connect(_spawn_world_pickup)
 	HolonetNet.remote_structure_placed.connect(func(pid: String, pdict: Dictionary) -> void:
@@ -1958,6 +2951,7 @@ func _on_peer_joined_room(peer_id: int, hero_data: Dictionary) -> void:
 	rh.position = Vector3(1.8, 0.15, 7.5)
 	add_child(rh)
 	rh.setup(peer_id, hero_data)
+	CurvedWorldHelper.apply_recursive(rh)
 	_remote_heroes[peer_id] = rh
 
 

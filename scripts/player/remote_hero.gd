@@ -13,6 +13,7 @@ var is_downed: bool = false
 var _target_pos: Vector3 = Vector3.ZERO
 var _target_yaw: float = 0.0
 var _animator: HeroAnimator
+var _model_root: Node3D
 var _saber: Lightsaber
 var _blaster: Node3D
 var _nameplate: Label3D
@@ -27,13 +28,14 @@ func setup(pid: int, hero_data: Dictionary) -> void:
 
 	var hero_scene := load("res://assets/models/characters/hero_exile.glb") as PackedScene
 	if hero_scene != null:
-		var model_root := hero_scene.instantiate() as Node3D
-		add_child(model_root)
+		_model_root = hero_scene.instantiate() as Node3D
+		add_child(_model_root)
+		HeroAppearance.apply_to_model(_model_root, hero_data.get("appearance", HeroAppearance.default_appearance()), 1)
 		_animator = HeroAnimator.new()
 		add_child(_animator)
-		_animator.setup(model_root)
+		_animator.setup(_model_root)
 
-		var skels := model_root.find_children("*", "Skeleton3D", true, false)
+		var skels := _model_root.find_children("*", "Skeleton3D", true, false)
 		if not skels.is_empty():
 			var att := BoneAttachment3D.new()
 			att.bone_name = "WeaponSocket.R"
@@ -84,6 +86,21 @@ func apply_net_state(pos: Vector3, yaw: float, _pitch: float, loco: StringName, 
 		else:
 			_nameplate.text = "%s · %s" % [display_name, archetype]
 			_nameplate.modulate = Color(0.94, 0.90, 0.84)
+
+
+func apply_appearance(appearance_raw: Variant, new_kyber_id: String = "") -> void:
+	var app: Dictionary = HeroAppearance.sanitize(appearance_raw, new_kyber_id)
+	if _model_root != null:
+		HeroAppearance.apply_to_model(_model_root, app, 1)
+	if _saber != null:
+		var kcol: Color = AccountStore.get_kyber_color(str(app["kyber_id"]))
+		_saber.blade_color = kcol
+		if _saber.blade_mat != null:
+			_saber.blade_mat.set_shader_parameter("blade_color", Vector3(kcol.r, kcol.g, kcol.b))
+		if _saber.glow_light != null:
+			_saber.glow_light.light_color = kcol
+		if _saber.trail != null:
+			_saber.trail.set_color(kcol)
 
 
 func play_remote_combat(action_name: StringName) -> void:

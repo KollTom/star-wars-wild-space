@@ -121,6 +121,13 @@ func load_vehicle_spec(spec: Dictionary) -> void:
 
 
 func _build_hull_visual(vid: String) -> Node3D:
+	var mpath: String = str(vehicle_spec.get("model_path", ""))
+	if mpath != "" and ResourceLoader.exists(mpath):
+		var ps := load(mpath) as PackedScene
+		if ps != null:
+			var inst := ps.instantiate() as Node3D
+			inst.name = "SpeederGLB_" + vid
+			return inst
 	var root := Node3D.new()
 	var body_col := Color(0.46, 0.30, 0.20)
 	if vid == "landspeeder_x34":
@@ -305,6 +312,12 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	if p_dmg > 0.0:
 		pilot_impact_damage.emit(p_dmg, sev == "catastrophic")
 	if sev == "catastrophic":
+		if _model_root != null:
+			_model_root.visible = false
+		if is_inside_tree():
+			var p_brk: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else get_tree().root
+			if p_brk != null:
+				VehicleCrashFX.spawn_wreckage_breakup(p_brk, global_transform, in_v, Color(0.55, 0.34, 0.22), 0.58)
 		is_destroyed = true
 		pilot_active = false
 		vehicle_destroyed.emit(true)

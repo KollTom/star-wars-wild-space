@@ -27,6 +27,7 @@ signal world_item_spawned(pickup_id: String, item_data: Dictionary, world_pos: V
 signal world_item_claimed(pickup_id: String, claimer_peer_id: int, item_data: Dictionary)
 signal remote_structure_placed(planet_id: String, piece_dict: Dictionary)
 signal remote_structure_removed(planet_id: String, piece_id: String)
+signal peer_appearance_received(peer_id: int, appearance: Dictionary, kyber_id: String)
 
 var is_server_mode: bool = false
 var is_offline_solo: bool = true
@@ -126,16 +127,16 @@ func request_login(username: String, password: String) -> void:
 	rpc_login.rpc_id(1, username, password, ServerConfig.PROTOCOL_VERSION)
 
 
-func request_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}) -> void:
+func request_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}, appearance: Dictionary = {}) -> void:
 	if is_offline_solo:
 		var uname: String = str(active_account.get("username", "offline_local"))
-		var res: Dictionary = _offline_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes)
+		var res: Dictionary = _offline_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes, appearance)
 		if bool(res["ok"]):
 			heroes_updated.emit(res["heroes"], "")
 		else:
 			heroes_updated.emit(_offline_store.get_heroes(uname), str(res["error"]))
 		return
-	rpc_create_hero.rpc_id(1, hero_name, archetype, kyber_id, attributes)
+	rpc_create_hero.rpc_id(1, hero_name, archetype, kyber_id, attributes, appearance)
 
 
 func save_hero_progress(delta: Dictionary) -> void:
@@ -151,6 +152,15 @@ func save_hero_progress(delta: Dictionary) -> void:
 		_offline_store.save_hero_progress(uname, hid, delta)
 		return
 	rpc_save_hero_progress.rpc_id(1, hid, delta)
+
+
+func broadcast_hero_appearance(appearance: Dictionary, kyber_id: String) -> void:
+	if not active_hero.is_empty():
+		active_hero["appearance"] = appearance.duplicate(true)
+		active_hero["kyber_id"] = kyber_id
+	if not is_online_coop():
+		return
+	rpc_sync_appearance.rpc_id(1, appearance, kyber_id)
 
 
 func request_create_room(hero_id: String) -> void:
@@ -342,7 +352,7 @@ func rpc_login_result(payload: Dictionary) -> void:
 
 
 @rpc("any_peer", "reliable")
-func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}) -> void:
+func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}, appearance: Dictionary = {}) -> void:
 	if not is_server_mode or not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
@@ -350,7 +360,7 @@ func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String, att
 		rpc_heroes_updated.rpc_id(sender, [], "Sign in first")
 		return
 	var uname: String = str(_peer_sessions[sender]["username"])
-	var res: Dictionary = _server_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes)
+	var res: Dictionary = _server_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes, appearance)
 	if bool(res["ok"]):
 		rpc_heroes_updated.rpc_id(sender, res["heroes"], "")
 	else:
@@ -700,3 +710,29 @@ func rpc_structure_removed(planet_id: String, piece_id: String) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
 	remote_structure_removed.emit(planet_id, piece_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_sync_appearance(appearance: Dictionary, kyber_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if not _peer_sessions.has(sender):
+		return
+	var cleaned: Dictionary = HeroAppearance.sanitize(appearance, kyber_id)
+	var clean_k: String = str(cleaned["kyber_id"])
+	if _peer_sessions[sender].has("hero") and _peer_sessions[sender]["hero"] is Dictionary:
+		(_peer_sessions[sender]["hero"] as Dictionary)["appearance"] = cleaned
+		(_peer_sessions[sender]["hero"] as Dictionary)["kyber_id"] = clean_k
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_peer_appearance.rpc_id(pid, sender, cleaned, clean_k)
+
+
+@rpc("any_peer", "reliable")
+func rpc_peer_appearance(peer_id: int, appearance: Dictionary, kyber_id: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	if current_room_peers.has(peer_id):
+		current_room_peers[peer_id]["appearance"] = appearance.duplicate(true)
+		current_room_peers[peer_id]["kyber_id"] = kyber_id
+	peer_appearance_received.emit(peer_id, appearance, kyber_id)

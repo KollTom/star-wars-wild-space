@@ -77,4 +77,5 @@ func _spawn_escalation_wave(pip: int, hero_pos: Vector3) -> void:
 		var ang: float = randf_range(0.0, TAU)
 		u.position = hero_pos + Vector3(cos(ang) * 18.0, 0.2, sin(ang) * 18.0)
 		spawn_parent.add_child(u)
+		CurvedWorldHelper.apply_recursive(u)
 		spawned_units.append(u)

@@ -59,6 +59,9 @@ var _cols_2d: HBoxContainer
 var _modular_outfitter: ModularOutfitter
 var _mode_3d_btn: Button
 var _mode_2d_btn: Button
+var _save_btn: Button
+var _studio_toast_lbl: Label
+var _studio_toast_timer: float = 0.0
 var _sandbox_chk: CheckBox
 var _saved_blueprints: Array = []
 
@@ -269,6 +272,7 @@ func _build_ui() -> void:
 	var save_btn := _make_btn("Save")
 	save_btn.pressed.connect(_on_save_blueprint)
 	trow.add_child(save_btn)
+	_save_btn = save_btn
 
 	_fab_btn = _make_btn("Test equip", true)
 	_fab_btn.pressed.connect(_on_fabricate_equip)
@@ -553,7 +557,34 @@ func _build_ui() -> void:
 	_smith_guide.closed.connect(_on_smith_guide_closed)
 	gcenter.add_child(_smith_guide)
 
+	# Inline toast label rendered above Studio (layer 12) so messages are never hidden behind modal!
+	_studio_toast_lbl = Label.new()
+	_studio_toast_lbl.name = "StudioToast"
+	_studio_toast_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_studio_toast_lbl.offset_top = 56
+	_studio_toast_lbl.offset_left = -260
+	_studio_toast_lbl.offset_right = 260
+	_studio_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_studio_toast_lbl.add_theme_font_size_override("font_size", 13)
+	_studio_toast_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_studio_toast_lbl.add_theme_color_override("font_outline_color", Color(0.03, 0.025, 0.02, 0.95))
+	_studio_toast_lbl.add_theme_constant_override("outline_size", 3)
+	_studio_toast_lbl.modulate.a = 0.0
+	_studio_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_studio_toast_lbl)
+	if not GameEvents.toast_message.is_connected(_on_studio_toast):
+		GameEvents.toast_message.connect(_on_studio_toast)
+
+	_set_studio_tab(true)
 	close_btn.grab_focus()
+
+
+func _on_studio_toast(msg: String) -> void:
+	if not visible or _studio_toast_lbl == null:
+		return
+	_studio_toast_lbl.text = msg
+	_studio_toast_lbl.modulate.a = 1.0
+	_studio_toast_timer = 2.1
 
 
 func _on_modular_loadout_applied(cat: String, loadout: Dictionary, stats: Dictionary) -> void:
@@ -569,6 +600,10 @@ func _set_studio_tab(use_3d: bool) -> void:
 		_modular_outfitter.visible = use_3d
 	if _cols_2d != null:
 		_cols_2d.visible = not use_3d
+	# Hide 2D-only top bar controls when on the 3D Outfitter tab so dropdowns never appear disconnected!
+	for ctrl in [_name_edit, _cat_opt, _template_opt, _saved_opt, _save_btn, _fab_btn]:
+		if ctrl != null:
+			ctrl.visible = not use_3d
 	if _mode_3d_btn != null:
 		_mode_3d_btn.add_theme_stylebox_override("normal", _make_style(COL_ACCENT if use_3d else COL_RAISED, COL_ACCENT if use_3d else COL_HAIRLINE, 5, 8, 4))
 		_mode_3d_btn.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if use_3d else COL_INK)
@@ -675,13 +710,20 @@ func _update_preview_cam() -> void:
 func _process(delta: float) -> void:
 	if visible and _auto_spin and _preview_pivot != null:
 		_preview_pivot.rotation.y += delta * 0.55
+	if _studio_toast_timer > 0.0 and _studio_toast_lbl != null:
+		_studio_toast_timer = maxf(0.0, _studio_toast_timer - delta)
+		if _studio_toast_timer < 0.45:
+			_studio_toast_lbl.modulate.a = clampf(_studio_toast_timer / 0.45, 0.0, 1.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
 	if event.is_action_pressed("pause_menu") or event.is_action_pressed("open_studio"):
-		_on_close()
+		if _guide_backdrop != null and _guide_backdrop.visible:
+			_on_smith_guide_closed(PackedStringArray())
+		else:
+			_on_close()
 		get_viewport().set_input_as_handled()
 	elif event is InputEventKey and (event as InputEventKey).pressed:
 		var kc: Key = (event as InputEventKey).physical_keycode

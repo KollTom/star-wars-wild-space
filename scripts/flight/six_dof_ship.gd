@@ -16,6 +16,9 @@ signal pilot_impact_damage(amount: float, lethal: bool)
 
 const BASE_PITCH_SENS: float = 0.0135
 const BASE_YAW_SENS: float = 0.0068
+const BASE_ROLL_SENS: float = 0.0145
+const LOW_SPEED_GRAV_FULL: float = 14.0
+const LOW_SPEED_GRAV_ZERO: float = 34.0
 const CANOPY_KEYWORDS: PackedStringArray = [
 	"Canopy", "CockpitPod", "Viewport", "CockpitDome", "CockpitCone", "CockpitTube", "ForwardDeck", "CustomShipMesh"
 ]
@@ -37,6 +40,11 @@ var remote_driven: bool = false
 var is_landed: bool = true
 var pilot_active: bool = false
 var coupled_mode: bool = true
+var autopilot_enabled: bool = false
+var _ap_hold_pos := Vector3.ZERO
+var _ap_hold_yaw: float = 0.0
+var _ap_noise_t: float = 0.0
+var _roll_input: float = 0.0
 var gear_down: bool = true
 var cruise_active: bool = false
 var cruise_velocity: Vector3 = Vector3.ZERO
@@ -68,6 +76,10 @@ var _outer_col_shape: CollisionShape3D
 var _chase_cam: Camera3D
 var _cockpit_cam: Camera3D
 var _cockpit_frame: Node3D
+var _stick_l: Node3D
+var _stick_r: Node3D
+var _throttle_lever: Node3D
+var _radar_tex: ViewportTexture
 var _cabin_lights: Node3D
 var _chase_base_pos := Vector3(0.0, 4.4, 15.5)
 var _engine_audio: AudioStreamPlayer
@@ -112,7 +124,7 @@ func _ready() -> void:
 	_chase_cam = Camera3D.new()
 	_chase_cam.name = "ChaseCamera"
 	_chase_cam.fov = 70.0
-	_chase_cam.far = 3200.0
+	_chase_cam.far = 8500.0
 	_chase_cam.cull_mask = (1 << 0) | (1 << 2)
 	_chase_cam.position = _chase_base_pos
 	_chase_cam.current = false
@@ -122,7 +134,7 @@ func _ready() -> void:
 	_cockpit_cam.name = "CockpitCamera"
 	_cockpit_cam.fov = 76.0
 	_cockpit_cam.near = 0.08
-	_cockpit_cam.far = 3200.0
+	_cockpit_cam.far = 8500.0
 	_cockpit_cam.cull_mask = (1 << 0) | (1 << 1)
 	_cockpit_cam.position = Vector3(0.0, 1.55, -4.45)
 	_cockpit_cam.current = false
@@ -196,9 +208,16 @@ func load_ship_spec(spec: Dictionary) -> void:
 	if _model_root != null:
 		_model_root.queue_free()
 		_model_root = null
+	var existing_fire := find_child("VehicleFirePlume", true, false)
+	if existing_fire != null:
+		existing_fire.queue_free()
 
 	var ship_id_s: String = str(spec.get("id", ""))
 	var is_hollow_yt: bool = (ship_id_s == "yt1300")
+	var is_capital: bool = bool(spec.get("capital_class", false))
+	var col_r: float = float(spec.get("outer_col_radius", 4.0))
+	if _outer_col_shape != null and _outer_col_shape.shape is SphereShape3D:
+		(_outer_col_shape.shape as SphereShape3D).radius = col_r
 	var mpath: String = str(spec.get("model_path", ""))
 	var min_y: float = 0.0
 	var has_bounds: bool = false
@@ -238,8 +257,8 @@ func load_ship_spec(spec: Dictionary) -> void:
 			for node in _model_root.find_children("*", "VisualInstance3D", true, false):
 				var vi := node as VisualInstance3D
 				var nm: String = str(vi.name)
-				# Hide opaque canopy shells from 1P on compact fighters (keep real hollow YT-1300 window!)
-				if not is_hollow_yt:
+				# Hide opaque canopy shells from 1P on compact fighters (keep real hollow YT-1300 & capital ship bow!)
+				if not is_hollow_yt and not is_capital:
 					for kw in CANOPY_KEYWORDS:
 						if nm.contains(kw):
 							vi.layers = 1 << 2
@@ -260,17 +279,33 @@ func load_ship_spec(spec: Dictionary) -> void:
 									if not has_bounds or pt.y < min_y:
 										min_y = pt.y
 										has_bounds = true
-						mi.create_trimesh_collision()
-						for child in mi.get_children():
-							if child is StaticBody3D:
-								var sb_g := child as StaticBody3D
-								sb_g.collision_layer = 1 << 0
-								sb_g.collision_mask = 0
-								_solid_hull_bodies.append(sb_g)
+						# Skip expensive trimesh on massive capital hulls (instant spawn!)
+						if not is_capital:
+							mi.create_trimesh_collision()
+							for child in mi.get_children():
+								if child is StaticBody3D:
+									var sb_g := child as StaticBody3D
+									sb_g.collision_layer = 1 << 0
+									sb_g.collision_mask = 0
+									_solid_hull_bodies.append(sb_g)
 			for node in _model_root.find_children("SFoil_*", "Node3D", true, false):
 				if str(node.name).length() == 8:
 					_sfoil_nodes.append(node as Node3D)
 			_boarding_ramp = _model_root.find_child("BoardingRamp", true, false) as Node3D
+	if is_capital and _model_root != null:
+		var cap_sb := StaticBody3D.new()
+		cap_sb.name = "CapitalHullProxyCol"
+		cap_sb.collision_layer = 1 << 0
+		cap_sb.collision_mask = 0
+		var csh := CollisionShape3D.new()
+		var cbx := BoxShape3D.new()
+		var slen: float = float(spec.get("ship_length", 64.0))
+		cbx.size = Vector3(slen * 0.42, slen * 0.14, slen * 0.90)
+		csh.shape = cbx
+		csh.position = Vector3(0.0, slen * 0.08, 0.0)
+		cap_sb.add_child(csh)
+		_model_root.add_child(cap_sb)
+		_solid_hull_bodies.append(cap_sb)
 
 	bottom_offset = maxf(0.0, -min_y) if has_bounds else 0.0
 
@@ -293,11 +328,11 @@ func load_ship_spec(spec: Dictionary) -> void:
 		_cabin_lights.name = "CabinLights"
 		add_child(_cabin_lights)
 		for lspec in [
-			[Vector3(0.0, 2.5, -4.4), Color(0.32, 0.84, 1.0), 1.35, 8.0],
-			[Vector3(-1.9, 2.1, -0.8), Color(1.0, 0.72, 0.36), 1.55, 9.0],
-			[Vector3(2.6, 1.9, -1.4), Color(0.24, 0.92, 0.66), 1.25, 7.0],
-			[Vector3(-2.4, 1.9, 3.2), Color(0.28, 0.84, 1.0), 1.45, 8.0],
-			[Vector3(2.6, 2.0, 1.8), Color(1.0, 0.68, 0.28), 1.25, 7.0],
+			[Vector3(0.0, 2.5, -4.4), Color(0.32, 0.84, 1.0), 1.45, 9.0],
+			[Vector3(-1.5, 2.2, -1.0), Color(1.0, 0.72, 0.36), 1.65, 9.5],
+			[Vector3(2.6, 1.9, -2.3), Color(0.24, 0.92, 0.66), 1.35, 7.5],
+			[Vector3(2.6, 1.9, 2.2), Color(0.28, 0.84, 1.0), 1.65, 8.5],
+			[Vector3(-2.6, 2.0, 2.0), Color(1.0, 0.68, 0.28), 1.45, 8.0],
 		]:
 			var ol := OmniLight3D.new()
 			ol.position = lspec[0]
@@ -322,6 +357,8 @@ func load_ship_spec(spec: Dictionary) -> void:
 	if _cockpit_cam != null:
 		_cockpit_cam.position = spec.get("cockpit_pos", Vector3(0.0, 1.22, -0.35))
 		_build_cockpit_frame(str(spec.get("cockpit_style", "fighter")), is_hollow_yt)
+		if _radar_tex != null:
+			_apply_radar_texture_to_screens()
 	_upgrade_root = Node3D.new()
 	_upgrade_root.name = "ShipUpgradePods"
 	add_child(_upgrade_root)
@@ -390,6 +427,18 @@ func toggle_coupled_mode() -> bool:
 	return coupled_mode
 
 
+func toggle_autopilot() -> bool:
+	autopilot_enabled = not autopilot_enabled
+	if autopilot_enabled:
+		_ap_hold_pos = global_position
+		_ap_hold_yaw = rotation.y
+		_ap_noise_t = 0.0
+		GameEvents.toast_message.emit("Autopilot ENGAGED — repulsor hover locked")
+	else:
+		GameEvents.toast_message.emit("Autopilot OFF — planetary gravity active")
+	return autopilot_enabled
+
+
 func toggle_landing_gear() -> bool:
 	if is_landed:
 		gear_down = true
@@ -400,59 +449,78 @@ func toggle_landing_gear() -> bool:
 	return gear_down
 
 
+func set_radar_texture(tex: ViewportTexture) -> void:
+	_radar_tex = tex
+	_apply_radar_texture_to_screens()
+
+
+func _apply_radar_texture_to_screens() -> void:
+	if _radar_tex == null:
+		return
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.albedo_texture = _radar_tex
+	rmat.albedo_color = Color(0.95, 1.0, 0.98)
+	rmat.emission_enabled = true
+	rmat.emission_texture = _radar_tex
+	rmat.emission_energy_multiplier = 1.4
+	for root_n in [_cockpit_frame, _model_root]:
+		if root_n == null:
+			continue
+		var scr := root_n.find_child("CockpitRadarScreen", true, false) as MeshInstance3D
+		if scr != null:
+			scr.material_override = rmat
+			scr.set_meta("no_curve", true)
+
+
 func _build_cockpit_frame(style: String, is_hollow_yt: bool) -> void:
 	if _cockpit_frame != null:
 		_cockpit_frame.queue_free()
 		_cockpit_frame = null
+	_stick_l = null
+	_stick_r = null
+	_throttle_lever = null
 	if _cockpit_cam == null or is_hollow_yt:
-		# Hollow YT-1300 uses its REAL modeled cabin window, struts & console!
 		return
 
-	_cockpit_frame = Node3D.new()
+	var c_path: String = "res://assets/models/cockpits/cockpit_%s.glb" % style
+	if not ResourceLoader.exists(c_path):
+		c_path = "res://assets/models/cockpits/cockpit_fighter.glb"
+	if not ResourceLoader.exists(c_path):
+		return
+	var cps := load(c_path) as PackedScene
+	if cps == null:
+		return
+	_cockpit_frame = cps.instantiate() as Node3D
 	_cockpit_frame.name = "Cockpit1PFrame"
+	_cockpit_frame.set_meta("no_curve", true)
 	_cockpit_cam.add_child(_cockpit_frame)
 
-	var strut_mat := StandardMaterial3D.new()
-	strut_mat.albedo_color = Color(0.11, 0.12, 0.14)
-	strut_mat.metallic = 0.55
-	strut_mat.roughness = 0.45
-	var glow_cyan := StandardMaterial3D.new()
-	glow_cyan.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow_cyan.albedo_color = Color(0.28, 0.84, 1.0)
-	var glow_amber := StandardMaterial3D.new()
-	glow_amber.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow_amber.albedo_color = Color(0.95, 0.66, 0.24)
+	for node in _cockpit_frame.find_children("*", "GeometryInstance3D", true, false):
+		var gi := node as GeometryInstance3D
+		gi.layers = 1 << 1
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gi.set_meta("no_curve", true)
 
-	_add_frame_box(Vector3(1.18, 0.12, 0.28), Vector3(0.0, -0.44, -0.68), Vector3(14.0, 0.0, 0.0), strut_mat)
-	_add_frame_box(Vector3(0.32, 0.025, 0.02), Vector3(-0.24, -0.38, -0.58), Vector3(-16.0, 0.0, 0.0), glow_cyan)
-	_add_frame_box(Vector3(0.22, 0.025, 0.02), Vector3(0.26, -0.38, -0.58), Vector3(-16.0, 0.0, 0.0), glow_amber)
+	_stick_l = _cockpit_frame.find_child("FlightStickL", true, false) as Node3D
+	_stick_r = _cockpit_frame.find_child("FlightStickR", true, false) as Node3D
+	_throttle_lever = _cockpit_frame.find_child("ThrottleLever", true, false) as Node3D
 
-	if style == "tie":
-		for sx in [-1.0, 1.0]:
-			_add_frame_box(Vector3(0.04, 0.85, 0.04), Vector3(sx * 0.58, 0.05, -0.78), Vector3(0.0, 0.0, sx * 12.0), strut_mat)
-			_add_frame_box(Vector3(0.03, 0.52, 0.03), Vector3(sx * 0.36, 0.38, -0.78), Vector3(0.0, 0.0, sx * 52.0), strut_mat)
-		_add_frame_box(Vector3(0.68, 0.035, 0.04), Vector3(0.0, 0.48, -0.78), Vector3.ZERO, strut_mat)
-	elif style == "freighter":
-		for sx in [-1.0, 1.0]:
-			_add_frame_box(Vector3(0.055, 0.92, 0.055), Vector3(sx * 0.72, 0.06, -0.76), Vector3(-8.0, 0.0, sx * 16.0), strut_mat)
-		_add_frame_box(Vector3(1.48, 0.05, 0.06), Vector3(0.0, 0.48, -0.74), Vector3.ZERO, strut_mat)
-	else:
-		for sx in [-1.0, 1.0]:
-			_add_frame_box(Vector3(0.036, 0.86, 0.036), Vector3(sx * 0.54, 0.06, -0.74), Vector3(-12.0, 0.0, sx * 24.0), strut_mat)
-		_add_frame_box(Vector3(0.76, 0.03, 0.04), Vector3(0.0, 0.46, -0.72), Vector3.ZERO, strut_mat)
-
-
-func _add_frame_box(sz: Vector3, pos: Vector3, rot_deg: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	bm.material = mat
-	mi.mesh = bm
-	mi.position = pos
-	mi.rotation_degrees = rot_deg
-	mi.layers = 1 << 1
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_cockpit_frame.add_child(mi)
+	# Dedicated layer-2 cockpit lighting (never leaks onto planet or exterior hull!)
+	for ls in [
+		[Vector3(0.0, -0.05, -0.45), Color(0.72, 0.88, 1.0), 1.8, 2.2],
+		[Vector3(-0.48, -0.02, -0.40), Color(1.0, 0.72, 0.34), 1.3, 1.8],
+		[Vector3(0.48, -0.02, -0.40), Color(1.0, 0.74, 0.36), 1.3, 1.8],
+	]:
+		var l := OmniLight3D.new()
+		l.position = ls[0]
+		l.light_color = ls[1]
+		l.light_energy = float(ls[2])
+		l.omni_range = float(ls[3])
+		l.light_cull_mask = 1 << 1
+		l.shadow_enabled = false
+		_cockpit_frame.add_child(l)
+	_apply_radar_texture_to_screens()
 
 
 func _sync_collision_mode() -> void:
@@ -473,6 +541,7 @@ func enter_pilot_seat() -> void:
 		cruise_active = false
 	_pitch_input = 0.0
 	_yaw_input = 0.0
+	_roll_input = 0.0
 	_pitch_vel = 0.0
 	_yaw_vel = 0.0
 	_roll_vel = 0.0
@@ -494,6 +563,7 @@ func exit_pilot_seat() -> Dictionary:
 	controls_locked = false
 	_pitch_input = 0.0
 	_yaw_input = 0.0
+	_roll_input = 0.0
 	_pitch_vel = 0.0
 	_yaw_vel = 0.0
 	_roll_vel = 0.0
@@ -502,15 +572,15 @@ func exit_pilot_seat() -> Dictionary:
 		throttle = 0.0
 		cruise_active = false
 		cruise_velocity = Vector3.ZERO
-	elif is_walkable:
+	elif autopilot_enabled:
+		_ap_hold_pos = global_position
+		_ap_hold_yaw = rotation.y
+		_ap_noise_t = 0.0
 		cruise_active = true
-		if velocity.length() >= 8.0:
-			cruise_velocity = velocity
-		else:
-			var spd: float = maxf(14.0, throttle * float(ship_spec.get("speed", 52.0)))
-			cruise_velocity = -global_basis.z * spd
-		var keep_yaw: float = rotation.y
-		rotation = Vector3(0.0, keep_yaw, 0.0)
+		cruise_velocity = velocity if velocity.length() >= 4.0 else Vector3.ZERO
+	else:
+		cruise_active = false
+		cruise_velocity = Vector3.ZERO
 	_sync_collision_mode()
 	if _cockpit_cam != null:
 		_cockpit_cam.current = false
@@ -559,12 +629,20 @@ func toggle_camera() -> void:
 
 
 func _apply_camera_mode() -> void:
+	var in_fp: bool = pilot_active and is_cockpit_cam
 	if _cockpit_cam != null:
-		_cockpit_cam.current = pilot_active and is_cockpit_cam
+		_cockpit_cam.current = in_fp
 	if _chase_cam != null:
 		_chase_cam.current = pilot_active and not is_cockpit_cam
 	if _cockpit_frame != null:
-		_cockpit_frame.visible = pilot_active and is_cockpit_cam
+		_cockpit_frame.visible = in_fp
+	if _model_root != null:
+		var is_cap: bool = bool(ship_spec.get("capital_class", false))
+		var is_walk: bool = bool(ship_spec.get("walkable", false))
+		for ch in _model_root.find_children("*", "MeshInstance3D", true, false):
+			var nm: String = str(ch.name)
+			if nm == "Canopy" or nm == "CockpitDome" or (in_fp and not is_cap and not is_walk and nm == "XWingFuselage"):
+				(ch as MeshInstance3D).visible = not in_fp
 
 
 func trigger_barrel_roll(dir: float) -> void:
@@ -585,8 +663,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		var sens_mult: float = GameSettings.flight_sensitivity if GameSettings != null else 0.65
 		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
-		_yaw_input = clampf(_yaw_input - mm.screen_relative.x * BASE_YAW_SENS * sens_mult, -2.2, 2.2)
+		var use_roll: bool = (GameSettings == null or GameSettings.flight_mouse_roll)
+		if use_roll:
+			_roll_input = clampf(_roll_input - mm.screen_relative.x * BASE_ROLL_SENS * sens_mult, -2.6, 2.6)
+		else:
+			_yaw_input = clampf(_yaw_input - mm.screen_relative.x * BASE_YAW_SENS * sens_mult, -2.2, 2.2)
 		_pitch_input = clampf(_pitch_input - mm.screen_relative.y * BASE_PITCH_SENS * sens_mult * inv_y, -2.2, 2.2)
+		return
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).physical_keycode == KEY_P:
+		toggle_autopilot()
 		return
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera()
@@ -628,7 +713,7 @@ func trigger_liftoff() -> void:
 	is_landed = false
 	_liftoff_grace = 0.85
 	gear_down = true
-	velocity.y = 11.5
+	velocity.y = 14.0
 	throttle = maxf(throttle, 0.28)
 	AudioDirector.play_sfx("jump_whoosh", -2.0, 0.04, 0.65)
 	if _engine_audio != null and _engine_audio.stream != null and not _engine_audio.playing and not DisplayServer.get_name().begins_with("headless"):
@@ -730,33 +815,83 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if not pilot_active:
-		# Autopilot cruise keeps moving smoothly along heading while player walks inside cabin!
-		if cruise_active and not is_landed and cruise_velocity.length_squared() > 0.01:
+		if not is_landed:
 			var prev_pos: Vector3 = global_position
-			var motion: Vector3 = cruise_velocity * delta
-			var blocked: bool = false
-			if _outer_col_shape != null and _outer_col_shape.shape != null:
-				var params := PhysicsTestMotionParameters3D.new()
-				params.from = global_transform
-				params.motion = motion
-				var excl: Array[RID] = [get_rid()]
-				for sb in _solid_hull_bodies:
-					if is_instance_valid(sb):
-						excl.append(sb.get_rid())
-				params.exclude_bodies = excl
-				var res := PhysicsTestMotionResult3D.new()
-				if PhysicsServer3D.body_test_motion(get_rid(), params, res):
-					blocked = true
-					var impact_spd: float = maxf(0.0, -cruise_velocity.dot(res.get_collision_normal()))
-					if impact_spd >= 8.0:
-						apply_crash_impact(res.get_collision_normal(), res.get_collision_point(), impact_spd)
-					cruise_active = false
-					cruise_velocity = Vector3.ZERO
-			if not blocked:
-				global_position += motion
+			_air_density = clampf(1.0 - smoothstep(45.0, 340.0, maxf(0.0, global_position.y - bottom_offset)), 0.0, 1.0)
+			if autopilot_enabled:
+				# Organic Autopilot Hold: locks position (or steady cruise) with subtle living repulsor imperfections!
+				_ap_noise_t += delta
+				var t_ap: float = _ap_noise_t
+				if cruise_active and cruise_velocity.length_squared() > 1.0:
+					_ap_hold_pos += cruise_velocity * delta
+				var drift := Vector3(
+					sin(t_ap * 0.41) * 0.34 + cos(t_ap * 0.19) * 0.18,
+					sin(t_ap * 0.53) * 0.22 + cos(t_ap * 0.27) * 0.10,
+					cos(t_ap * 0.37) * 0.30 + sin(t_ap * 0.17) * 0.14
+				)
+				var target_p: Vector3 = _ap_hold_pos + drift
+				var desired_motion: Vector3 = (target_p - global_position) * clampf(delta * 4.5, 0.0, 1.0)
+				global_position += desired_motion
+				var ap_pitch: float = deg_to_rad(sin(t_ap * 0.47) * 1.15)
+				var ap_roll: float = deg_to_rad(cos(t_ap * 0.39) * 1.35 + sin(t_ap * 0.21) * 0.65)
+				var ap_yaw: float = _ap_hold_yaw + deg_to_rad(sin(t_ap * 0.29) * 0.85)
+				rotation = Vector3(
+					lerp_angle(rotation.x, ap_pitch, 1.0 - exp(-4.0 * delta)),
+					lerp_angle(rotation.y, ap_yaw, 1.0 - exp(-3.5 * delta)),
+					lerp_angle(rotation.z, ap_roll, 1.0 - exp(-4.0 * delta))
+				)
+			elif _air_density > 0.05:
+				# Unmanned ship with Autopilot OFF falls under real planetary gravity!
+				# Uses direct 5-point downward raycasts (independent of _outer_col_shape.disabled!).
+				velocity.y = maxf(velocity.y - 9.8 * _air_density * delta, -48.0)
+				velocity.x *= (1.0 - 0.18 * delta)
+				velocity.z *= (1.0 - 0.18 * delta)
+				rotation.x = lerp_angle(rotation.x, deg_to_rad(-16.0), delta * 0.42)
+				var motion: Vector3 = velocity * delta
+				var blocked: bool = false
+				var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+				if space != null and velocity.y < 0.0:
+					var excl: Array[RID] = [get_rid()]
+					for sb in _solid_hull_bodies:
+						if is_instance_valid(sb):
+							excl.append(sb.get_rid())
+					var ray_len: float = bottom_offset + maxf(0.45, absf(motion.y) + 0.6)
+					var hit_found: bool = false
+					var best_hit_y: float = -100000.0
+					var best_normal := Vector3.UP
+					var best_pos := global_position
+					for off in [Vector3.ZERO, Vector3(-2.0, 0.0, -2.5), Vector3(2.0, 0.0, -2.5), Vector3(-2.0, 0.0, 2.5), Vector3(2.0, 0.0, 2.5)]:
+						var origin_p: Vector3 = global_position + off
+						var q := PhysicsRayQueryParameters3D.create(origin_p, origin_p + Vector3.DOWN * ray_len, 1 << 0, excl)
+						var h: Dictionary = space.intersect_ray(q)
+						if not h.is_empty():
+							var hp: Vector3 = h["position"]
+							if hp.y > best_hit_y:
+								hit_found = true
+								best_hit_y = hp.y
+								best_normal = h["normal"]
+								best_pos = hp
+					if hit_found:
+						var next_y: float = global_position.y + motion.y
+						var clearance: float = next_y - (best_hit_y + bottom_offset)
+						if clearance <= 0.18:
+							blocked = true
+							var impact_spd: float = absf(velocity.y)
+							if impact_spd >= 11.5 or (not gear_down and impact_spd >= 6.5):
+								apply_crash_impact(best_normal, best_pos, impact_spd, velocity)
+							else:
+								global_position.y = best_hit_y + bottom_offset + 0.02
+								is_landed = true
+								velocity = Vector3.ZERO
+								throttle = 0.0
+								landed_changed.emit(true)
+				if not blocked:
+					global_position += motion
+			elif cruise_active and cruise_velocity.length_squared() > 0.01:
+				global_position += cruise_velocity * delta
 			last_frame_delta = global_position - prev_pos
 		if _trail_fx != null:
-			_trail_fx.emitting = not is_landed
+			_trail_fx.emitting = not is_landed and (autopilot_enabled or velocity.length() > 2.0)
 		_animate_sfoils(delta)
 		return
 
@@ -773,22 +908,28 @@ func _physics_process(delta: float) -> void:
 			else:
 				velocity = Vector3.ZERO
 		else:
+			# W/S strictly control forward throttle speed (0% to 100%) — ships never fly backwards!
 			if Input.is_action_pressed("move_forward"):
 				throttle = minf(1.0, throttle + 0.65 * delta)
 			if Input.is_action_pressed("move_back"):
-				throttle = maxf(-0.18, throttle - 0.65 * delta)
+				throttle = maxf(0.0, throttle - 0.72 * delta)
 
 			var sweet_spot: float = 1.0 + 0.30 * (1.0 - clampf(absf(throttle - 0.55) / 0.55, 0.0, 1.0))
-			var key_yaw: float = Input.get_axis("move_right", "move_left") * 0.75
-			var target_yaw: float = (_yaw_input + key_yaw) * turn_rate * sweet_spot
+			var use_roll_mode: bool = (GameSettings == null or GameSettings.flight_mouse_roll)
+			var key_yaw: float = Input.get_axis("move_right", "move_left") * (1.15 if use_roll_mode else 0.75)
+			var bank_turn_yaw: float = 0.0
+			if use_roll_mode:
+				# Realistic coordinated bank-to-turn yaw coupling when tilted!
+				bank_turn_yaw = clampf(sin(rotation.z) * 0.72 * clampf(velocity.length() / 20.0, 0.25, 1.15), -0.95, 0.95)
+			var target_yaw: float = ((key_yaw + bank_turn_yaw) if use_roll_mode else (_yaw_input + key_yaw)) * turn_rate * sweet_spot
 			var target_pitch: float = _pitch_input * turn_rate * sweet_spot
 
-			var target_roll: float = 0.0
+			var target_roll: float = _roll_input * turn_rate if use_roll_mode else 0.0
 			if Input.is_action_pressed("weapon_swap"):
 				target_roll += 2.2 * turn_rate
 			if Input.is_action_pressed("interact"):
 				target_roll -= 2.2 * turn_rate
-			elif GameSettings == null or GameSettings.flight_auto_bank:
+			elif not use_roll_mode and (GameSettings == null or GameSettings.flight_auto_bank):
 				target_roll += -_yaw_vel * 0.24
 
 			if _barrel_timer > 0.0:
@@ -801,6 +942,7 @@ func _physics_process(delta: float) -> void:
 			_roll_vel = lerpf(_roll_vel, target_roll, ang_blend)
 			_yaw_input = move_toward(_yaw_input, 0.0, delta * 11.5)
 			_pitch_input = move_toward(_pitch_input, 0.0, delta * 11.5)
+			_roll_input = move_toward(_roll_input, 0.0, delta * 10.5)
 
 			rotate_object_local(Vector3.RIGHT, _pitch_vel * delta)
 			rotate_object_local(Vector3.UP, _yaw_vel * delta)
@@ -813,17 +955,20 @@ func _physics_process(delta: float) -> void:
 			else:
 				boost_fuel = minf(100.0, boost_fuel + 18.0 * float(mults["eng"]) * delta)
 
-			var base_spd: float = (float(ship_spec.get("boost_speed", 106.0)) if boosting else float(ship_spec.get("speed", 64.0))) * _upgrade_spd_mult
-			if gear_down and maxf(0.0, global_position.y - bottom_offset) < 28.0:
-				base_spd = minf(base_spd, 24.0)
+			var alt_agl: float = maxf(0.0, global_position.y - bottom_offset)
+			var base_spd: float = (float(ship_spec.get("boost_speed", 285.0)) if boosting else float(ship_spec.get("speed", 162.0))) * _upgrade_spd_mult
+			# High-orbit supercruise multiplier so deep-space crossing feels exhilarating!
+			if alt_agl > 280.0:
+				base_spd *= 1.45
+			if gear_down and alt_agl < 32.0:
+				base_spd = minf(base_spd, 34.0)
 			var target_spd: float = throttle * base_spd * float(mults["eng"])
 			var fwd: Vector3 = -global_basis.z
 			var up_b: Vector3 = global_basis.y
 			var spd_now: float = velocity.length()
 
 			# Atmosphere density, real AoA, Lift, Induced Drag & Re-entry Turbulence!
-			var alt_agl: float = maxf(0.0, global_position.y - bottom_offset)
-			_air_density = clampf(1.0 - smoothstep(40.0, 340.0, alt_agl), 0.0, 1.0)
+			_air_density = clampf(1.0 - smoothstep(45.0, 340.0, alt_agl), 0.0, 1.0)
 			if alt_agl > 350.0:
 				_atmo_phase = "orbit"
 			elif alt_agl > 150.0:
@@ -839,22 +984,49 @@ func _physics_process(delta: float) -> void:
 
 			var vtol_y: float = 0.0
 			if Input.is_action_pressed("jump"):
-				vtol_y = 28.0
+				vtol_y = 38.0
 			elif Input.is_action_pressed("crouch"):
-				vtol_y = -24.0
+				vtol_y = -28.0
+
+			var fwd_spd: float = maxf(0.0, velocity.dot(fwd))
+			var flight_spd: float = maxf(fwd_spd, Vector2(velocity.x, velocity.z).length())
+			var grav_factor: float = 1.0 - smoothstep(LOW_SPEED_GRAV_FULL, LOW_SPEED_GRAV_ZERO, flight_spd)
 
 			if coupled_mode:
 				var desired_vel: Vector3 = fwd * target_spd + Vector3(0.0, vtol_y, 0.0)
 				var turning_hard: bool = (absf(_yaw_vel) + absf(_pitch_vel)) > 1.35
 				var accel: float = (2.1 if (boosting or turning_hard) else 4.8) * (0.85 + _air_density * 0.35)
-				velocity = velocity.lerp(desired_vel, 1.0 - exp(-accel * delta))
+				var blend_k: float = 1.0 - exp(-accel * delta)
+				if autopilot_enabled and throttle < 0.12 and absf(vtol_y) < 0.1 and not boosting:
+					# Organic Autopilot repulsor hover inside atmosphere when pilot lets go of throttle!
+					_ap_noise_t += delta
+					var t_ap: float = _ap_noise_t
+					var ap_wobble := Vector3(sin(t_ap * 0.41) * 0.45, sin(t_ap * 0.53) * 0.35, cos(t_ap * 0.37) * 0.40)
+					velocity = velocity.lerp(ap_wobble, 1.0 - exp(-4.2 * delta))
+				else:
+					velocity.x = lerpf(velocity.x, desired_vel.x, blend_k)
+					velocity.z = lerpf(velocity.z, desired_vel.z, blend_k)
+					if grav_factor <= 0.001 or autopilot_enabled or vtol_y > 0.1 or _air_density <= 0.05:
+						# High speed (>= 34 m/s), autopilot, VTOL climb, or orbit: ZERO gravity drag!
+						velocity.y = lerpf(velocity.y, desired_vel.y, blend_k)
+					elif desired_vel.y > 1.5:
+						velocity.y = lerpf(velocity.y, desired_vel.y, blend_k)
+						velocity.y -= 9.8 * _air_density * grav_factor * delta
+					else:
+						# Low speed (< 34 m/s) with Autopilot OFF in atmosphere: planetary gravity pulls ship down!
+						velocity.y = maxf(velocity.y - 9.8 * _air_density * grav_factor * delta, -45.0)
 			else:
 				# Decoupled Newtonian 6-DOF: thrust adds force along nose without erasing drift!
-				velocity += (fwd * (throttle * 44.0 * float(mults["eng"])) + Vector3(0.0, vtol_y * 1.15, 0.0)) * delta
+				velocity += (fwd * (throttle * 68.0 * float(mults["eng"])) + Vector3(0.0, vtol_y * 1.15, 0.0)) * delta
 				if boosting:
-					velocity += fwd * 36.0 * delta
+					velocity += fwd * 54.0 * delta
 				var drag_k: float = 0.18 + _air_density * 0.22
-				velocity = velocity.lerp(Vector3.ZERO, 1.0 - exp(-drag_k * delta))
+				velocity.x = lerpf(velocity.x, 0.0, 1.0 - exp(-drag_k * delta))
+				velocity.z = lerpf(velocity.z, 0.0, 1.0 - exp(-drag_k * delta))
+				if grav_factor <= 0.001 or autopilot_enabled or _air_density <= 0.05 or vtol_y > 0.1:
+					velocity.y = lerpf(velocity.y, 0.0, 1.0 - exp(-drag_k * delta))
+				else:
+					velocity.y = maxf(velocity.y - 9.8 * _air_density * grav_factor * delta, -45.0)
 				if velocity.length() > base_spd * 1.45:
 					velocity = velocity.normalized() * (base_spd * 1.45)
 
@@ -864,19 +1036,18 @@ func _physics_process(delta: float) -> void:
 				var air_dir: Vector3 = velocity / spd_now
 				_aoa_deg = rad_to_deg(asin(clampf(-air_dir.dot(up_b), -1.0, 1.0)))
 				if _air_density > 0.15 and not gear_down:
-					var aoa_rad: float = deg_to_rad(_aoa_deg)
 					var stalled: bool = absf(_aoa_deg) > 19.0 and spd_now < 20.0
 					_stall_warning = stalled
-					var cl: float = clampf(aoa_rad * 2.1, -1.2, 1.2) * (0.35 if stalled else 1.0)
-					var cd: float = 0.018 + 0.055 * cl * cl
-					var q_dyn: float = 0.5 * _air_density * spd_now * spd_now * 0.0022
-					var lift_dir: Vector3 = air_dir.cross(global_basis.x).normalized()
-					velocity += (lift_dir * (q_dyn * cl) - air_dir * (q_dyn * cd)) * delta
+					if absf(_aoa_deg) >= 2.5 or stalled:
+						var aoa_rad: float = deg_to_rad(_aoa_deg)
+						var cl: float = clampf(aoa_rad * 2.1, -1.2, 1.2) * (0.35 if stalled else 1.0)
+						var cd: float = 0.018 + 0.055 * cl * cl
+						var q_dyn: float = 0.5 * _air_density * spd_now * spd_now * 0.0022
+						var lift_dir: Vector3 = air_dir.cross(global_basis.x).normalized()
+						velocity += (lift_dir * (q_dyn * cl) - air_dir * (q_dyn * cd)) * delta
 					if stalled:
 						_cam_shake = maxf(_cam_shake, 0.32)
 						rotate_object_local(Vector3.RIGHT, -0.35 * delta)
-					# Light atmospheric gravity pull counteracted naturally by speed/lift or VTOL gear
-					velocity.y -= 6.5 * _air_density * delta * (0.2 if absf(vtol_y) > 0.1 else 1.0)
 			else:
 				_aoa_deg = 0.0
 
@@ -901,15 +1072,27 @@ func _physics_process(delta: float) -> void:
 		var lag_offset := Vector3(clampf(-_yaw_vel * 0.55, -2.2, 2.2), clampf(_pitch_vel * 0.45, -1.5, 1.5), 1.4 if boosting else 0.0)
 		var shake_vec := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * (_cam_shake * 0.35)
 		_chase_cam.position = _chase_cam.position.lerp(_chase_base_pos + lag_offset + shake_vec, 1.0 - exp(-8.0 * delta))
-		var target_fov: float = 84.0 if boosting else (70.0 + clampf(absf(throttle), 0.0, 1.0) * 4.0)
+		var target_fov: float = 92.0 if boosting else (70.0 + clampf(absf(throttle), 0.0, 1.0) * 10.0)
 		_chase_cam.fov = lerpf(_chase_cam.fov, target_fov, 1.0 - exp(-6.0 * delta))
 
 	if _trail_fx != null:
 		_trail_fx.emitting = (not is_landed) and (absf(throttle) > 0.10 or boosting)
 
+	# Animate physical 1P cockpit sticks & throttle lever smoothly!
+	if _stick_l != null:
+		_stick_l.rotation.x = clampf(_pitch_vel * 0.16, -0.28, 0.28)
+		_stick_l.rotation.z = clampf(_roll_vel * 0.14, -0.26, 0.26)
+	if _stick_r != null:
+		_stick_r.rotation.x = clampf(_pitch_vel * 0.16, -0.28, 0.28)
+		_stick_r.rotation.z = clampf(_roll_vel * 0.14, -0.26, 0.26)
+	if _throttle_lever != null:
+		_throttle_lever.rotation.x = lerpf(0.26, -0.32, clampf(throttle, 0.0, 1.0))
+
 	_animate_sfoils(delta)
 	if _engine_audio != null and _engine_audio.playing:
-		_engine_audio.pitch_scale = clampf(0.68 + absf(throttle) * 0.72 + (0.22 if boosting else 0.0), 0.65, 1.75)
+		var is_cap_a: bool = bool(ship_spec.get("capital_class", false))
+		var base_p: float = 0.44 if is_cap_a else 0.68
+		_engine_audio.pitch_scale = clampf(base_p + absf(throttle) * (0.30 if is_cap_a else 0.72) + (0.14 if boosting else 0.0), 0.38, 1.75)
 
 	_pick_lock_target()
 	_emit_telemetry()
@@ -946,8 +1129,15 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	if p_dmg > 0.0:
 		pilot_impact_damage.emit(p_dmg, sev == "catastrophic")
 	if sev == "catastrophic" or hull <= 0.0:
+		if _model_root != null:
+			_model_root.visible = false
+		if is_inside_tree():
+			var p_wreck: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else (get_tree().root if get_tree() != null else null)
+			if p_wreck != null:
+				VehicleCrashFX.spawn_wreckage_breakup(p_wreck, global_transform, in_vel, Color(0.56, 0.54, 0.50), 1.35 if bool(ship_spec.get("walkable", false)) else 0.95)
 		cruise_active = false
 		cruise_velocity = Vector3.ZERO
+		autopilot_enabled = false
 		velocity = Vector3.ZERO
 		ship_destroyed.emit()
 	return raw_dmg
@@ -1024,24 +1214,29 @@ func fire_laser() -> void:
 	_laser_side = -_laser_side
 	_cam_shake = maxf(_cam_shake, 0.09)
 	var fwd: Vector3 = -global_basis.z
-	var muzzle: Vector3 = global_position + global_basis.x * (2.6 * _laser_side) + fwd * 3.8
+	var is_cap_f: bool = bool(ship_spec.get("capital_class", false))
+	var slen_f: float = float(ship_spec.get("ship_length", 10.0))
+	var spread_x: float = (slen_f * 0.16) if is_cap_f else 2.6
+	var fwd_off: float = (slen_f * 0.42) if is_cap_f else 3.8
+	var muzzle: Vector3 = global_position + global_basis.x * (spread_x * _laser_side) + fwd * fwd_off
 	var dmg: float = float(ship_spec.get("laser_damage", 24.0)) * float(mults["wep"]) * _upgrade_dmg_mult
-	_spawn_laser_bolt(muzzle, fwd, dmg)
-	AudioDirector.play_sfx("ship_laser", -4.0, 0.06)
+	_spawn_laser_bolt(muzzle, fwd, dmg, is_cap_f)
+	AudioDirector.play_sfx("ship_laser", -2.5 if is_cap_f else -4.0, 0.06, 0.65 if is_cap_f else 1.0)
 
 
-func _spawn_laser_bolt(origin: Vector3, dir: Vector3, dmg: float) -> void:
+func _spawn_laser_bolt(origin: Vector3, dir: Vector3, dmg: float, is_heavy: bool = false) -> void:
 	var bolt := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
-	bm.top_radius = 0.18
-	bm.bottom_radius = 0.18
-	bm.height = 7.5
+	bm.top_radius = 0.48 if is_heavy else 0.18
+	bm.bottom_radius = 0.48 if is_heavy else 0.18
+	bm.height = 18.0 if is_heavy else 7.5
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.28, 0.22)
+	var bcol: Color = Color(0.28, 0.88, 1.0) if is_heavy else Color(1.0, 0.28, 0.22)
+	mat.albedo_color = bcol
 	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.26, 0.18)
-	mat.emission_energy_multiplier = 4.5
+	mat.emission = bcol
+	mat.emission_energy_multiplier = 5.5 if is_heavy else 4.5
 	bm.material = mat
 	bolt.mesh = bm
 	get_tree().current_scene.add_child(bolt)
@@ -1128,6 +1323,7 @@ func _emit_telemetry() -> void:
 		"aoa_deg": _aoa_deg,
 		"air_density": _air_density,
 		"coupled_mode": coupled_mode,
+		"autopilot_enabled": autopilot_enabled,
 		"gear_down": gear_down,
 		"stall_warning": _stall_warning,
 		"atmo_phase": _atmo_phase,

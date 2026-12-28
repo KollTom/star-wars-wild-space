@@ -1,6 +1,10 @@
 class_name WildSpaceHUD
 extends CanvasLayer
 
+signal reset_character_requested()
+signal dev_action_requested(action_id: String)
+signal planet_map_requested()
+
 # /unslop Direction:
 #   Product:   Stylized Star Wars frontier sandbox HUD for Kessara & co-op play.
 #   Character: sparse, tactile, frontier-instrument
@@ -40,6 +44,8 @@ var _pause_backdrop: ColorRect
 var _pause_panel: PanelContainer
 var _pause_settings: SettingsPanel
 var _pause_resume_btn: Button
+var _pause_dev_btn: Button
+var _dev_panel: PanelContainer
 var _pause_code_row: HBoxContainer
 var _pause_code_lbl: Label
 var _revive_box: VBoxContainer
@@ -431,6 +437,12 @@ func _build_ui() -> void:
 	tlbl.add_theme_font_size_override("font_size", 11)
 	tlbl.add_theme_color_override("font_color", COL_INK_MUTED)
 	hint_row.add_child(tlbl)
+	hint_row.add_child(_make_keycap("M"))
+	var mlbl := Label.new()
+	mlbl.text = "Map"
+	mlbl.add_theme_font_size_override("font_size", 11)
+	mlbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	hint_row.add_child(mlbl)
 
 	# Bottom-Center: unboxed slim instrument bars (Health, Stamina, contextual Jetpack)
 	var bot_center := VBoxContainer.new()
@@ -594,6 +606,19 @@ func _build_ui() -> void:
 		_pause_settings.grab_initial_focus())
 	pv.add_child(settings_btn)
 
+	var reset_btn := _make_menu_btn("Reset character")
+	reset_btn.pressed.connect(func() -> void:
+		_set_paused(false)
+		reset_character_requested.emit())
+	pv.add_child(reset_btn)
+
+	_pause_dev_btn = _make_menu_btn("Developer tools [F9]")
+	_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
+	_pause_dev_btn.pressed.connect(func() -> void:
+		_pause_panel.visible = false
+		_dev_panel.visible = true)
+	pv.add_child(_pause_dev_btn)
+
 	var menu_btn := _make_menu_btn("Main menu")
 	menu_btn.pressed.connect(_on_main_menu)
 	pv.add_child(menu_btn)
@@ -608,11 +633,58 @@ func _build_ui() -> void:
 	_pause_settings.closed.connect(func() -> void:
 		_pause_settings.visible = false
 		_pause_panel.visible = true
+		if _pause_dev_btn != null:
+			_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 		if _pause_resume_btn != null:
 			_pause_resume_btn.grab_focus())
 	pcenter.add_child(_pause_settings)
 
+	_dev_panel = _build_dev_panel()
+	pcenter.add_child(_dev_panel)
+
 	_build_character_sheet()
+
+
+func _build_dev_panel() -> PanelContainer:
+	var dp := PanelContainer.new()
+	dp.name = "DevToolsPanel"
+	dp.visible = false
+	dp.custom_minimum_size = Vector2(360, 0)
+	dp.add_theme_stylebox_override("panel", _make_panel_style(Color(0.09, 0.08, 0.06, 0.98), COL_ACCENT, 10))
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 6)
+	dp.add_child(dv)
+	var dt := Label.new()
+	dt.text = "Developer Tools (Temporary Alpha)"
+	dt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dt.add_theme_font_size_override("font_size", 14)
+	dt.add_theme_color_override("font_color", COL_ACCENT)
+	dv.add_child(dt)
+	for entry in [
+		["Toggle Unlock All Studio & Outfitter", "unlock_all"],
+		["+1000 XP", "add_xp"],
+		["Max Level (Lvl 30 + 20 Attr Pts)", "max_level"],
+		["Unlock All Force / Jedi Training (Rank 4)", "max_force"],
+		["+5000 Credits & +50 All Materials", "grant_mats"],
+		["Toggle God Mode (Invulnerable)", "god_mode"],
+		["Refill HP / Stamina / Jetpack", "refill_vitals"],
+		["Clear Imperial Heat", "clear_heat"],
+		["Repair & Recall Ship to Pad", "repair_ship"],
+	]:
+		var b := _make_menu_btn(entry[0])
+		b.custom_minimum_size = Vector2(320, 30)
+		var aid: String = entry[1]
+		b.pressed.connect(func() -> void: dev_action_requested.emit(aid))
+		dv.add_child(b)
+	var back := _make_menu_btn("Back")
+	back.custom_minimum_size = Vector2(320, 32)
+	back.pressed.connect(func() -> void:
+		_dev_panel.visible = false
+		_pause_panel.visible = true
+		if _pause_resume_btn != null:
+			_pause_resume_btn.grab_focus())
+	dv.add_child(back)
+	return dp
 
 
 func _build_character_sheet() -> void:
@@ -791,8 +863,22 @@ func _draw_crosshair() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).physical_keycode == KEY_F9:
+		if GameSettings != null and GameSettings.dev_mode:
+			if not _paused:
+				_set_paused(true)
+			_pause_panel.visible = false
+			_pause_settings.visible = false
+			_dev_panel.visible = true
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("toggle_hints"):
 		_controls_drawer.visible = not _controls_drawer.visible
+	elif event.is_action_pressed("galaxy_map") and not _paused and not _sheet_open:
+		if _hero_ref != null and _hero_ref.studio_open:
+			return
+		planet_map_requested.emit()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("character_sheet") and not _paused:
 		if _hero_ref != null and _hero_ref.studio_open and not _sheet_open:
 			return
@@ -801,6 +887,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_set_sheet_tab(0)
 			_set_sheet_open(true)
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("inventory") and not _paused:
 		if _hero_ref != null and _hero_ref.studio_open and not _sheet_open:
 			return
@@ -809,16 +896,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_set_sheet_tab(1)
 			_set_sheet_open(true)
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("pause_menu"):
 		if _sheet_open:
 			_set_sheet_open(false)
-		elif _paused and _pause_settings != null and _pause_settings.visible:
-			_pause_settings.visible = false
+		elif _paused and _dev_panel != null and _dev_panel.visible:
+			_dev_panel.visible = false
 			_pause_panel.visible = true
 			if _pause_resume_btn != null:
 				_pause_resume_btn.grab_focus()
+		elif _paused and _pause_settings != null and _pause_settings.visible:
+			_pause_settings.visible = false
+			_pause_panel.visible = true
+			if _pause_dev_btn != null:
+				_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
+			if _pause_resume_btn != null:
+				_pause_resume_btn.grab_focus()
+		elif _hero_ref != null and _hero_ref.studio_open and not _paused:
+			# Let higher-layer custom GUI (Studio / Sabacc / Vendor / Shrine / Planet Map) close itself!
+			return
 		else:
 			_set_paused(not _paused)
+		get_viewport().set_input_as_handled()
 
 
 func _set_sheet_tab(tab_idx: int) -> void:
@@ -1009,8 +1108,13 @@ func _on_resources_changed(_res: Dictionary, _credits: int) -> void:
 func _set_paused(p: bool) -> void:
 	_paused = p
 	_pause_backdrop.visible = p
-	if not p and _pause_settings != null:
-		_pause_settings.visible = false
+	if _pause_dev_btn != null:
+		_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
+	if not p:
+		if _pause_settings != null:
+			_pause_settings.visible = false
+		if _dev_panel != null:
+			_dev_panel.visible = false
 		_pause_panel.visible = true
 	get_tree().paused = p
 	if p and _pause_resume_btn != null:

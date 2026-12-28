@@ -14,9 +14,12 @@ const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
 var _flight_sens_slider: HSlider
 var _flight_sens_lbl: Label
 var _invert_y_chk: CheckBox
+var _mouse_roll_chk: CheckBox
 var _auto_bank_chk: CheckBox
 var _ground_sens_slider: HSlider
 var _ground_sens_lbl: Label
+var _head_bob_chk: CheckBox
+var _dev_mode_chk: CheckBox
 var _master_slider: HSlider
 var _master_lbl: Label
 var _sfx_slider: HSlider
@@ -54,9 +57,15 @@ func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 8, pad: 
 
 func _build_ui() -> void:
 	add_theme_stylebox_override("panel", _make_style(COL_BG, COL_HAIRLINE, 10, 18))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.custom_minimum_size = Vector2(390, 440)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(sc)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	add_child(v)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 8)
+	sc.add_child(v)
 
 	var title := Label.new()
 	title.text = "Settings"
@@ -71,6 +80,13 @@ func _build_ui() -> void:
 	_flight_sens_lbl = fs_row[1]
 	_flight_sens_slider.value_changed.connect(_on_changed)
 
+	_mouse_roll_chk = CheckBox.new()
+	_mouse_roll_chk.text = "Mouse X rolls ship (Flight-Sim mode)"
+	_mouse_roll_chk.add_theme_font_size_override("font_size", 12)
+	_mouse_roll_chk.add_theme_color_override("font_color", COL_INK)
+	_mouse_roll_chk.toggled.connect(_on_toggled)
+	v.add_child(_mouse_roll_chk)
+
 	_invert_y_chk = CheckBox.new()
 	_invert_y_chk.text = "Invert flight pitch (Y-axis)"
 	_invert_y_chk.add_theme_font_size_override("font_size", 12)
@@ -79,7 +95,7 @@ func _build_ui() -> void:
 	v.add_child(_invert_y_chk)
 
 	_auto_bank_chk = CheckBox.new()
-	_auto_bank_chk.text = "Auto-bank into turns"
+	_auto_bank_chk.text = "Auto-bank into turns (classic mode)"
 	_auto_bank_chk.add_theme_font_size_override("font_size", 12)
 	_auto_bank_chk.add_theme_color_override("font_color", COL_INK)
 	_auto_bank_chk.toggled.connect(_on_toggled)
@@ -90,6 +106,13 @@ func _build_ui() -> void:
 	_ground_sens_slider = gs_row[0]
 	_ground_sens_lbl = gs_row[1]
 	_ground_sens_slider.value_changed.connect(_on_changed)
+
+	_head_bob_chk = CheckBox.new()
+	_head_bob_chk.text = "First-person walk head-bob"
+	_head_bob_chk.add_theme_font_size_override("font_size", 12)
+	_head_bob_chk.add_theme_color_override("font_color", COL_INK)
+	_head_bob_chk.toggled.connect(_on_toggled)
+	v.add_child(_head_bob_chk)
 
 	v.add_child(_section_label("Audio"))
 	var m_row: Array = _slider_row(v, "Master volume", 0.0, 1.0, 0.05)
@@ -106,6 +129,14 @@ func _build_ui() -> void:
 	_music_slider = mu_row[0]
 	_music_lbl = mu_row[1]
 	_music_slider.value_changed.connect(_on_changed)
+
+	v.add_child(_section_label("Developer (temporary alpha)"))
+	_dev_mode_chk = CheckBox.new()
+	_dev_mode_chk.text = "Enable Developer Mode (unlocks & cheats [F9])"
+	_dev_mode_chk.add_theme_font_size_override("font_size", 12)
+	_dev_mode_chk.add_theme_color_override("font_color", COL_ACCENT)
+	_dev_mode_chk.toggled.connect(_on_toggled)
+	v.add_child(_dev_mode_chk)
 
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 10)
@@ -183,9 +214,12 @@ func sync_from_settings() -> void:
 		return
 	_syncing = true
 	_flight_sens_slider.value = GameSettings.flight_sensitivity
+	_mouse_roll_chk.button_pressed = GameSettings.flight_mouse_roll
 	_invert_y_chk.button_pressed = GameSettings.flight_invert_y
 	_auto_bank_chk.button_pressed = GameSettings.flight_auto_bank
 	_ground_sens_slider.value = GameSettings.ground_sensitivity
+	_head_bob_chk.button_pressed = GameSettings.fp_head_bob
+	_dev_mode_chk.button_pressed = GameSettings.dev_mode
 	_master_slider.value = GameSettings.master_volume
 	_sfx_slider.value = GameSettings.sfx_volume
 	_music_slider.value = GameSettings.music_volume
@@ -218,9 +252,15 @@ func _apply_and_save() -> void:
 	if GameSettings == null:
 		return
 	GameSettings.flight_sensitivity = _flight_sens_slider.value
+	GameSettings.flight_mouse_roll = _mouse_roll_chk.button_pressed
 	GameSettings.flight_invert_y = _invert_y_chk.button_pressed
 	GameSettings.flight_auto_bank = _auto_bank_chk.button_pressed
 	GameSettings.ground_sensitivity = _ground_sens_slider.value
+	GameSettings.fp_head_bob = _head_bob_chk.button_pressed
+	GameSettings.dev_mode = _dev_mode_chk.button_pressed
+	if not GameSettings.dev_mode:
+		GameSettings.dev_unlock_all = false
+		GameSettings.dev_god_mode = false
 	GameSettings.master_volume = _master_slider.value
 	GameSettings.sfx_volume = _sfx_slider.value
 	GameSettings.music_volume = _music_slider.value

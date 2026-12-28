@@ -17,6 +17,8 @@ const KYBER_COLORS: Dictionary[String, Color] = {
 	"cobalt": Color(0.10, 0.60, 1.0),
 	"viridian": Color(0.22, 0.88, 0.44),
 	"amber": Color(0.95, 0.64, 0.20),
+	"amethyst": Color(0.68, 0.24, 0.96),
+	"crimson": Color(0.96, 0.18, 0.18),
 	"ivory": Color(0.90, 0.94, 0.98),
 }
 
@@ -142,7 +144,7 @@ func get_heroes(username: String) -> Array:
 	return (acc.get("heroes", []) as Array).duplicate(true)
 
 
-func create_locked_hero(username: String, hero_name: String, archetype: String, kyber_id: String = "cobalt", attributes: Dictionary = {}) -> Dictionary:
+func create_locked_hero(username: String, hero_name: String, archetype: String, kyber_id: String = "cobalt", attributes: Dictionary = {}, appearance: Dictionary = {}) -> Dictionary:
 	var clean_user: String = username.strip_edges().to_lower()
 	var accounts: Dictionary = _data["accounts"]
 	if not accounts.has(clean_user):
@@ -186,12 +188,16 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"Ace Drifter":
 			starter_items.append("light_shuttle_pass")
 
+	var clean_appearance: Dictionary = HeroAppearance.sanitize(appearance, clean_kyber)
+	clean_kyber = str(clean_appearance["kyber_id"])
+
 	var hero := {
 		"hero_id": hero_id,
 		"name": clean_name,
 		"archetype": archetype,
 		"archetype_locked": true,
 		"kyber_id": clean_kyber,
+		"appearance": clean_appearance,
 		"attributes": resolved_attrs,
 		"level": 1,
 		"xp": 0,
@@ -228,6 +234,10 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["inventory"] = (delta["inventory"] as Array).duplicate(true)
 			if delta.has("kyber_id") and KYBER_COLORS.has(str(delta["kyber_id"])):
 				h["kyber_id"] = str(delta["kyber_id"])
+			if delta.has("appearance") and delta["appearance"] is Dictionary:
+				var cleaned_app: Dictionary = HeroAppearance.sanitize(delta["appearance"], str(h.get("kyber_id", "cobalt")))
+				h["appearance"] = cleaned_app
+				h["kyber_id"] = str(cleaned_app["kyber_id"])
 			if delta.has("level"):
 				h["level"] = clampi(int(delta["level"]), 1, HeroStats.MAX_LEVEL)
 			if delta.has("xp"):

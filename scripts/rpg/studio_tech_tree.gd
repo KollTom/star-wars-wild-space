@@ -152,9 +152,13 @@ static func required_discoveries(kind: String, id: Variant) -> PackedStringArray
 	return out
 
 
+static func _dev_unlock_on() -> bool:
+	return GameSettings != null and GameSettings.dev_mode and GameSettings.dev_unlock_all
+
+
 static func check_unlock(kind: String, id: Variant, effective_eng_level: int, discovered: PackedStringArray, sandbox: bool = false) -> Dictionary:
 	var req_lvl: int = required_level(kind, id)
-	if sandbox:
+	if sandbox or _dev_unlock_on():
 		return {"ok": true, "req_level": req_lvl, "missing_material": "", "reason": ""}
 	if effective_eng_level < req_lvl:
 		return {"ok": false, "req_level": req_lvl, "missing_material": "", "reason": "Requires Eng Lvl %d" % req_lvl}
@@ -165,7 +169,7 @@ static func check_unlock(kind: String, id: Variant, effective_eng_level: int, di
 
 
 static func is_unlocked(kind: String, id: Variant, effective_eng_level: int, sandbox: bool = false) -> bool:
-	if sandbox:
+	if sandbox or _dev_unlock_on():
 		return true
 	return effective_eng_level >= required_level(kind, id)
 

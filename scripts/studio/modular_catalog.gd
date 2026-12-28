@@ -420,25 +420,63 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 	elif category == "weapon":
 		if template_id == "exile_saber":
 			_pbox(root, Vector3(0.055, 0.36, 0.055), Vector3(0, 0, 0), metal)
-			_pbox(root, Vector3(0.062, 0.14, 0.062), Vector3(0, -0.08, 0), dark)
-			_pbox(root, Vector3(0.025, 0.78, 0.025), Vector3(0, 0.58, 0), glow)
+			_pbox(root, Vector3(0.068, 0.14, 0.068), Vector3(0, -0.09, 0), dark)
+			_pbox(root, Vector3(0.088, 0.045, 0.088), Vector3(0, 0.17, 0), accent)
+			_pbox(root, Vector3(0.028, 0.80, 0.028), Vector3(0, 0.59, 0), glow)
+		elif template_id == "e11s_carbine":
+			_pbox(root, Vector3(0.065, 0.11, 0.68), Vector3(0, 0.04, -0.22), dark)
+			_pbox(root, Vector3(0.048, 0.048, 0.34), Vector3(0, 0.05, -0.58), metal)
+			_pbox(root, Vector3(0.09, 0.045, 0.14), Vector3(-0.075, 0.04, -0.14), metal)
+			_pbox(root, Vector3(0.045, 0.16, 0.28), Vector3(0, -0.01, 0.24), dark)
+			_pbox(root, Vector3(0.05, 0.19, 0.07), Vector3(0, -0.10, 0.02), accent)
+			_pbox(root, Vector3(0.07, 0.04, 0.26), Vector3(0, 0.105, -0.10), accent)
 		else:
-			var blen: float = 0.68 if template_id == "e11s_carbine" else 0.46
-			_pbox(root, Vector3(0.06, 0.10, blen), Vector3(0, 0.04, -blen * 0.25), metal)
+			_pbox(root, Vector3(0.06, 0.10, 0.36), Vector3(0, 0.04, -0.08), metal)
+			_pbox(root, Vector3(0.048, 0.048, 0.22), Vector3(0, 0.045, -0.30), dark)
+			_pbox(root, Vector3(0.068, 0.068, 0.04), Vector3(0, 0.045, -0.40), accent)
 			_pbox(root, Vector3(0.05, 0.18, 0.08), Vector3(0, -0.10, 0.06), dark)
-			_pbox(root, Vector3(0.07, 0.05, 0.18), Vector3(0, 0.09, -0.04), accent)
+			_pbox(root, Vector3(0.07, 0.05, 0.14), Vector3(0, 0.09, -0.04), accent)
 	elif category == "vehicle":
 		var hv := HoverVehicle.new()
 		root.add_child(hv._build_hull_visual(template_id))
 		hv.free()
 	elif category == "armor":
-		_pbox(root, Vector3(0.46, 0.52, 0.26), Vector3(0, 0.08, 0), metal)
-		_pbox(root, Vector3(0.48, 0.10, 0.28), Vector3(0, -0.14, 0), dark)
-		_pbox(root, Vector3(0.28, 0.14, 0.04), Vector3(0, 0.16, -0.14), accent)
+		if template_id == "beskar_exo":
+			var beskar := metal.duplicate() as StandardMaterial3D
+			beskar.albedo_color = Color(0.68, 0.72, 0.78)
+			beskar.metallic = 0.88
+			beskar.roughness = 0.24
+			_pbox(root, Vector3(0.50, 0.56, 0.30), Vector3(0, 0.08, 0), beskar)
+			_pbox(root, Vector3(0.18, 0.22, 0.05), Vector3(0, 0.16, -0.17), accent)
+			for sx in [-0.34, 0.34]:
+				_pbox(root, Vector3(0.20, 0.24, 0.28), Vector3(sx, 0.24, 0), beskar)
+			_pbox(root, Vector3(0.52, 0.12, 0.32), Vector3(0, -0.16, 0), dark)
+		else:
+			_pbox(root, Vector3(0.44, 0.50, 0.24), Vector3(0, 0.08, 0), accent)
+			_pbox(root, Vector3(0.48, 0.10, 0.28), Vector3(0, -0.14, 0), dark)
+			_pbox(root, Vector3(0.28, 0.14, 0.05), Vector3(0, 0.16, -0.14), metal)
+			_pbox(root, Vector3(0.18, 0.08, 0.26), Vector3(-0.24, 0.28, 0), metal)
 	elif category == "helmet":
-		_pbox(root, Vector3(0.30, 0.30, 0.32), Vector3(0, 0.06, 0), metal)
-		_pbox(root, Vector3(0.22, 0.06, 0.04), Vector3(0, 0.08, -0.16), glow)
-		_pbox(root, Vector3(0.06, 0.12, 0.04), Vector3(0, 0.01, -0.16), glow)
+		if template_id == "mando_tvisor":
+			var beskar_h := metal.duplicate() as StandardMaterial3D
+			beskar_h.albedo_color = Color(0.66, 0.70, 0.76)
+			beskar_h.metallic = 0.88
+			beskar_h.roughness = 0.24
+			var dome := MeshInstance3D.new()
+			var sph := SphereMesh.new()
+			sph.radius = 0.19; sph.height = 0.34; sph.material = beskar_h
+			dome.mesh = sph; dome.position = Vector3(0, 0.10, 0)
+			root.add_child(dome)
+			_pbox(root, Vector3(0.32, 0.22, 0.32), Vector3(0, 0.00, 0), beskar_h)
+			_pbox(root, Vector3(0.24, 0.055, 0.04), Vector3(0, 0.05, -0.16), dark)
+			_pbox(root, Vector3(0.055, 0.16, 0.04), Vector3(0, -0.04, -0.16), dark)
+			for sx in [-0.175, 0.175]:
+				_pbox(root, Vector3(0.04, 0.12, 0.08), Vector3(sx, 0.05, 0.0), accent)
+		else:
+			_pbox(root, Vector3(0.28, 0.28, 0.30), Vector3(0, 0.06, 0), accent)
+			_pbox(root, Vector3(0.30, 0.05, 0.12), Vector3(0, 0.18, -0.15), dark)
+			_pbox(root, Vector3(0.24, 0.08, 0.04), Vector3(0, 0.07, -0.16), glow)
+			_pbox(root, Vector3(0.30, 0.06, 0.28), Vector3(0, -0.06, 0.0), metal)
 	else:
 		_pbox(root, Vector3(0.28, 0.18, 0.22), Vector3(0, 0.0, 0), metal)
 		_pbox(root, Vector3(0.34, 0.14, 0.20), Vector3(0, 0.16, -0.02), accent)

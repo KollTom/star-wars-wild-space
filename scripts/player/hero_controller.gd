@@ -16,6 +16,7 @@ const SLIDE_SPEED: float = 13.8
 const SLIDE_DURATION: float = 0.62
 const SLIDE_STAMINA: float = 20.0
 const SLIDE_COOLDOWN: float = 0.85
+const MAX_STEP_HEIGHT: float = 0.42
 const ROLL_SPEED: float = 11.8
 const JUMP_VEL: float = 7.4
 const DOUBLE_JUMP_VEL: float = 7.8
@@ -38,10 +39,15 @@ var is_rolling: bool = false
 var is_sliding: bool = false
 var is_climbing: bool = false
 var is_mantling: bool = false
+var is_plunging: bool = false
 var is_blocking: bool = false
 var is_jetpacking: bool = false
 var is_grappling: bool = false
 var double_jump_available: bool = true
+var _plunge_start_y: float = 0.0
+var _step_cam_offset: float = 0.0
+var _was_on_floor: bool = true
+var _prev_vel_y: float = 0.0
 
 var stamina: float = 100.0
 var max_stamina: float = 100.0
@@ -401,9 +407,26 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 
 	_refresh_derived_stats(true)
 	jetpack_fuel = max_jetpack_fuel
-	_apply_saber_color(kcol)
+	var raw_app: Variant = hero_data.get("appearance", null)
+	var sanitized_app: Dictionary = HeroAppearance.sanitize(raw_app, kyber_id)
+	apply_appearance(sanitized_app, false)
 	_emit_ui_state()
 	_emit_progression_state()
+
+
+func apply_appearance(appearance_raw: Variant, persist: bool = true) -> void:
+	var app: Dictionary = HeroAppearance.sanitize(appearance_raw, stats.kyber_id)
+	stats.appearance = app.duplicate(true)
+	stats.kyber_id = str(app["kyber_id"])
+	if model_root != null:
+		HeroAppearance.apply_to_model(model_root, app, 1 << 2)
+	if fp_rig != null:
+		fp_rig.apply_appearance(app)
+	_apply_saber_color(AccountStore.get_kyber_color(stats.kyber_id))
+	if persist:
+		commit_hero_progress()
+		if HolonetNet != null:
+			HolonetNet.broadcast_hero_appearance(stats.appearance, stats.kyber_id)
 
 
 func _refresh_derived_stats(refill: bool = false) -> void:
@@ -495,15 +518,35 @@ func spend_stamina(amount: float) -> void:
 		_sprint_exhausted = true
 
 
-func respawn_at_start() -> void:
-	global_position = _spawn_pos
+func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
+	global_position = target_pos if target_pos.is_finite() else _spawn_pos
 	velocity = Vector3.ZERO
 	is_downed = false
 	downed_timer = 0.0
+	studio_open = false
+	is_sliding = false
+	is_rolling = false
+	is_mantling = false
+	is_climbing = false
+	is_plunging = false
+	is_grappling = false
+	is_blocking = false
+	is_jetpacking = false
 	_sprint_exhausted = false
-	health.reset()
+	_step_cam_offset = 0.0
+	if fp_rig != null:
+		fp_rig.set_blocking(false)
+	visible = true
+	set_physics_process(true)
+	if health != null:
+		health.invulnerable = (GameSettings != null and GameSettings.dev_mode and GameSettings.dev_god_mode)
+		health.damage_mult = 1.0
+		health.reset()
 	stamina = max_stamina
 	jetpack_fuel = max_jetpack_fuel
+	reset_physics_interpolation()
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	GameEvents.toast_message.emit("Returned to Mos Vespera Plaza")
 
 
@@ -632,9 +675,110 @@ func toggle_saber_ignition() -> void:
 
 func _handle_primary_attack() -> void:
 	if weapon_mode == WeaponMode.LIGHTSABER:
-		queue_saber_attack()
+		if not is_on_floor() and not is_rolling and not is_mantling and not is_plunging and _ground_clearance() >= 1.1:
+			trigger_aerial_plunge()
+		else:
+			queue_saber_attack()
 	else:
 		fire_blaster()
+
+
+func _ground_clearance() -> float:
+	if not is_inside_tree() or get_world_3d() == null:
+		return 0.0
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.25, 0.0), global_position + Vector3(0.0, -24.0, 0.0))
+	q.collision_mask = 1 << 0
+	q.exclude = [get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return 24.0
+	return maxf(0.0, global_position.y - (hit["position"] as Vector3).y)
+
+
+func trigger_aerial_plunge() -> bool:
+	if is_plunging or is_downed or is_rolling or is_mantling or weapon_mode != WeaponMode.LIGHTSABER:
+		return false
+	if saber_3p != null and not saber_3p.ignited:
+		saber_3p.set_ignited(true)
+		if fp_rig != null:
+			fp_rig.set_saber_ignited(true)
+	is_plunging = true
+	is_blocking = false
+	is_jetpacking = false
+	is_climbing = false
+	_plunge_start_y = global_position.y
+	velocity.y = minf(velocity.y, -18.5)
+	var fwd: Vector3 = -global_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() > 0.001:
+		fwd = fwd.normalized()
+		velocity.x = fwd.x * 4.8
+		velocity.z = fwd.z * 4.8
+	if fp_rig != null:
+		fp_rig.play_plunge_pose(true)
+	if saber_3p != null:
+		saber_3p.begin_swing(115.0 * _melee_mult, true)
+	if animator != null:
+		animator.play_action_oneshot(&"saber_swing_3", true, 0.03, 0.14)
+	AudioDirector.play_sfx("saber_swing_heavy", 0.0, 0.04, 0.86)
+	return true
+
+
+func _execute_plunge_impact() -> void:
+	is_plunging = false
+	var fall_h: float = maxf(1.0, _plunge_start_y - global_position.y)
+	var dmg: float = clampf(95.0 + fall_h * 14.0, 95.0, 170.0) * _melee_mult
+	if fp_rig != null:
+		fp_rig.play_plunge_pose(false)
+		fp_rig.trigger_landing_dip(18.0)
+	if saber_3p != null:
+		saber_3p.end_swing()
+
+	var hit_any: bool = false
+	var impact_pos: Vector3 = global_position + (-global_basis.z * 0.9)
+	for node in get_tree().get_nodes_in_group("force_pushable"):
+		var t := node as Node3D
+		if t == null or t == self:
+			continue
+		var diff: Vector3 = t.global_position - global_position
+		var hdist: float = Vector2(diff.x, diff.z).length()
+		if hdist <= 3.1 and absf(diff.y) <= 2.4:
+			var hc := t.get_node_or_null("HealthComponent") as HealthComponent
+			if hc != null:
+				hc.take_damage(dmg, true, t.global_position + Vector3(0.0, 1.1, 0.0), "saber_plunge")
+				hit_any = true
+			if t.has_method("apply_combat_knockback"):
+				var kb: Vector3 = diff.normalized() if diff.length_squared() > 0.01 else -global_basis.z
+				t.call("apply_combat_knockback", kb * 7.5 + Vector3(0.0, 2.5, 0.0))
+
+	# Expanding plasma shockwave ring on the ground
+	var parent_n: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	if parent_n != null:
+		var bcol: Color = saber_3p.blade_color if saber_3p != null else Color(0.22, 0.78, 1.0)
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.45
+		torus.outer_radius = 0.65
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rm.albedo_color = Color(bcol.r, bcol.g, bcol.b, 0.85)
+		torus.material = rm
+		ring.mesh = torus
+		parent_n.add_child(ring)
+		ring.global_position = impact_pos + Vector3(0.0, 0.14, 0.0)
+		var tw := ring.create_tween().set_parallel(true)
+		tw.tween_property(ring, "scale", Vector3(5.2, 1.0, 5.2), 0.36).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(rm, "albedo_color:a", 0.0, 0.36)
+		tw.chain().tween_callback(ring.queue_free)
+
+	AudioDirector.play_sfx("saber_clash_hit", 1.5, 0.04, 0.78)
+	HitStopManager.hit_stop(0.065)
+	add_trauma(0.58)
+	if hit_any:
+		GameEvents.hit_confirmed.emit(true)
+		GameEvents.toast_message.emit("Overhead cleave!")
 
 
 func queue_saber_attack() -> void:
@@ -968,20 +1112,21 @@ func try_saber_throw() -> bool:
 	parent_n.add_child(disc)
 	disc.global_position = origin
 	var tw := disc.create_tween()
+	var throw_dmg: float = 58.0 * _melee_mult
 	tw.tween_property(disc, "global_position", end_p, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(func() -> void:
-		if not is_instance_valid(self) or not is_inside_tree():
+		if not is_instance_valid(self) or not is_inside_tree() or get_tree() == null:
 			return
 		for node in get_tree().get_nodes_in_group("force_pushable"):
 			var t := node as Node3D
-			if t == null or t == self:
+			if not is_instance_valid(t) or t == self:
 				continue
 			var rel: Vector3 = t.global_position + Vector3(0, 1.1, 0) - origin
 			var proj: float = rel.dot(fwd)
 			if proj >= 0.0 and proj <= 18.5 and (rel - fwd * proj).length() <= 2.4:
 				var hc := t.get_node_or_null("HealthComponent") as HealthComponent
 				if hc != null:
-					hc.take_damage(58.0 * _melee_mult, true, t.global_position + Vector3(0, 1.2, 0), "saber_throw"))
+					hc.take_damage(throw_dmg, true, t.global_position + Vector3(0, 1.2, 0), "saber_throw"))
 	tw.tween_property(disc, "global_position", origin, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(disc.queue_free)
 	return true
@@ -1150,6 +1295,8 @@ func _physics_process(delta: float) -> void:
 			AudioDirector.play_sfx("jump_whoosh", -3.0, 0.05, 1.12)
 		elif _slide_timer <= 0.0 or cur_spd < 3.0 or (not want_crouch and _slide_timer < SLIDE_DURATION - 0.24):
 			_end_slide()
+	elif is_plunging:
+		velocity.y = minf(velocity.y - 26.0 * delta, -18.5)
 	else:
 		if health != null and health.damage_mult != 1.0:
 			health.damage_mult = 1.0
@@ -1214,13 +1361,21 @@ func _physics_process(delta: float) -> void:
 	elif not is_rolling and not is_sliding and not is_climbing and not is_blocking and _stamina_regen_delay <= 0.0:
 		stamina = minf(max_stamina, stamina + stamina_regen_rate * delta)
 
+	_try_stair_step_up(delta)
+	var pre_y_vel: float = velocity.y
 	move_and_slide()
+	if is_plunging and is_on_floor():
+		_execute_plunge_impact()
+	elif not _was_on_floor and is_on_floor() and pre_y_vel < -4.2 and fp_rig != null:
+		fp_rig.trigger_landing_dip(absf(pre_y_vel))
+	_was_on_floor = is_on_floor()
+	_prev_vel_y = velocity.y
 	_update_body_height_and_cam(delta)
 	_tick_coop_revive(delta)
 	_tick_coop_sync(delta)
 
-	# Prevent falling out of canyon world
-	if global_position.y < -28.0:
+	# Prevent falling out of canyon world (allow deep eastern gorge down to -32m)
+	if global_position.y < -42.0:
 		respawn_at_start()
 
 	# Jetpack & Slide Dust FX
@@ -1259,6 +1414,9 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 			var wm: PackedStringArray = sd.get("weapon_mods", PackedStringArray())
 			_custom_stun_bolts = wm.has("stun")
 			_custom_overcharge = wm.has("overcharge")
+			if fp_rig != null:
+				var parts_d: Dictionary = loadout.get("parts", {})
+				fp_rig.set_optic_style(str(parts_d.get("optic", "std")))
 			switch_weapon(WeaponMode.LIGHTSABER if kind == "lightsaber" else WeaponMode.BLASTER)
 			GameEvents.toast_message.emit("Modular %s equipped (%.0f DPS)" % [str(loadout.get("name", "Weapon")), float(sd.get("dps", 28.0))])
 		"helmet":
@@ -1643,7 +1801,10 @@ func _process(delta: float) -> void:
 		fp_rig.update_motion(delta, h_speed, is_on_floor())
 		if cam_1p != null:
 			var kick: Vector2 = fp_rig.get_camera_kick()
-			cam_1p.rotation = Vector3(kick.x, 0.0, kick.y)
+			var bob_pos: Vector3 = fp_rig.get_camera_bob_offset()
+			var bob_roll: float = fp_rig.get_camera_bob_roll()
+			cam_1p.position = bob_pos
+			cam_1p.rotation = Vector3(kick.x, 0.0, kick.y + bob_roll)
 
 	# Dynamic FOV kick on sprint / slide / jetpack / grapple
 	var target_fov_3p: float = 68.0 + (10.0 if is_sliding else (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
@@ -1734,11 +1895,44 @@ func _end_slide() -> void:
 		health.damage_mult = 1.0
 
 
+func _try_stair_step_up(delta: float) -> void:
+	if not is_on_floor() or is_rolling or is_mantling or is_plunging or is_climbing:
+		return
+	var h_vel := Vector3(velocity.x, 0.0, velocity.z)
+	if h_vel.length_squared() < 0.08:
+		return
+	var motion: Vector3 = h_vel * maxf(delta, 0.016)
+	var col_ahead := KinematicCollision3D.new()
+	if not test_move(global_transform, motion, col_ahead):
+		return
+	# Only step over near-vertical risers below MAX_STEP_HEIGHT
+	if absf(col_ahead.get_normal().y) >= 0.45:
+		return
+	var step_up_xf: Transform3D = global_transform
+	if test_move(step_up_xf, Vector3(0.0, MAX_STEP_HEIGHT, 0.0)):
+		return
+	step_up_xf.origin.y += MAX_STEP_HEIGHT
+	var fwd_extra: Vector3 = h_vel.normalized() * maxf(motion.length() + 0.14, 0.24)
+	if test_move(step_up_xf, fwd_extra):
+		return
+	step_up_xf.origin += fwd_extra
+	var col_down := KinematicCollision3D.new()
+	if not test_move(step_up_xf, Vector3(0.0, -(MAX_STEP_HEIGHT + 0.08), 0.0), col_down):
+		return
+	if col_down.get_normal().y < 0.70:
+		return
+	var rise: float = MAX_STEP_HEIGHT + col_down.get_travel().y
+	if rise > 0.03 and rise <= MAX_STEP_HEIGHT + 0.02:
+		global_position.y += rise
+		_step_cam_offset = clampf(_step_cam_offset - rise, -MAX_STEP_HEIGHT, 0.0)
+
+
 func _update_body_height_and_cam(delta: float) -> void:
 	var target_t: float = 1.0 if is_sliding else (0.70 if is_crouching else 0.0)
 	_crouch_height_t = lerpf(_crouch_height_t, target_t, 1.0 - exp(-14.0 * delta))
+	_step_cam_offset = lerpf(_step_cam_offset, 0.0, 1.0 - exp(-18.0 * delta))
 	if head_pivot != null:
-		head_pivot.position.y = lerpf(1.56, 0.84, _crouch_height_t)
+		head_pivot.position.y = lerpf(1.56, 0.84, _crouch_height_t) + _step_cam_offset
 	if collision_shape != null and collision_shape.shape is CapsuleShape3D:
 		var cap := collision_shape.shape as CapsuleShape3D
 		var target_h: float = lerpf(1.78, 1.06, _crouch_height_t)
