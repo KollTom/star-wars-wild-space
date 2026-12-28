@@ -114,6 +114,9 @@ func _apply_aim_angles() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_active:
 		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		var sens: float = 0.0042 * (GameSettings.flight_sensitivity if GameSettings != null else 1.0)

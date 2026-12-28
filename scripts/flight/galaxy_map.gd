@@ -7,7 +7,6 @@ extends Control
 # Right 35%: Planetary Dossier with rotating 3D wireframe hologram SubViewport.
 
 signal jump_requested(planet_id: String)
-signal land_requested()
 signal closed()
 
 const COL_BACKDROP := Color(0.024, 0.032, 0.045, 0.88)
@@ -84,7 +83,6 @@ var _affil_lbl: Label
 var _class_lbl: Label
 var _desc_lbl: Label
 var _engage_btn: Button
-var _land_btn: Button
 var _close_btn: Button
 
 var _holo_vp: SubViewport
@@ -284,19 +282,9 @@ func _build_ui() -> void:
 			jump_requested.emit(selected_planet))
 	dv.add_child(_engage_btn)
 
-	var row_btns := HBoxContainer.new()
-	row_btns.add_theme_constant_override("separation", 8)
-	dv.add_child(row_btns)
-
-	_land_btn = _make_btn("Land Mos Vespera")
-	_land_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_land_btn.pressed.connect(func() -> void: land_requested.emit())
-	row_btns.add_child(_land_btn)
-
 	_close_btn = _make_btn("Close [M]")
-	_close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_close_btn.pressed.connect(func() -> void: closed.emit())
-	row_btns.add_child(_close_btn)
+	dv.add_child(_close_btn)
 
 
 func _make_meta_cell(parent: GridContainer, header: String) -> Label:
@@ -411,7 +399,6 @@ func _refresh_dossier() -> void:
 	var is_here: bool = (selected_planet == current_planet)
 	_engage_btn.disabled = is_here
 	_engage_btn.text = "CURRENT ORBIT" if is_here else "»  ENGAGE HYPERDRIVE  «"
-	_land_btn.disabled = (current_planet != "kessara" and selected_planet != "kessara")
 
 
 func _planet_screen_pos(planet_id: String, sz: Vector2) -> Vector2:

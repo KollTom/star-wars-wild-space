@@ -139,7 +139,7 @@ const SHIPS: Dictionary = {
 		"price": 7800,
 		"chase_dist": 21.0,
 		"chase_height": 6.4,
-		"cockpit_pos": Vector3(5.6, 0.85, -3.2),
+		"cockpit_pos": Vector3(0.0, 1.55, -4.45),
 	},
 	"uwing": {
 		"id": "uwing",

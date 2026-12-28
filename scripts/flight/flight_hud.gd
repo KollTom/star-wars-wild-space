@@ -5,9 +5,6 @@ extends CanvasLayer
 # + Target Lock Diamond & Crimson Lead Pip + Galactic Astrogation Map + Escape Pause Menu & Settings.
 
 signal jump_planet_requested(planet_id: String)
-signal land_requested()
-signal switch_seat_requested()
-signal enter_cabin_requested()
 signal main_menu_requested()
 
 const COL_BG := Color(0.06, 0.058, 0.055, 0.72)
@@ -37,9 +34,9 @@ var _pause_backdrop: ColorRect
 var _pause_panel: PanelContainer
 var _pause_settings: SettingsPanel
 var _pause_resume_btn: Button
-var _pause_seat_btn: Button
-var _pause_cabin_btn: Button
 var _hyperspace_rect: ColorRect
+var _is_landed_state: bool = false
+var _flight_phase_label: String = "Orbit"
 var _hyperspace_mat: ShaderMaterial
 
 # 3D Spherical Holo-Radar SubViewport
@@ -66,11 +63,18 @@ func bind_ship(ship: SixDofShip) -> void:
 	_ship_ref = ship
 	if ship != null and not ship.flight_telemetry.is_connected(_on_telemetry):
 		ship.flight_telemetry.connect(_on_telemetry)
-	_refresh_pause_buttons()
 
 
 func set_camera_override(cam: Camera3D) -> void:
 	_active_cam_override = cam
+
+
+func set_flight_phase(phase_label: String, is_landed: bool) -> void:
+	_flight_phase_label = phase_label
+	_is_landed_state = is_landed
+	if _loc_lbl != null:
+		_loc_lbl.text = phase_label
+	_refresh_hint_label()
 
 
 func set_seat_mode(is_turret: bool, seat_label: String = "") -> void:
@@ -78,12 +82,18 @@ func set_seat_mode(is_turret: bool, seat_label: String = "") -> void:
 	if _seat_lbl != null:
 		_seat_lbl.visible = is_turret
 		_seat_lbl.text = seat_label.to_upper() if seat_label != "" else "TURRET GUNNER"
-	if _hint_lbl != null:
-		if is_turret:
-			_hint_lbl.text = "Mouse Aim · LMB Fire · C Return to Pilot · M Map · Esc Menu"
-		else:
-			var has_turrets: bool = _ship_has_turrets()
-			_hint_lbl.text = ("W/S Thr · Q/E Roll · V Cam · C Turret · M Map · Esc Menu" if has_turrets else "W/S Thr · Q/E Roll · V Cam · X S-Foils · M Map · Esc Menu")
+	_refresh_hint_label()
+
+
+func _refresh_hint_label() -> void:
+	if _hint_lbl == null:
+		return
+	if _is_turret_mode:
+		_hint_lbl.text = "Mouse Aim · LMB Fire · F Exit Turret · Esc Menu"
+	elif _is_landed_state:
+		_hint_lbl.text = "Space Liftoff · W/S Throttle · V 1P/3P · F Exit Seat · M Astrogation · Esc Menu"
+	else:
+		_hint_lbl.text = "W/S Thr · Q/E Roll · Space/Ctrl VTOL · Shift Boost · V Cam · F Exit Seat · M Map"
 
 
 func set_planet_label(planet_name: String, planet_id: String = "") -> void:
@@ -91,21 +101,6 @@ func set_planet_label(planet_name: String, planet_id: String = "") -> void:
 		_loc_lbl.text = "%s · Orbit" % planet_name
 	if _galaxy_map != null and planet_id != "":
 		_galaxy_map.set_current_planet(planet_id)
-
-
-func _ship_has_turrets() -> bool:
-	if _ship_ref == null:
-		return false
-	var tlist: Array = _ship_ref.ship_spec.get("turret_seats", [])
-	return not tlist.is_empty()
-
-
-func _refresh_pause_buttons() -> void:
-	if _pause_seat_btn != null:
-		_pause_seat_btn.visible = _ship_has_turrets()
-		_pause_seat_btn.text = "Return to pilot seat" if _is_turret_mode else "Switch to turret seat"
-	if _pause_cabin_btn != null:
-		_pause_cabin_btn.visible = (_ship_ref != null and bool(_ship_ref.ship_spec.get("walkable", false)))
 
 
 func play_hyperspace_effect(duration: float = 2.2) -> void:
@@ -383,9 +378,6 @@ func _build_ui() -> void:
 	_galaxy_map.jump_requested.connect(func(pid: String) -> void:
 		_set_map_open(false)
 		jump_planet_requested.emit(pid))
-	_galaxy_map.land_requested.connect(func() -> void:
-		_set_map_open(false)
-		land_requested.emit())
 	_galaxy_map.closed.connect(func() -> void: _set_map_open(false))
 	_root.add_child(_galaxy_map)
 
@@ -474,24 +466,6 @@ func _build_pause_menu() -> void:
 		_pause_settings.grab_initial_focus())
 	pv.add_child(settings_btn)
 
-	_pause_seat_btn = _make_menu_btn("Switch to turret seat")
-	_pause_seat_btn.pressed.connect(func() -> void:
-		_set_paused(false)
-		switch_seat_requested.emit())
-	pv.add_child(_pause_seat_btn)
-
-	_pause_cabin_btn = _make_menu_btn("Enter ship cabin")
-	_pause_cabin_btn.pressed.connect(func() -> void:
-		_set_paused(false)
-		enter_cabin_requested.emit())
-	pv.add_child(_pause_cabin_btn)
-
-	var land_btn := _make_menu_btn("Land at Mos Vespera")
-	land_btn.pressed.connect(func() -> void:
-		_set_paused(false)
-		land_requested.emit())
-	pv.add_child(land_btn)
-
 	var menu_btn := _make_menu_btn("Main menu")
 	menu_btn.pressed.connect(func() -> void:
 		_set_paused(false)
@@ -528,8 +502,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("galaxy_map") and not _paused:
 		_set_map_open(not _map_open)
 		get_viewport().set_input_as_handled()
-	elif not _paused and not _map_open and event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).physical_keycode == KEY_L:
-		land_requested.emit()
 
 
 func _set_paused(p: bool) -> void:
@@ -539,8 +511,6 @@ func _set_paused(p: bool) -> void:
 	if not p and _pause_settings != null:
 		_pause_settings.visible = false
 		_pause_panel.visible = true
-	if p:
-		_refresh_pause_buttons()
 	if _ship_ref != null:
 		_ship_ref.controls_locked = p or _map_open or _is_turret_mode
 	get_tree().paused = p

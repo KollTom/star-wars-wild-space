@@ -196,9 +196,6 @@ func _spawn_player_ship() -> void:
 	_hud.bind_ship(_ship)
 	_hud.set_planet_label(str(PLANET_THEMES[current_planet]["name"]), current_planet)
 	_hud.jump_planet_requested.connect(_on_jump_planet)
-	_hud.land_requested.connect(_on_land)
-	_hud.switch_seat_requested.connect(_cycle_seat)
-	_hud.enter_cabin_requested.connect(_on_enter_cabin)
 	_hud.main_menu_requested.connect(_on_main_menu)
 
 	# Honor seat selection launched from WalkableShipInterior
@@ -217,7 +214,8 @@ func _enter_pilot_seat() -> void:
 		t.set_active(false)
 	if _ship != null:
 		_ship.controls_locked = false
-		_ship._apply_camera_mode()
+		_ship.is_landed = false
+		_ship.enter_pilot_seat()
 	if _hud != null:
 		_hud.set_camera_override(null)
 		_hud.set_seat_mode(false)

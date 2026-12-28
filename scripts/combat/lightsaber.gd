@@ -81,8 +81,8 @@ func _build_components() -> void:
 
 	# Outer soft plasma aura halo so the kyber blue glow pops on both Forward+ and Compatibility!
 	var hcyl := CylinderMesh.new()
-	hcyl.bottom_radius = 0.068
-	hcyl.top_radius = 0.052
+	hcyl.bottom_radius = 0.044 if is_first_person else 0.068
+	hcyl.top_radius = 0.032 if is_first_person else 0.052
 	hcyl.height = blade_length + 0.04
 	hcyl.radial_segments = 12
 	blade_halo = MeshInstance3D.new()

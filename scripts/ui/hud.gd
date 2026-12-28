@@ -235,7 +235,7 @@ func _build_ui() -> void:
 	top_row.add_child(_loc_label)
 
 	_cam_label = Label.new()
-	_cam_label.text = "3P"
+	_cam_label.text = "1P" if (GameSettings == null or GameSettings.prefer_first_person) else "3P"
 	_cam_label.add_theme_font_size_override("font_size", 12)
 	_cam_label.add_theme_color_override("font_color", COL_INK_PRIMARY)
 	_cam_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.70))

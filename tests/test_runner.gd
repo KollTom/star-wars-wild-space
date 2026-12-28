@@ -57,6 +57,8 @@ func run_all() -> void:
 		"test_room_manager_multicrew_turret_seats",
 		"test_solid_parked_ship_collider_and_flush_y",
 		"test_flight_hud_pause_and_galaxy_map",
+		"test_fp_saber_quaternion_kata_and_trail",
+		"test_seamless_ship_lifecycle_and_clean_menu",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -175,18 +177,23 @@ func test_overlapping_hitstop_restores() -> bool:
 
 
 func test_hero_camera_and_roll() -> bool:
+	var gs := root.get_node_or_null("GameSettings")
+	if gs != null:
+		gs.set("prefer_first_person", true)
 	var ps := load("res://scenes/player/hero.tscn") as PackedScene
 	var hero := ps.instantiate() as CharacterBody3D
 	root.add_child(hero)
 	await process_frame
 
-	assert_eq(hero.get("is_first_person"), false, "starts in 3P camera")
-	assert_true((hero.get("cam_3p") as Camera3D).current, "3P camera is current")
-	hero.call("toggle_camera_mode")
-	assert_eq(hero.get("is_first_person"), true, "toggles to 1P camera")
+	assert_eq(hero.get("is_first_person"), true, "starts in 1P camera by default")
 	assert_true((hero.get("cam_1p") as Camera3D).current, "1P camera is current")
 	hero.call("toggle_camera_mode")
-	assert_eq(hero.get("is_first_person"), false, "toggles back to 3P")
+	assert_eq(hero.get("is_first_person"), false, "toggles to 3P camera")
+	assert_true((hero.get("cam_3p") as Camera3D).current, "3P camera is current")
+	assert_eq(bool(gs.get("prefer_first_person")), false, "camera preference persists to GameSettings")
+	hero.call("toggle_camera_mode")
+	assert_eq(hero.get("is_first_person"), true, "toggles back to 1P")
+	assert_eq(bool(gs.get("prefer_first_person")), true, "1P preference restored in GameSettings")
 
 	var rolled: bool = bool(hero.call("try_dodge_roll"))
 	assert_true(rolled, "dodge roll executes")
@@ -514,14 +521,15 @@ func test_six_dof_ship_sfoils_and_custom_mesh() -> bool:
 	await process_frame
 	assert_eq((ship.get("_sfoil_nodes") as Array).size(), 4, "X-Wing binds all 4 separate S-Foil wing pivots")
 	assert_true(bool(ship.call("toggle_sfoils")), "X-Wing S-Foils open into attack position")
+	ship.set("is_landed", false)
 	ship.call("trigger_barrel_roll", 1.0)
-	assert_true(float(ship.get("_barrel_timer")) > 0.3, "barrel roll triggers cleanly")
+	assert_true(float(ship.get("_barrel_timer")) > 0.3, "barrel roll triggers cleanly while airborne")
 
-	# Load custom M3 sculpted ship ArrayMesh
+	# Load custom M3 sculpted ship ArrayMesh + compound colliders
 	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
 	var viper: RefCounted = bp_cls.call("create_template", "viper_fighter")
 	ship.call("load_ship_spec", cat.call("from_custom_blueprint", viper.call("to_dict")))
-	assert_true(ship.get("_model_root") is MeshInstance3D, "custom M3 ship renders live ArrayMesh in 6-DOF rig")
+	assert_true((ship.get("_model_root") as Node).find_child("CustomShipMesh", true, false) is MeshInstance3D, "custom M3 ship renders live ArrayMesh in 6-DOF rig")
 
 	ship.queue_free()
 	await process_frame
@@ -583,8 +591,8 @@ func test_six_dof_cockpit_unobstructed_layers_and_physics() -> bool:
 	var canopy: VisualInstance3D = model_root.find_child("Canopy*", true, false) as VisualInstance3D
 	assert_true(canopy != null and canopy.layers == (1 << 2), "X-Wing opaque Canopy moved to layer 3 (unobstructed 1P)")
 
-	ship.call("toggle_camera")
-	assert_true(c1p.current, "1P cockpit camera activates on toggle")
+	ship.call("enter_pilot_seat")
+	assert_true(c1p.current, "1P cockpit camera activates by default in pilot seat")
 	assert_true((ship.get("_cockpit_frame") as Node3D).visible, "1P strut frame visible in cockpit mode")
 	ship.queue_free()
 	await process_frame
@@ -638,11 +646,15 @@ func test_solid_parked_ship_collider_and_flush_y() -> bool:
 	await process_frame
 	await process_frame
 
-	var parked := scene.get("_pad_ship_node") as Node3D
-	assert_true(parked != null, "parked ship spawned on octagonal Shipyard Pad")
+	var parked := scene.get("_active_ship") as Node3D
+	assert_true(parked != null, "live seamless SixDofShip spawned on octagonal Shipyard Pad")
+	assert_eq(bool(parked.get("is_landed")), true, "ship starts landed & stationary on pad")
 	var bodies: Array = parked.find_children("*", "StaticBody3D", true, false)
 	assert_true(not bodies.is_empty(), "parked ship has solid StaticBody3D trimesh collider(s)")
-	assert_true(absf(parked.position.y) < 6.0, "parked ship Y computed cleanly relative to pad")
+	assert_true(parked.find_child("BoardingRamp", true, false) != null, "YT-1300 includes animated BoardingRamp")
+	assert_true(scene.find_child("CrimsonMesaOutpost", true, false) != null, "Crimson Mesa flyable outpost exists")
+	assert_true(scene.find_child("DuneOasisOutpost", true, false) != null, "Dune Oasis flyable outpost exists")
+	assert_true(scene.find_child("TIE_0", true, false) != null, "orbital TIE squadron exists overhead in same world")
 	scene.queue_free()
 	await process_frame
 	return true
@@ -665,5 +677,70 @@ func test_flight_hud_pause_and_galaxy_map() -> bool:
 	fhud.call("_set_paused", false)
 	assert_eq(paused, false, "FlightHUD resume unfreezes SceneTree")
 	fhud.queue_free()
+	await process_frame
+	return true
+
+
+func test_fp_saber_quaternion_kata_and_trail() -> bool:
+	var ps := load("res://scenes/player/hero.tscn") as PackedScene
+	var hero := ps.instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var fp_rig: Node3D = hero.get("fp_rig")
+	var saber: Node3D = fp_rig.get("saber")
+	var pos_before: Vector3 = saber.position
+	fp_rig.call("play_swing", 1)
+	for _i in 6:
+		fp_rig.call("update_motion", 0.03, 0.0, true)
+	assert_true(saber.position.distance_to(pos_before) > 0.15, "1P kata swing sweeps lightsaber blade cleanly")
+	assert_true(bool((saber.get("trail") as Node).get("emitting")), "1P lightsaber slash emits glowing blade trail")
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_seamless_ship_lifecycle_and_clean_menu() -> bool:
+	var ship_ps := load("res://scenes/ships/player_ship.tscn") as PackedScene
+	var ship := ship_ps.instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+
+	# Fighter stays landed on entering pilot seat, refuses mid-air exit!
+	ship.call("load_ship_spec", cat.call("get_spec", "xwing"))
+	ship.call("enter_pilot_seat")
+	assert_eq(bool(ship.get("is_landed")), true, "entering pilot seat stays landed (no auto-orbit teleport)")
+	assert_eq((ship.get("velocity") as Vector3), Vector3.ZERO, "entering pilot seat starts stationary at 0 m/s")
+	ship.call("trigger_liftoff")
+	assert_eq(bool(ship.get("is_landed")), false, "manual liftoff transitions ship airborne")
+	var air_exit: Dictionary = ship.call("exit_pilot_seat")
+	assert_eq(bool(air_exit["ok"]), false, "airborne single-seat fighter refuses mid-air exit (no auto-land)")
+
+	# Walkable YT-1300 allows exiting into cabin EVEN at orbit altitude (Y = 600m)!
+	ship.call("load_ship_spec", cat.call("get_spec", "yt1300"))
+	ship.global_position = Vector3(0.0, 600.0, 0.0)
+	ship.set("is_landed", false)
+	ship.call("enter_pilot_seat")
+	var orbit_exit: Dictionary = ship.call("exit_pilot_seat")
+	assert_eq(bool(orbit_exit["ok"]), true, "walkable YT-1300 allows exiting into cabin in orbit")
+	assert_eq(bool(ship.get("is_landed")), false, "exiting walkable ship in orbit does NOT auto-land")
+
+	# Verify FlightHUD Pause Menu & GalaxyMap have NO prototype cheat buttons!
+	var fhud := (load("res://scenes/flight/flight_hud.tscn") as PackedScene).instantiate() as CanvasLayer
+	root.add_child(fhud)
+	await process_frame
+	var pause_btns: Array = (fhud.get("_pause_panel") as Control).find_children("*", "Button", true, false)
+	var labels: Array[String] = []
+	for b in pause_btns:
+		labels.append((b as Button).text.to_lower())
+	assert_eq(labels.any(func(s: String) -> bool: return s.contains("turret") or s.contains("land") or s.contains("cabin")), false, "Flight Pause Menu has no turret/land/cabin cheat buttons")
+	var gmap_btns: Array = (fhud.get("_galaxy_map") as Control).find_children("*", "Button", true, false)
+	var glabels: Array[String] = []
+	for b in gmap_btns:
+		glabels.append((b as Button).text.to_lower())
+	assert_eq(glabels.any(func(s: String) -> bool: return s.contains("land")), false, "GalaxyAstrogationMap has no instant-land cheat button")
+
+	fhud.queue_free()
+	ship.queue_free()
 	await process_frame
 	return true

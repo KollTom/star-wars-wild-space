@@ -2,13 +2,13 @@ class_name FirstPersonRig
 extends Node3D
 
 # Crisp First-Person weapon rig parented to Camera3D.
-# Mirrors 3P lightsaber holding, ignition, 3-hit directional slashes, guard, and
-# blaster-bolt deflection parries with juicy bob & mouse sway.
+# Features a 3-phase quaternion-slerped Jedi kata state machine (Anticipation -> Whip-Snap -> Follow-Through),
+# glowing 1P SaberTrail3D plasma ribbon on layer 2, subtle camera slash kick, and Form III guard pose.
 
-const SABER_REST_POS := Vector3(0.32, -0.34, -0.56)
-const SABER_REST_ROT := Vector3(12.0, 22.0, 26.0)
-const SABER_BLOCK_POS := Vector3(0.06, -0.16, -0.46)
-const SABER_BLOCK_ROT := Vector3(4.0, 12.0, 62.0)
+const SABER_REST_POS := Vector3(0.30, -0.34, -0.52)
+const SABER_REST_ROT := Vector3(14.0, 18.0, 22.0)
+const SABER_BLOCK_POS := Vector3(0.05, -0.14, -0.44)
+const SABER_BLOCK_ROT := Vector3(8.0, 14.0, 60.0)
 
 const BLASTER_REST_POS := Vector3(0.28, -0.26, -0.48)
 const BLASTER_REST_ROT := Vector3(2.0, 180.0, 0.0)
@@ -23,17 +23,28 @@ var _blocking: bool = false
 var _ads: bool = false
 var _sway: Vector2 = Vector2.ZERO
 var _bob_phase: float = 0.0
-var _action_tween: Tween
-var _saber_offset_pos: Vector3 = Vector3.ZERO
-var _saber_offset_rot: Vector3 = Vector3.ZERO
 var _blaster_recoil: float = 0.0
+
+# 3-phase quaternion kata state machine
+var _swing_active: bool = false
+var _swing_step: int = 1
+var _swing_elapsed: float = 0.0
+var _swing_duration: float = 0.44
+var _deflect_timer: float = 0.0
+var _deflect_pos := Vector3.ZERO
+var _deflect_quat := Quaternion.IDENTITY
+var _cam_kick := Vector2.ZERO  # x = pitch rad, y = roll rad
+var _cur_saber_pos := SABER_REST_POS
+var _cur_saber_quat := Quaternion.IDENTITY
 
 
 func _ready() -> void:
+	_cur_saber_quat = Quaternion.from_euler(SABER_REST_ROT * (PI / 180.0))
+
 	saber = Lightsaber.new()
 	saber.is_first_person = true
 	saber.position = SABER_REST_POS
-	saber.rotation_degrees = SABER_REST_ROT
+	saber.quaternion = _cur_saber_quat
 	add_child(saber)
 	saber.set_visual_layer(2)  # Layer 2 = First-Person camera only!
 
@@ -77,11 +88,10 @@ func set_custom_weapon_mesh(mesh: ArrayMesh, kind: String) -> void:
 	custom_weapon_node.layers = 2
 	if kind == "blaster":
 		custom_weapon_node.position = BLASTER_REST_POS
-		# Custom voxel weapons extend along +Y in grid space; rotate -90° around X so barrel aims down -Z
 		custom_weapon_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	else:
-		custom_weapon_node.position = SABER_REST_POS
-		custom_weapon_node.rotation_degrees = SABER_REST_ROT
+		custom_weapon_node.position = _cur_saber_pos
+		custom_weapon_node.quaternion = _cur_saber_quat
 	add_child(custom_weapon_node)
 	set_weapon_mode(_weapon_mode)
 
@@ -97,100 +107,154 @@ func set_blocking(blocking: bool) -> void:
 
 
 func add_sway(mouse_delta: Vector2) -> void:
-	_sway += mouse_delta * 0.0014
-	_sway.x = clampf(_sway.x, -0.055, 0.055)
-	_sway.y = clampf(_sway.y, -0.045, 0.045)
+	_sway += mouse_delta * 0.0012
+	_sway.x = clampf(_sway.x, -0.048, 0.048)
+	_sway.y = clampf(_sway.y, -0.038, 0.038)
+
+
+func get_camera_kick() -> Vector2:
+	return _cam_kick
 
 
 func play_swing(combo_step: int) -> void:
-	if _action_tween != null:
-		_action_tween.kill()
-	_action_tween = create_tween()
-	match combo_step:
-		1:
-			# Forehand Right-High -> Left-Low slash
-			_action_tween.tween_method(_set_saber_pose, Vector3(0.28, 0.22, -0.04), Vector3(0.28, 0.22, -0.04), 0.01)
-			_saber_offset_pos = Vector3(0.28, 0.22, -0.04)
-			_saber_offset_rot = Vector3(-18.0, -24.0, -48.0)
-			_action_tween.tween_property(self, "_saber_offset_pos", Vector3(-0.46, -0.22, -0.10), 0.16).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-			_action_tween.parallel().tween_property(self, "_saber_offset_rot", Vector3(38.0, 48.0, 96.0), 0.16).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-		2:
-			# Backhand Left-Low -> Right-High rising slash
-			_saber_offset_pos = Vector3(-0.42, -0.20, -0.06)
-			_saber_offset_rot = Vector3(26.0, 38.0, 88.0)
-			_action_tween.tween_property(self, "_saber_offset_pos", Vector3(0.28, 0.24, -0.10), 0.16).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-			_action_tween.parallel().tween_property(self, "_saber_offset_rot", Vector3(-22.0, -34.0, -56.0), 0.16).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-		_:
-			# Heavy overhead cleave!
-			_saber_offset_pos = Vector3(-0.08, 0.36, -0.06)
-			_saber_offset_rot = Vector3(-56.0, 0.0, -18.0)
-			_action_tween.tween_property(self, "_saber_offset_pos", Vector3(-0.16, -0.32, -0.14), 0.20).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-			_action_tween.parallel().tween_property(self, "_saber_offset_rot", Vector3(58.0, 12.0, 26.0), 0.20).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-
-	_action_tween.tween_property(self, "_saber_offset_pos", Vector3.ZERO, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_action_tween.parallel().tween_property(self, "_saber_offset_rot", Vector3.ZERO, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_swing_active = true
+	_swing_step = clampi(combo_step, 1, 3)
+	_swing_elapsed = 0.0
+	_swing_duration = 0.56 if _swing_step == 3 else 0.42
+	_deflect_timer = 0.0
+	if saber != null and saber.trail != null:
+		saber.trail.clear_trail()
+		saber.trail.emitting = true
 
 
 func play_deflect(direction: StringName) -> void:
-	if _action_tween != null:
-		_action_tween.kill()
-	_action_tween = create_tween()
-	var d_pos := Vector3(-0.18, 0.14, 0.02)
-	var d_rot := Vector3(-16.0, 12.0, 42.0)
+	_swing_active = false
+	_deflect_timer = 0.24
+	var d_rot := Vector3(-16.0, 14.0, 52.0)
+	_deflect_pos = Vector3(-0.14, -0.02, -0.46)
 	if direction == &"high_right":
-		d_pos = Vector3(0.20, 0.12, 0.02)
-		d_rot = Vector3(-14.0, -18.0, -48.0)
+		_deflect_pos = Vector3(0.18, -0.02, -0.46)
+		d_rot = Vector3(-14.0, -18.0, -52.0)
 	elif direction == &"low":
-		d_pos = Vector3(-0.04, -0.16, 0.04)
+		_deflect_pos = Vector3(-0.04, -0.26, -0.44)
 		d_rot = Vector3(24.0, 0.0, 108.0)
-	_saber_offset_pos = d_pos
-	_saber_offset_rot = d_rot
-	_action_tween.tween_property(self, "_saber_offset_pos", Vector3.ZERO, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_action_tween.parallel().tween_property(self, "_saber_offset_rot", Vector3.ZERO, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_deflect_quat = Quaternion.from_euler(d_rot * (PI / 180.0))
+	_cam_kick = Vector2(deg_to_rad(1.4), deg_to_rad(-1.6 if direction == &"high_right" else 1.6))
+	if saber != null and saber.trail != null:
+		saber.trail.emitting = true
+		if saber.emitter_marker != null and saber.tip_marker != null:
+			saber.trail.sample_blade(saber.emitter_marker.global_position, saber.tip_marker.global_position)
 
 
 func play_blaster_recoil() -> void:
 	_blaster_recoil = 1.0
 
 
-func _set_saber_pose(p: Vector3) -> void:
-	_saber_offset_pos = p
+func _kata_pose(step: int, u: float) -> Dictionary:
+	# 3-phase timing: 0..0.18 anticipation -> 0.18..0.52 whip-snap slash -> 0.52..1.0 follow-through recovery
+	var p_wind := Vector3(0.38, 0.24, -0.44)
+	var r_wind := Vector3(-24.0, -32.0, -68.0)
+	var p_end := Vector3(-0.46, -0.22, -0.64)
+	var r_end := Vector3(48.0, 54.0, 118.0)
+	var kick_apex := Vector2(deg_to_rad(-1.2), deg_to_rad(2.1))
+
+	if step == 2:
+		# Rising backhand: low-left -> high-right
+		p_wind = Vector3(-0.40, -0.26, -0.46)
+		r_wind = Vector3(32.0, 44.0, 110.0)
+		p_end = Vector3(0.38, 0.26, -0.62)
+		r_end = Vector3(-28.0, -40.0, -72.0)
+		kick_apex = Vector2(deg_to_rad(1.0), deg_to_rad(-2.0))
+	elif step == 3:
+		# Heavy overhead cleave straight through center
+		p_wind = Vector3(0.04, 0.36, -0.40)
+		r_wind = Vector3(-62.0, 4.0, -10.0)
+		p_end = Vector3(-0.08, -0.34, -0.68)
+		r_end = Vector3(68.0, 8.0, 22.0)
+		kick_apex = Vector2(deg_to_rad(-2.2), deg_to_rad(0.8))
+
+	var q_rest := Quaternion.from_euler(SABER_REST_ROT * (PI / 180.0))
+	var q_wind := Quaternion.from_euler(r_wind * (PI / 180.0))
+	var q_end := Quaternion.from_euler(r_end * (PI / 180.0))
+
+	if u < 0.18:
+		var k: float = smoothstep(0.0, 1.0, u / 0.18)
+		return {"pos": SABER_REST_POS.lerp(p_wind, k), "quat": q_rest.slerp(q_wind, k), "kick": Vector2.ZERO, "trail": false}
+	elif u < 0.52:
+		var k: float = (u - 0.18) / 0.34
+		# Fast whip-snap easing (cubic out) with slight forward arc bow across center crosshair
+		var e: float = 1.0 - pow(1.0 - k, 3.0)
+		var arc_bow := Vector3(0.0, sin(k * PI) * 0.08, -sin(k * PI) * 0.12)
+		return {"pos": p_wind.lerp(p_end, e) + arc_bow, "quat": q_wind.slerp(q_end, e), "kick": kick_apex * sin(k * PI), "trail": true}
+	else:
+		var k: float = smoothstep(0.0, 1.0, (u - 0.52) / 0.48)
+		return {"pos": p_end.lerp(SABER_REST_POS, k), "quat": q_end.slerp(q_rest, k), "kick": Vector2.ZERO, "trail": u < 0.64}
 
 
 func update_motion(delta: float, speed: float, on_floor: bool) -> void:
-	var t_sway: float = 1.0 - exp(-10.0 * delta)
+	var t_sway: float = 1.0 - exp(-11.0 * delta)
 	_sway = _sway.lerp(Vector2.ZERO, t_sway)
 	_blaster_recoil = maxf(0.0, _blaster_recoil - delta * 6.5)
 
-	var bob_amp: float = clampf(speed / 7.5, 0.0, 1.0) * (0.018 if on_floor else 0.004)
-	_bob_phase += delta * (4.0 + speed * 1.15)
-	var bob := Vector3(cos(_bob_phase * 0.5) * bob_amp, absf(sin(_bob_phase)) * bob_amp, 0.0)
+	var bob_amp: float = clampf(speed / 7.5, 0.0, 1.0) * (0.016 if on_floor else 0.004)
+	_bob_phase += delta * (3.8 + speed * 1.15)
+	var bob := Vector3(cos(_bob_phase * 0.5) * bob_amp, absf(sin(_bob_phase)) * bob_amp * 0.85, 0.0)
+	var sway_off := Vector3(-_sway.x, _sway.y, 0.0)
+	var sway_q := Quaternion.from_euler(Vector3(_sway.y * 1.4, -_sway.x * 1.8, 0.0))
 
-	var t_pose: float = 1.0 - exp(-14.0 * delta)
 	if saber != null and _weapon_mode == 0:
-		var base_p: Vector3 = SABER_BLOCK_POS if _blocking else SABER_REST_POS
-		var base_r: Vector3 = SABER_BLOCK_ROT if _blocking else SABER_REST_ROT
-		var tgt_p: Vector3 = base_p + _saber_offset_pos + bob + Vector3(-_sway.x, _sway.y, 0.0)
-		var tgt_r: Vector3 = base_r + _saber_offset_rot + Vector3(_sway.y * 85.0, -_sway.x * 110.0, 0.0)
-		saber.position = saber.position.lerp(tgt_p, t_pose)
-		saber.rotation_degrees = saber.rotation_degrees.lerp(tgt_r, t_pose)
+		if _swing_active:
+			_swing_elapsed += delta
+			var u: float = clampf(_swing_elapsed / maxf(0.1, _swing_duration), 0.0, 1.0)
+			var pose: Dictionary = _kata_pose(_swing_step, u)
+			_cur_saber_pos = pose["pos"]
+			_cur_saber_quat = pose["quat"]
+			_cam_kick = _cam_kick.lerp(pose["kick"], 1.0 - exp(-18.0 * delta))
+			saber.position = _cur_saber_pos + bob * 0.35 + sway_off * 0.4
+			saber.quaternion = _cur_saber_quat
+			if saber.trail != null:
+				var emit_on: bool = bool(pose["trail"]) and saber.ignited
+				saber.trail.emitting = emit_on
+				if emit_on and saber.emitter_marker != null and saber.tip_marker != null:
+					saber.trail.sample_blade(saber.emitter_marker.global_position, saber.tip_marker.global_position)
+			if u >= 1.0:
+				_swing_active = false
+				if saber.trail != null:
+					saber.trail.emitting = false
+		elif _deflect_timer > 0.0:
+			_deflect_timer = maxf(0.0, _deflect_timer - delta)
+			var dk: float = 1.0 - exp(-22.0 * delta)
+			_cur_saber_pos = _cur_saber_pos.lerp(_deflect_pos, dk)
+			_cur_saber_quat = _cur_saber_quat.slerp(_deflect_quat, dk)
+			_cam_kick = _cam_kick.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
+			saber.position = _cur_saber_pos
+			saber.quaternion = _cur_saber_quat
+			if saber.trail != null and _deflect_timer <= 0.08:
+				saber.trail.emitting = false
+		else:
+			var base_p: Vector3 = SABER_BLOCK_POS if _blocking else SABER_REST_POS
+			var base_q := Quaternion.from_euler((SABER_BLOCK_ROT if _blocking else SABER_REST_ROT) * (PI / 180.0))
+			var t_pose: float = 1.0 - exp(-14.0 * delta)
+			_cur_saber_pos = _cur_saber_pos.lerp(base_p + bob + sway_off, t_pose)
+			_cur_saber_quat = _cur_saber_quat.slerp(base_q * sway_q, t_pose)
+			_cam_kick = _cam_kick.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
+			saber.position = _cur_saber_pos
+			saber.quaternion = _cur_saber_quat
 
 	if blaster_node != null and _weapon_mode == 1:
+		var t_b: float = 1.0 - exp(-14.0 * delta)
 		var b_base: Vector3 = BLASTER_ADS_POS if _ads else BLASTER_REST_POS
 		var b_tgt: Vector3 = b_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.09)
-		blaster_node.position = blaster_node.position.lerp(b_tgt, t_pose)
+		blaster_node.position = blaster_node.position.lerp(b_tgt, t_b)
 		blaster_node.rotation_degrees = BLASTER_REST_ROT + Vector3(-_blaster_recoil * 16.0, 0.0, 0.0)
 
 	if custom_weapon_node != null and custom_weapon_node.visible:
 		if _custom_weapon_kind == "blaster":
+			var t_cb: float = 1.0 - exp(-14.0 * delta)
 			var cb_base: Vector3 = BLASTER_ADS_POS if _ads else BLASTER_REST_POS
 			var cb_tgt: Vector3 = cb_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.09)
-			custom_weapon_node.position = custom_weapon_node.position.lerp(cb_tgt, t_pose)
+			custom_weapon_node.position = custom_weapon_node.position.lerp(cb_tgt, t_cb)
 			custom_weapon_node.rotation_degrees = Vector3(-90.0 + _blaster_recoil * 16.0, 0.0, 0.0)
 		else:
-			var cs_base: Vector3 = SABER_BLOCK_POS if _blocking else SABER_REST_POS
-			var cs_rot: Vector3 = SABER_BLOCK_ROT if _blocking else SABER_REST_ROT
-			var cs_tgt: Vector3 = cs_base + _saber_offset_pos + bob + Vector3(-_sway.x, _sway.y, 0.0)
-			var cs_rtgt: Vector3 = cs_rot + _saber_offset_rot + Vector3(_sway.y * 85.0, -_sway.x * 110.0, 0.0)
-			custom_weapon_node.position = custom_weapon_node.position.lerp(cs_tgt, t_pose)
-			custom_weapon_node.rotation_degrees = custom_weapon_node.rotation_degrees.lerp(cs_rtgt, t_pose)
+			custom_weapon_node.position = _cur_saber_pos
+			custom_weapon_node.quaternion = _cur_saber_quat

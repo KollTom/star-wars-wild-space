@@ -129,11 +129,22 @@ func _ready() -> void:
 	health.died.connect(_on_died)
 
 	_build_rig()
+	is_first_person = GameSettings.prefer_first_person if GameSettings != null else true
+	_apply_camera_mode()
+	GameEvents.camera_mode_changed.emit(is_first_person)
 	_refresh_derived_stats(true)
 	GameEvents.request_shake.connect(add_trauma)
 	GameEvents.blueprint_equipped.connect(_on_blueprint_equipped)
 	_emit_ui_state()
 	_emit_progression_state()
+	call_deferred("_ensure_mouse_captured")
+
+
+func _ensure_mouse_captured() -> void:
+	if DisplayServer.get_name().begins_with("headless"):
+		return
+	if not studio_open and not get_tree().paused and visible:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _build_rig() -> void:
@@ -201,7 +212,7 @@ func _build_rig() -> void:
 	cam_3p.name = "Camera3P"
 	cam_3p.fov = 68.0
 	cam_3p.near = 0.1
-	cam_3p.far = 360.0
+	cam_3p.far = 1800.0
 	cam_3p.cull_mask = 1  # world + 3P hero only (hides FP rig on layer 2)
 	spring_arm.add_child(cam_3p)
 
@@ -209,7 +220,7 @@ func _build_rig() -> void:
 	cam_1p.name = "Camera1P"
 	cam_1p.fov = 76.0
 	cam_1p.near = 0.06
-	cam_1p.far = 360.0
+	cam_1p.far = 1800.0
 	cam_1p.cull_mask = (1 << 0) | (1 << 1)  # sees world + FP rig (hides 3P hero body placed on layer 4? wait: use layer 3!)
 	# Actually put 3P hero body on layer 1 (shadows cast always) and keep it visible in 3P;
 	# in 1P simply hide model_root meshes from cam_1p via visual layer 3 (bit 2 = value 4).
@@ -293,6 +304,15 @@ func add_trauma(amount: float) -> void:
 
 func toggle_camera_mode() -> void:
 	is_first_person = not is_first_person
+	if GameSettings != null:
+		GameSettings.prefer_first_person = is_first_person
+		GameSettings.save_settings()
+	_apply_camera_mode()
+	GameEvents.camera_mode_changed.emit(is_first_person)
+
+
+func sync_camera_preference() -> void:
+	is_first_person = GameSettings.prefer_first_person if GameSettings != null else true
 	_apply_camera_mode()
 	GameEvents.camera_mode_changed.emit(is_first_person)
 
@@ -469,6 +489,11 @@ func _on_died() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
@@ -1241,6 +1266,9 @@ func _process(delta: float) -> void:
 	var h_speed: float = Vector2(velocity.x, velocity.z).length()
 	if fp_rig != null:
 		fp_rig.update_motion(delta, h_speed, is_on_floor())
+		if cam_1p != null:
+			var kick: Vector2 = fp_rig.get_camera_kick()
+			cam_1p.rotation = Vector3(kick.x, 0.0, kick.y)
 
 	# Dynamic FOV kick on sprint / jetpack / grapple
 	var target_fov_3p: float = 68.0 + (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0)
