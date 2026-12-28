@@ -5,6 +5,7 @@
 # Build & Release outputs
 build/
 shots/
+.tools/
 export_credentials.cfg
 
 # Logs & temp files

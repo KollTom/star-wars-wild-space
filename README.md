@@ -1,38 +1,51 @@
 # Star Wars: Wild Space
 
-A stylized **Clone Wars / 1977–1983 Original Trilogy "Used Future"** sandbox game built in **Godot 4.7.2** (Jolt 3D Physics, Forward+, AgX filmic tonemapping) with a **zero-cost Blender 5.3 MCP + procedural audio pipeline**.
+A stylized **Clone Wars / 1977–1983 Original Trilogy "Used Future"** sandbox action-adventure built in **Godot 4.7.2** (Jolt 3D Physics, Forward+, AgX filmic tonemapping) with a **Blender 5.3 + procedural audio pipeline**.
 
-## Quick Start
+## Playing the Game (No Godot Required!)
 
-1. Double-click `run_game.bat` (uses portable Godot 4.7.2 at `C:\Users\Tom\Tools\Godot_v4.7.2\`).
-2. Or from terminal:
-   ```powershell
-   & "C:\Users\Tom\Tools\Godot_v4.7.2\Godot_v4.7.2-stable_win64.exe" --path .
-   ```
+1. Go to [**GitHub Releases**](https://github.com/KollTom/star-wars-wild-space/releases).
+2. Download either:
+   - **`Star-Wars-Wild-Space-v0.6.1-Setup.exe`** — Windows Setup Installer (adds Start Menu & Desktop shortcuts + uninstaller), or
+   - **`Star-Wars-Wild-Space-v0.6.1-win64-portable.zip`** — Portable build (unzip and run `StarWarsWildSpace.exe`).
 
-## Controls (Milestone 1 Vertical Slice)
+## Running from Source (Dev Run)
+
+1. Double-click **`run_game.bat`**.
+   - Automatically locates Godot 4.7.2 (`GODOT_BIN`, `PATH`, or common install directories).
+   - If Godot 4.7.2 is not installed on the PC, **`run_game.bat` automatically downloads & extracts official portable Godot 4.7.2** into `.tools/Godot_v4.7.2/` and launches the game!
+
+## Controls
 
 | Key | Action |
 | :--- | :--- |
-| `WASD` | Move |
-| `Shift` | Sprint |
-| `Space` | Jump / **Force Double Jump** / Hold in air for **Jetpack** |
+| `WASD` | Move / Ship Pitch & Yaw (Mouse) |
+| `Shift` | Sprint / Boost |
+| `Space` | Jump / **Force Double Jump** / Hold in air for **Jetpack** / Liftoff |
 | `C` / `Ctrl` | Crouch (press while sprinting for **Slide**) |
 | `Alt` | **Dodge Roll** (`0.28s` i-frames) |
 | `G` | **Grapple Hook** (raycast zip tether) |
 | `V` | Toggle **First-Person / Third-Person** Camera |
 | `1` / `2` / `Q` | Lightsaber / Blaster / Swap |
 | `R` | Ignite / Retract Lightsaber |
-| `LMB` | Swing Lightsaber (3-hit combo) / Fire Blaster |
-| `RMB` | Hold Block / **Timed Perfect Deflect** incoming blaster bolts (ADS with blaster) |
-| `F` | **Force Push** |
-| `E` | Interact |
+| `LMB` | Swing Lightsaber (3-hit combo) / Fire Blaster / Ship Lasers |
+| `RMB` | Hold Block / **Timed Perfect Deflect** / ADS |
+| `F` | **Force Push** / Exit Pilot or Speeder Seat |
+| `J` / `MMB` | **Lightsaber Throw** |
+| `E` | Interact (Workbench, Ships, Speeders, Sabacc, Bounties, Vendors, Shrines) |
+| `B` | Open **Modular Blueprint Outfitter / Studio** |
+| `I` | **Inventory** (equip & drop gear to co-op friends) |
+| `Tab` | **Character Sheet & Skill Tree** |
+| `N` | **Outpost Grid Builder** |
+| `M` | **Galaxy Astrogation Map** (when flying) |
 | `H` | Toggle Controls HUD |
-| `Esc` | Pause Menu |
+| `Esc` | Pause / Settings Menu |
 
-## Repository Milestones
+## Current Progress (Through Milestone 6.1)
 
-- **M0 — Bootstrap & Pipeline:** Portable Godot 4.7.2 + export templates, `server_config.gd`, Clone Wars stylized PBR/lightsaber/trail/hologram shaders, audio bus layout, headless verification suite, GitHub Actions CI.
-- **M1 — Hero Feel & Mos Vespera Vertical Slice:** Blender 5.3 MCP rigged exile hero with dedicated lightsaber hold/swing/block/deflect animations, dual 1P/3P camera, full movement kit, blaster deflection with hitstop & floating damage popups, stylized Mos Vespera plaza + enterable Cantina + landing pad freighter + canyon training courtyard.
+- **M0–M2:** Stylized Clone Wars combat & parkour, lightsaber deflection & throw, slide/climb, ENet co-op server & room codes, proximity/radio voice chat, remote hero replication.
+- **M3–M3.5:** 3D Modular Blueprint Outfitter (weapons, armor, ships, droids with snap previews & INT-gated unlocks), physical Fabrication Workbench, RPG stats & inventory sharing.
+- **M4–M5:** Seamless single-world flight (Mos Vespera ↔ walkable hollow Frontier Freighter ↔ atmosphere ↔ orbital planet sphere ↔ hyperspace to Ignis Prime & Virelia), multi-crew co-op turrets, hover speeders, crash physics, Corellian Sabacc, Bounty Guild, Imperial Heat, Force Shrines, Companion Droids, and Outpost Grid Building.
+- **M6.1:** Mos Vespera Gold-Bar City Showcase & Core Cast Overhaul — 3-tier terraced bazaar, twin hammered bronze domes, cantilevered octagonal landing pad & gantry crane, sculpted weathered walkable Freighter, richly furnished Cantina interior, luminous twin crescent moons, seamless Clone Wars character sculpts, running at **~82 FPS (`12.15 ms` GPU)** on AMD Radeon iGPU.
 
-See [`docs/implementation_plan.md`](docs/implementation_plan.md) for the full Master Game Design & Implementation Plan.
+See [`docs/implementation_plan.md`](docs/implementation_plan.md) for the full roadmap.
