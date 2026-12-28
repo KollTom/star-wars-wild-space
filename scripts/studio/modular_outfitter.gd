@@ -1,0 +1,498 @@
+class_name ModularOutfitter
+extends Control
+
+# /unslop Interactive 3D Modular Outfitter Studio.
+# Shows a real 3D turntable preview of unlockable Weapons, Ships, Vehicles, Armor, Helmets & Droids.
+# Selecting any upgrade part triggers a satisfying magnetic SNAP-IN animation with weld-spark flash!
+
+signal loadout_applied(category: String, loadout_dict: Dictionary, computed_stats: Dictionary)
+
+const COL_PANEL := Color(0.085, 0.082, 0.076, 0.98)
+const COL_RAISED := Color(0.13, 0.124, 0.114, 1.0)
+const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.14)
+const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
+const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
+const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
+
+var active_category: String = "weapon"
+var active_template_id: String = "dl44_pistol"
+var equipped_parts: Dictionary = {}
+var sandbox_mode: bool = true
+var _hero_ref: HeroController
+
+var _cat_btns: Dictionary = {}
+var _tpl_box: VBoxContainer
+var _slots_box: VBoxContainer
+var _stats_lbl: Label
+var _recipe_lbl: Label
+var _apply_btn: Button
+var _preview_vp: SubViewport
+var _preview_pivot: Node3D
+var _base_mesh_node: Node3D
+var _attached_part_nodes: Dictionary = {}
+var _preview_cam: Camera3D
+var _orbit_yaw: float = 0.55
+var _orbit_pitch: float = -0.22
+var _orbit_dist: float = 1.4
+var _orbit_drag: bool = false
+var _auto_spin: bool = true
+var _snap_count: int = 0
+
+
+func _ready() -> void:
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_ui()
+	select_category("weapon")
+
+
+func set_hero(hero: HeroController) -> void:
+	_hero_ref = hero
+	_refresh_all()
+
+
+func set_sandbox(on: bool) -> void:
+	sandbox_mode = on
+	_refresh_all()
+
+
+func _effective_eng_level() -> int:
+	if _hero_ref != null and _hero_ref.stats != null:
+		return int(_hero_ref.stats.get_derived()["effective_eng_level"])
+	return 1
+
+
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, rad: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(rad)
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
+	return sb
+
+
+func _build_ui() -> void:
+	var cols := HBoxContainer.new()
+	cols.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cols.add_theme_constant_override("separation", 8)
+	add_child(cols)
+
+	# LEFT DOCK: Categories & Unlockable Base Templates
+	var left_p := PanelContainer.new()
+	left_p.custom_minimum_size = Vector2(236, 0)
+	left_p.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
+	cols.add_child(left_p)
+	var ls := ScrollContainer.new()
+	ls.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_p.add_child(ls)
+	var lv := VBoxContainer.new()
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lv.add_theme_constant_override("separation", 8)
+	ls.add_child(lv)
+
+	var cl := Label.new()
+	cl.text = "Categories"
+	cl.add_theme_font_size_override("font_size", 11)
+	cl.add_theme_color_override("font_color", COL_MUTED)
+	lv.add_child(cl)
+
+	var cgrid := GridContainer.new()
+	cgrid.columns = 2
+	cgrid.add_theme_constant_override("h_separation", 4)
+	cgrid.add_theme_constant_override("v_separation", 4)
+	lv.add_child(cgrid)
+	for cid in ModularCatalog.CATEGORY_ORDER:
+		var b := Button.new()
+		b.text = str(ModularCatalog.CATEGORY_LABELS[cid])
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 11)
+		var cid_cap: String = str(cid)
+		b.pressed.connect(func() -> void: select_category(cid_cap))
+		cgrid.add_child(b)
+		_cat_btns[cid_cap] = b
+
+	var tl := Label.new()
+	tl.text = "Base templates"
+	tl.add_theme_font_size_override("font_size", 11)
+	tl.add_theme_color_override("font_color", COL_MUTED)
+	lv.add_child(tl)
+	_tpl_box = VBoxContainer.new()
+	_tpl_box.add_theme_constant_override("separation", 5)
+	lv.add_child(_tpl_box)
+
+	# CENTER: Big Interactive 3D Turntable SubViewport
+	var center_p := PanelContainer.new()
+	center_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_p.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 8, 8))
+	cols.add_child(center_p)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 6)
+	center_p.add_child(cv)
+
+	var vpc := SubViewportContainer.new()
+	vpc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vpc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vpc.stretch = true
+	vpc.gui_input.connect(_on_vp_input)
+	cv.add_child(vpc)
+
+	_preview_vp = SubViewport.new()
+	_preview_vp.size = Vector2i(640, 480)
+	_preview_vp.own_world_3d = true
+	_preview_vp.transparent_bg = false
+	_preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vpc.add_child(_preview_vp)
+	_build_3d_stage()
+
+	var hint := Label.new()
+	hint.text = "Drag to orbit 3D preview · Scroll to zoom · Click any upgrade on the right to snap it on!"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", COL_MUTED)
+	cv.add_child(hint)
+
+	# RIGHT DOCK: Upgrade Hardpoints (scroll) + Pinned Specs & Apply Button
+	var right_p := PanelContainer.new()
+	right_p.custom_minimum_size = Vector2(272, 0)
+	right_p.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
+	cols.add_child(right_p)
+	var right_outer := VBoxContainer.new()
+	right_outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_outer.add_theme_constant_override("separation", 6)
+	right_p.add_child(right_outer)
+
+	var rs := ScrollContainer.new()
+	rs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rs.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_outer.add_child(rs)
+	var rv := VBoxContainer.new()
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rv.add_theme_constant_override("separation", 5)
+	rs.add_child(rv)
+
+	var sl := Label.new()
+	sl.text = "Hardpoint upgrades"
+	sl.add_theme_font_size_override("font_size", 11)
+	sl.add_theme_color_override("font_color", COL_MUTED)
+	rv.add_child(sl)
+	_slots_box = VBoxContainer.new()
+	_slots_box.add_theme_constant_override("separation", 4)
+	rv.add_child(_slots_box)
+
+	var stl := Label.new()
+	stl.text = "Final specs"
+	stl.add_theme_font_size_override("font_size", 11)
+	stl.add_theme_color_override("font_color", COL_MUTED)
+	right_outer.add_child(stl)
+	_stats_lbl = Label.new()
+	_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stats_lbl.add_theme_font_size_override("font_size", 11)
+	_stats_lbl.add_theme_color_override("font_color", COL_INK)
+	right_outer.add_child(_stats_lbl)
+
+	_recipe_lbl = Label.new()
+	_recipe_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_recipe_lbl.add_theme_font_size_override("font_size", 11)
+	_recipe_lbl.add_theme_color_override("font_color", COL_MUTED)
+	right_outer.add_child(_recipe_lbl)
+
+	_apply_btn = Button.new()
+	_apply_btn.text = "Apply & equip"
+	_apply_btn.custom_minimum_size = Vector2(0, 34)
+	_apply_btn.add_theme_stylebox_override("normal", _make_style(COL_ACCENT, COL_ACCENT, 6, 10, 6))
+	_apply_btn.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04))
+	_apply_btn.pressed.connect(_on_apply_pressed)
+	right_outer.add_child(_apply_btn)
+
+
+func _build_3d_stage() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.14, 0.15, 0.18)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.72, 0.72, 0.78)
+	env.ambient_light_energy = 0.85
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	var we := WorldEnvironment.new()
+	we.environment = env
+	_preview_vp.add_child(we)
+
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-38.0, -35.0, 0.0)
+	key.light_color = Color(1.0, 0.90, 0.76)
+	key.light_energy = 2.4
+	_preview_vp.add_child(key)
+
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-18.0, 145.0, 0.0)
+	rim.light_color = Color(0.45, 0.82, 1.0)
+	rim.light_energy = 1.6
+	_preview_vp.add_child(rim)
+
+	# Subtle turntable ring under the previewed item
+	var plinth := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 1.0
+	pm.bottom_radius = 1.05
+	pm.height = 0.03
+	pm.radial_segments = 32
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.20, 0.21, 0.24)
+	pmat.metallic = 0.45
+	pmat.roughness = 0.62
+	pm.material = pmat
+	plinth.mesh = pm
+	plinth.name = "TurntablePlinth"
+	plinth.position = Vector3(0.0, -0.35, 0.0)
+	_preview_vp.add_child(plinth)
+
+	_preview_pivot = Node3D.new()
+	_preview_vp.add_child(_preview_pivot)
+
+	_preview_cam = Camera3D.new()
+	_preview_cam.current = true
+	_preview_cam.fov = 40.0
+	_preview_vp.add_child(_preview_cam)
+	_update_cam()
+
+
+func _update_cam() -> void:
+	if _preview_cam == null:
+		return
+	_preview_cam.position = Vector3(
+		cos(_orbit_pitch) * sin(_orbit_yaw) * _orbit_dist,
+		-sin(_orbit_pitch) * _orbit_dist,
+		cos(_orbit_pitch) * cos(_orbit_yaw) * _orbit_dist
+	)
+	_preview_cam.look_at(Vector3.ZERO, Vector3.UP)
+
+
+func _on_vp_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_orbit_drag = mb.pressed
+			if mb.pressed:
+				_auto_spin = false
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_orbit_dist = maxf(0.45, _orbit_dist * 0.88)
+			_update_cam()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_orbit_dist = minf(28.0, _orbit_dist * 1.12)
+			_update_cam()
+	elif event is InputEventMouseMotion and _orbit_drag:
+		var mm := event as InputEventMouseMotion
+		_orbit_yaw -= mm.relative.x * 0.012
+		_orbit_pitch = clampf(_orbit_pitch - mm.relative.y * 0.012, -1.2, 1.2)
+		_update_cam()
+
+
+func _process(delta: float) -> void:
+	if visible and _auto_spin and _preview_pivot != null:
+		_preview_pivot.rotation.y += delta * 0.42
+
+
+func select_category(cat: String) -> void:
+	active_category = cat
+	var tpls: Array = ModularCatalog.get_templates(cat)
+	active_template_id = str((tpls[0] as Dictionary)["id"]) if not tpls.is_empty() else ""
+	equipped_parts.clear()
+	_orbit_dist = 14.0 if cat == "ship" else (5.8 if cat == "vehicle" else 1.25)
+	if _preview_vp != null:
+		var plinth := _preview_vp.get_node_or_null("TurntablePlinth") as Node3D
+		if plinth != null:
+			var sc: float = 5.4 if cat == "ship" else (2.2 if cat == "vehicle" else 0.45)
+			plinth.scale = Vector3(sc, 1.0, sc)
+			plinth.position.y = -2.2 if cat == "ship" else (-0.85 if cat == "vehicle" else -0.28)
+	_rebuild_preview_model()
+	_refresh_all()
+
+
+func select_template(template_id: String) -> void:
+	var tpl: Dictionary = ModularCatalog.get_template(active_category, template_id)
+	var eng: int = _effective_eng_level()
+	if not sandbox_mode and eng < int(tpl.get("req_level", 1)):
+		GameEvents.toast_message.emit("Unlocks at Eng Lvl %d" % int(tpl["req_level"]))
+		return
+	active_template_id = str(tpl["id"])
+	equipped_parts.clear()
+	_rebuild_preview_model()
+	_refresh_all()
+
+
+func attach_part(slot_id: String, part_id: String, animate: bool = true) -> bool:
+	var tpl: Dictionary = ModularCatalog.get_template(active_category, active_template_id)
+	for hp in (tpl.get("hardpoints", []) as Array):
+		if str(hp["slot"]) != slot_id:
+			continue
+		for opt in (hp["options"] as Array):
+			if str(opt["id"]) == part_id:
+				var eng: int = _effective_eng_level()
+				if not sandbox_mode and eng < int(opt.get("req_level", 1)):
+					GameEvents.toast_message.emit("Upgrade unlocks at Eng Lvl %d" % int(opt["req_level"]))
+					return false
+				equipped_parts[slot_id] = part_id
+				_snap_part_3d(slot_id, opt, hp["pos"], hp["normal"], animate)
+				_refresh_slots_and_stats()
+				return true
+	return false
+
+
+func get_snap_count() -> int:
+	return _snap_count
+
+
+func _rebuild_preview_model() -> void:
+	if _preview_pivot == null:
+		return
+	for ch in _preview_pivot.get_children():
+		ch.queue_free()
+	_attached_part_nodes.clear()
+	_base_mesh_node = ModularCatalog.build_base_preview_mesh(active_category, active_template_id)
+	_preview_pivot.add_child(_base_mesh_node)
+	_update_cam()
+
+
+func _snap_part_3d(slot_id: String, opt: Dictionary, target_pos: Vector3, normal: Vector3, animate: bool) -> void:
+	if _attached_part_nodes.has(slot_id):
+		var old_n: Node3D = _attached_part_nodes[slot_id]
+		if is_instance_valid(old_n):
+			old_n.queue_free()
+		_attached_part_nodes.erase(slot_id)
+	var style: String = str(opt.get("style", "none"))
+	if style == "none" or _preview_pivot == null:
+		return
+	var part_node: Node3D = ModularCatalog.build_part_mesh(style)
+	_preview_pivot.add_child(part_node)
+	_attached_part_nodes[slot_id] = part_node
+	_snap_count += 1
+
+	var offset_dist: float = 1.6 if active_category == "ship" else (0.95 if active_category == "vehicle" else 0.36)
+	var n_dir: Vector3 = normal.normalized() if normal.length_squared() > 0.001 else Vector3.UP
+	if animate and is_inside_tree():
+		part_node.position = target_pos + n_dir * offset_dist
+		part_node.scale = Vector3(1.22, 1.22, 1.22)
+		var tw := part_node.create_tween().set_parallel(true)
+		tw.tween_property(part_node, "position", target_pos, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(part_node, "scale", Vector3.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_spawn_snap_spark(target_pos)
+		AudioDirector.play_sfx("sfoil_actuate", -4.5, 0.06, 1.25)
+	else:
+		part_node.position = target_pos
+		part_node.scale = Vector3.ONE
+
+
+func _spawn_snap_spark(local_pos: Vector3) -> void:
+	var flash := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.09 if active_category != "ship" else 0.42
+	sm.height = sm.radius * 2.0
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.78, 0.28, 0.90)
+	sm.material = mat
+	flash.mesh = sm
+	flash.position = local_pos
+	_preview_pivot.add_child(flash)
+	var tw := flash.create_tween().set_parallel(true)
+	tw.tween_property(flash, "scale", Vector3(2.8, 2.8, 2.8), 0.20)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.20)
+	tw.chain().tween_callback(flash.queue_free)
+
+
+func _refresh_all() -> void:
+	for k in _cat_btns.keys():
+		var active: bool = (k == active_category)
+		(_cat_btns[k] as Button).add_theme_stylebox_override("normal", _make_style(COL_ACCENT if active else COL_RAISED, COL_ACCENT if active else COL_HAIRLINE, 5, 6, 4))
+		(_cat_btns[k] as Button).add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if active else COL_INK)
+
+	for ch in _tpl_box.get_children():
+		ch.queue_free()
+	var eng: int = _effective_eng_level()
+	for t in ModularCatalog.get_templates(active_category):
+		var tid: String = str(t["id"])
+		var req: int = int(t.get("req_level", 1))
+		var ok: bool = sandbox_mode or eng >= req
+		var b := Button.new()
+		b.text = str(t["name"]) if ok else "%s [L%d]" % [str(t["name"]), req]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size", 11)
+		b.modulate.a = 1.0 if ok else 0.55
+		var active_t: bool = (tid == active_template_id)
+		b.add_theme_stylebox_override("normal", _make_style(Color(0.20, 0.16, 0.10) if active_t else COL_RAISED, COL_ACCENT if active_t else COL_HAIRLINE, 5, 8, 4))
+		b.pressed.connect(func() -> void: select_template(tid))
+		_tpl_box.add_child(b)
+
+	_refresh_slots_and_stats()
+
+
+func _refresh_slots_and_stats() -> void:
+	for ch in _slots_box.get_children():
+		ch.queue_free()
+	var tpl: Dictionary = ModularCatalog.get_template(active_category, active_template_id)
+	var eng: int = _effective_eng_level()
+	for hp in (tpl.get("hardpoints", []) as Array):
+		var slot: String = str(hp["slot"])
+		var hl := Label.new()
+		hl.text = str(hp["label"])
+		hl.add_theme_font_size_override("font_size", 11)
+		hl.add_theme_color_override("font_color", COL_ACCENT)
+		_slots_box.add_child(hl)
+		var cur_id: String = str(equipped_parts.get(slot, str(((hp["options"] as Array)[0] as Dictionary)["id"])))
+		for opt in (hp["options"] as Array):
+			var oid: String = str(opt["id"])
+			var req: int = int(opt.get("req_level", 1))
+			var ok: bool = sandbox_mode or eng >= req
+			var b := Button.new()
+			b.text = ("%s" % str(opt["label"])) if ok else "%s [L%d]" % [str(opt["label"]), req]
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.add_theme_font_size_override("font_size", 11)
+			b.modulate.a = 1.0 if ok else 0.55
+			var sel: bool = (oid == cur_id)
+			b.add_theme_stylebox_override("normal", _make_style(Color(0.22, 0.17, 0.10) if sel else COL_RAISED, COL_ACCENT if sel else COL_HAIRLINE, 5, 8, 3))
+			b.pressed.connect(func() -> void: attach_part(slot, oid, true))
+			_slots_box.add_child(b)
+
+	var int_val: int = _hero_ref.stats.get_attr("int") if (_hero_ref != null and _hero_ref.stats != null) else 3
+	var stats: Dictionary = ModularCatalog.compute_loadout_stats(active_category, active_template_id, equipped_parts, int_val)
+	var lines: PackedStringArray = [str(stats["name"])]
+	if float(stats["dps"]) > 0.0: lines.append("DPS: %.0f  ·  Crit: +%d%%" % [float(stats["dps"]), int(round(float(stats["crit_bonus"]) * 100.0))])
+	if float(stats["hull"]) > 0.0: lines.append("Hull: %.0f  ·  Shields: %.0f" % [float(stats["hull"]), float(stats["shields"])])
+	if float(stats["speed"]) > 0.0: lines.append("Speed: %.0f m/s" % float(stats["speed"]))
+	if float(stats["armor_hp_bonus"]) > 0.0: lines.append("Armor bonus: +%.0f HP" % float(stats["armor_hp_bonus"]))
+	if float(stats["scan_range"]) > 0.0: lines.append("Scan range: %.0f m" % float(stats["scan_range"]))
+	if not (stats["hud_chips"] as PackedStringArray).is_empty(): lines.append("HUD chips: %s" % ", ".join(stats["hud_chips"]))
+	if not (stats["armor_gadgets"] as PackedStringArray).is_empty(): lines.append("Gadgets: %s" % ", ".join(stats["armor_gadgets"]))
+	if bool(stats["has_turret"]): lines.append("Co-op turret: Mounted")
+	_stats_lbl.text = "\n".join(lines)
+
+	var rec: Dictionary = stats["recipe"]
+	var rparts: PackedStringArray = []
+	for k in rec.keys():
+		if int(rec[k]) > 0:
+			rparts.append("%s: %d" % [str(k).capitalize(), int(rec[k])])
+	_recipe_lbl.text = ("Cost: " + " · ".join(rparts)) if not rparts.is_empty() else "Cost: Free"
+
+
+func _on_apply_pressed() -> void:
+	var int_val: int = _hero_ref.stats.get_attr("int") if (_hero_ref != null and _hero_ref.stats != null) else 3
+	var stats: Dictionary = ModularCatalog.compute_loadout_stats(active_category, active_template_id, equipped_parts, int_val)
+	if not sandbox_mode and _hero_ref != null and _hero_ref.stats != null:
+		if not _hero_ref.stats.consume_resources(stats["recipe"]):
+			GameEvents.toast_message.emit("Not enough materials — gather ore or buy at vendor")
+			return
+	var loadout := {
+		"category": active_category,
+		"template_id": active_template_id,
+		"parts": equipped_parts.duplicate(true),
+		"name": str(stats["name"]),
+	}
+	loadout_applied.emit(active_category, loadout, stats)
+	GameEvents.toast_message.emit("Equipped upgraded %s!" % str(stats["name"]))

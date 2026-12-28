@@ -16,6 +16,8 @@ const WORKBENCH_SCENE := preload("res://scenes/building/fabrication_workbench.ts
 
 const PAD_TERMINAL_POS := Vector3(18.5, 0.9, 9.0)
 const PAD_SHIP_POS := Vector3(26.0, 0.10, 10.5)
+const SPEEDER_TERM_POS := Vector3(-2.5, 0.0, 14.2)
+const SPEEDER_BAY_POS := Vector3(0.5, 0.85, 14.2)
 const ORBIT_ALT_START: float = 110.0
 const ORBIT_ALT_FULL: float = 440.0
 const ORBIT_CENTER_Y: float = 600.0
@@ -31,6 +33,10 @@ var _hero: HeroController
 var _hud: WildSpaceHUD
 var _flight_hud: FlightHUD
 var _active_ship: SixDofShip
+var _active_speeder: HoverVehicle
+var _orbital_planet_sphere: MeshInstance3D
+var _orbital_planet_atmo: MeshInstance3D
+var _selected_speeder_id: String = "speeder_74z"
 var _stylized_shader: Shader
 var _holo_shader: Shader
 var _remote_heroes: Dictionary[int, RemoteHero] = {}
@@ -115,9 +121,11 @@ func _ready() -> void:
 	_setup_m5_systems_and_modals()
 	_place_workbench_and_studio()
 	_setup_shipyard_pad()
+	_setup_speeder_bay()
 	_wire_coop_networking()
 	GameEvents.item_drop_requested.connect(_on_local_item_drop_requested)
 	GameEvents.enemy_defeated.connect(_on_enemy_defeated)
+	GameEvents.modular_loadout_applied.connect(_on_modular_loadout_applied)
 
 	AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
 
@@ -615,6 +623,42 @@ func _build_orbital_layer() -> void:
 	_distant_planet_atmo.visible = false
 	_orbit_group.add_child(_distant_planet_atmo)
 
+	# Massive curved 3D Orbital Planet Sphere sitting beneath high orbit (replaces flat baseplate behind cloud veil!)
+	_orbital_planet_sphere = MeshInstance3D.new()
+	_orbital_planet_sphere.name = "OrbitalPlanetSphere"
+	var osp := SphereMesh.new()
+	osp.radius = 900.0
+	osp.height = 1800.0
+	osp.radial_segments = 48
+	osp.rings = 24
+	var omat := StandardMaterial3D.new()
+	omat.albedo_color = Color(0.76, 0.48, 0.28)
+	omat.roughness = 0.92
+	osp.material = omat
+	_orbital_planet_sphere.mesh = osp
+	_orbital_planet_sphere.position = Vector3(0.0, -540.0, -80.0)
+	_orbital_planet_sphere.visible = false
+	_orbit_group.add_child(_orbital_planet_sphere)
+
+	_orbital_planet_atmo = MeshInstance3D.new()
+	_orbital_planet_atmo.name = "OrbitalPlanetAtmoRim"
+	var oasp := SphereMesh.new()
+	oasp.radius = 928.0
+	oasp.height = 1856.0
+	oasp.radial_segments = 48
+	oasp.rings = 24
+	var oamat := StandardMaterial3D.new()
+	oamat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	oamat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	oamat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	oamat.cull_mode = BaseMaterial3D.CULL_FRONT
+	oamat.albedo_color = Color(0.95, 0.68, 0.42, 0.34)
+	oasp.material = oamat
+	_orbital_planet_atmo.mesh = oasp
+	_orbital_planet_atmo.position = _orbital_planet_sphere.position
+	_orbital_planet_atmo.visible = false
+	_orbit_group.add_child(_orbital_planet_atmo)
+
 
 func _spawn_player_and_hud() -> void:
 	_hero = HERO_SCENE.instantiate() as HeroController
@@ -709,6 +753,7 @@ func _setup_shipyard_pad() -> void:
 	_active_ship = SHIP_SCENE.instantiate() as SixDofShip
 	_active_ship.name = "ActivePlayerShip"
 	_active_ship.ship_destroyed.connect(_on_ship_destroyed)
+	_active_ship.pilot_impact_damage.connect(_on_vehicle_pilot_damage)
 	add_child(_active_ship)
 	_flight_hud.bind_ship(_active_ship)
 	_spawn_active_ship(_selected_ship_id)
@@ -937,6 +982,21 @@ func _process(delta: float) -> void:
 	_stars_mesh.visible = space_blend > 0.12
 	_stars_mesh.global_position = obs_pos
 
+	# Seamless surface <-> 3D curved Orbital Planet Sphere swap at peak atmospheric cloud veil (Y = 260m)!
+	var show_orbit_sphere: bool = (alt >= 260.0)
+	if _orbital_planet_sphere != null:
+		_orbital_planet_sphere.visible = show_orbit_sphere
+		_orbital_planet_atmo.visible = show_orbit_sphere
+		var pt: Dictionary = PLANET_THEMES[_current_system_planet]
+		(_orbital_planet_sphere.mesh.material as StandardMaterial3D).albedo_color = pt["color"]
+		var p_acol: Color = pt["atmo"]
+		(_orbital_planet_atmo.mesh.material as StandardMaterial3D).albedo_color = Color(p_acol.r, p_acol.g, p_acol.b, 0.34)
+	if _flight_hud != null:
+		_flight_hud.set_atmo_veil_color((PLANET_THEMES[_current_system_planet] as Dictionary)["atmo"])
+	var active_surf: Node3D = _ignis_group if _current_system_planet == "ignis" else (_virelia_group if _current_system_planet == "virelia" else _surface_group)
+	if active_surf != null:
+		active_surf.visible = not show_orbit_sphere
+
 	var pname: String = str(PLANET_THEMES[_current_system_planet]["name"])
 	var phase_lbl: String = "%s · Orbit" % pname
 	if space_blend < 0.25:
@@ -1005,6 +1065,12 @@ func _process(delta: float) -> void:
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.0 and _active_ship.is_landed:
 		next_near = "terminal"
 		prompt = "Cycle ship (%s)" % str(_active_ship.ship_spec.get("name", "Ship"))
+	elif _active_speeder != null and not _active_speeder.is_destroyed and _hero.global_position.distance_to(_active_speeder.global_position) <= 3.2:
+		next_near = "speeder"
+		prompt = "Mount %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(SPEEDER_TERM_POS) <= 2.6:
+		next_near = "speeder_terminal"
+		prompt = "Cycle speeder (%s)" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
 	elif is_walkable:
 		if loc_h.distance_to(Vector3(0.0, 0.8, -4.3)) <= 2.3:
 			next_near = "pilot"
@@ -1038,7 +1104,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _player_mode != "foot":
 		if event.is_action_pressed("force_push") and not get_tree().paused:
-			_exit_seat_to_foot()
+			if _player_mode == "vehicle":
+				_exit_speeder_mode()
+			else:
+				_exit_seat_to_foot()
 			get_viewport().set_input_as_handled()
 		return
 
@@ -1082,6 +1151,11 @@ func _unhandled_input(event: InputEvent) -> void:
 						_near_pickup_node = null
 			"terminal":
 				_cycle_pad_ship()
+			"speeder":
+				GameEvents.interact_prompt_changed.emit(false, "")
+				_enter_speeder_mode()
+			"speeder_terminal":
+				_cycle_speeder()
 			"pilot":
 				GameEvents.interact_prompt_changed.emit(false, "")
 				_enter_pilot_mode()
@@ -1287,6 +1361,125 @@ func _sync_companion_droid() -> void:
 		_companion_droid.name = "CompanionDroid"
 		add_child(_companion_droid)
 	_companion_droid.setup(_hero, _hero.stats.companion_droid_bp)
+
+
+func _setup_speeder_bay() -> void:
+	var term := StaticBody3D.new()
+	term.name = "SpeederTerminal"
+	term.position = SPEEDER_TERM_POS
+	var tcol := CollisionShape3D.new()
+	var tbs := BoxShape3D.new()
+	tbs.size = Vector3(0.85, 1.55, 0.55)
+	tcol.shape = tbs
+	tcol.position = Vector3(0.0, 0.78, 0.0)
+	term.add_child(tcol)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.80, 1.48, 0.48)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.20, 0.22, 0.26)
+	mat.metallic = 0.65
+	mat.roughness = 0.42
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = Vector3(0.0, 0.74, 0.0)
+	term.add_child(mi)
+	var scr := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(0.58, 0.38, 0.05)
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.albedo_color = Color(0.95, 0.66, 0.24)
+	sm.material = smat
+	scr.mesh = sm
+	scr.position = Vector3(0.0, 1.10, -0.25)
+	term.add_child(scr)
+	_surface_group.add_child(term)
+
+	_active_speeder = HoverVehicle.new()
+	_active_speeder.name = "ActiveHoverSpeeder"
+	_active_speeder.position = SPEEDER_BAY_POS
+	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	_active_speeder.pilot_impact_damage.connect(_on_vehicle_pilot_damage)
+	_active_speeder.vehicle_destroyed.connect(_on_speeder_destroyed)
+	add_child(_active_speeder)
+	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+
+
+func _cycle_speeder() -> void:
+	if _active_speeder == null:
+		return
+	_selected_speeder_id = VehicleCatalog.get_next_vehicle_id(_selected_speeder_id)
+	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+	_active_speeder.global_position = SPEEDER_BAY_POS
+	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	GameEvents.toast_message.emit("Speeder ready: %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")))
+
+
+func _enter_speeder_mode() -> void:
+	if _active_speeder == null or _active_speeder.is_destroyed:
+		return
+	_player_mode = "vehicle"
+	_hero.visible = false
+	_hero.set_physics_process(false)
+	_hero.studio_open = true
+	_active_speeder.enter_vehicle()
+
+
+func _exit_speeder_mode() -> void:
+	if _active_speeder != null:
+		_hero.global_position = _active_speeder.exit_vehicle()
+	_player_mode = "foot"
+	_hero.visible = true
+	_hero.set_physics_process(true)
+	_hero.studio_open = false
+	_hero.sync_camera_preference()
+	_hud.visible = true
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _on_vehicle_pilot_damage(amount: float, lethal: bool) -> void:
+	if _hero == null or _hero.health == null:
+		return
+	if lethal:
+		if _player_mode == "vehicle":
+			_exit_speeder_mode()
+		_hero.health.invulnerable = false
+		_hero.health.take_damage(999.0, true, _hero.global_position, "crash")
+		GameEvents.toast_message.emit("Fatal crash impact!")
+	else:
+		_hero.health.take_damage(amount, false, _hero.global_position, "crash")
+		_hero.add_trauma(0.55)
+
+
+func _on_speeder_destroyed(_pilot_killed: bool) -> void:
+	GameEvents.toast_message.emit("Speeder exploded! Replacing at Mos Vespera bay...")
+	get_tree().create_timer(3.0).timeout.connect(func() -> void:
+		if is_instance_valid(self) and _active_speeder != null:
+			_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+			_active_speeder.global_position = SPEEDER_BAY_POS
+			_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0))
+
+
+func _on_modular_loadout_applied(category: String, loadout: Dictionary, _stats: Dictionary) -> void:
+	var tid: String = str(loadout.get("template_id", ""))
+	var parts: Dictionary = loadout.get("parts", {})
+	if category == "ship" and _active_ship != null:
+		_selected_ship_id = tid
+		_spawn_active_ship(tid)
+		_active_ship.apply_modular_upgrades(parts)
+		GameEvents.toast_message.emit("Upgraded %s deployed to Shipyard Pad!" % str(loadout.get("name", "Ship")))
+	elif category == "vehicle" and _active_speeder != null:
+		_selected_speeder_id = tid
+		_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(tid))
+		_active_speeder.apply_modular_upgrades(parts)
+		_active_speeder.global_position = SPEEDER_BAY_POS
+		_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+		GameEvents.toast_message.emit("Upgraded %s deployed to Speeder Bay!" % str(loadout.get("name", "Speeder")))
+	elif category == "droid" and _hero != null and _hero.stats != null:
+		_hero.stats.has_companion_droid = true
+		_sync_companion_droid()
 
 
 func _on_enemy_defeated(role_tag: String, planet_id: String, _wpos: Vector3) -> void:

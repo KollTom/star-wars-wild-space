@@ -1,0 +1,73 @@
+class_name VehicleCatalog
+extends RefCounted
+
+# Unlockable hovering repulsor land vehicles (speeder bikes, landspeeders, skiffs).
+
+const ORDER: PackedStringArray = ["speeder_74z", "landspeeder_x34", "repulsor_skiff"]
+
+const VEHICLES: Dictionary = {
+	"speeder_74z": {
+		"id": "speeder_74z",
+		"name": "74-Z Speeder Bike",
+		"class_label": "Scout Bike",
+		"req_level": 1,
+		"max_speed": 32.0,
+		"boost_speed": 48.0,
+		"hover_height": 1.15,
+		"hull": 110.0,
+		"turn_rate": 2.6,
+		"bank_angle": 28.0,
+		"half_w": 0.55,
+		"half_l": 1.45,
+		"chase_dist": 6.4,
+		"chase_height": 2.35,
+		"cockpit_pos": Vector3(0.0, 1.05, -0.35),
+	},
+	"landspeeder_x34": {
+		"id": "landspeeder_x34",
+		"name": "X-34 Landspeeder",
+		"class_label": "Desert Cruiser",
+		"req_level": 3,
+		"max_speed": 26.0,
+		"boost_speed": 38.0,
+		"hover_height": 1.05,
+		"hull": 165.0,
+		"turn_rate": 2.1,
+		"bank_angle": 14.0,
+		"half_w": 1.05,
+		"half_l": 1.85,
+		"chase_dist": 7.6,
+		"chase_height": 2.65,
+		"cockpit_pos": Vector3(-0.35, 1.12, -0.25),
+	},
+	"repulsor_skiff": {
+		"id": "repulsor_skiff",
+		"name": "Armored Repulsor Skiff",
+		"class_label": "Heavy Skiff",
+		"req_level": 7,
+		"max_speed": 22.0,
+		"boost_speed": 32.0,
+		"hover_height": 1.45,
+		"hull": 240.0,
+		"turn_rate": 1.7,
+		"bank_angle": 9.0,
+		"half_w": 1.45,
+		"half_l": 2.55,
+		"chase_dist": 9.2,
+		"chase_height": 3.4,
+		"cockpit_pos": Vector3(0.0, 1.38, -0.85),
+	},
+}
+
+
+static func get_spec(vehicle_id: String) -> Dictionary:
+	if VEHICLES.has(vehicle_id):
+		return (VEHICLES[vehicle_id] as Dictionary).duplicate(true)
+	return (VEHICLES["speeder_74z"] as Dictionary).duplicate(true)
+
+
+static func get_next_vehicle_id(current_id: String) -> String:
+	var idx: int = ORDER.find(current_id)
+	if idx == -1:
+		return ORDER[0]
+	return ORDER[(idx + 1) % ORDER.size()]

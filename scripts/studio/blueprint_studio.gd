@@ -55,6 +55,10 @@ var _quality_lbl: Label
 var _smith_guide: SmithGuideDialog
 var _guide_backdrop: ColorRect
 var _fab_btn: Button
+var _cols_2d: HBoxContainer
+var _modular_outfitter: ModularOutfitter
+var _mode_3d_btn: Button
+var _mode_2d_btn: Button
 var _sandbox_chk: CheckBox
 var _saved_blueprints: Array = []
 
@@ -84,6 +88,8 @@ func _ready() -> void:
 
 func set_hero(hero: HeroController) -> void:
 	_hero_ref = hero
+	if _modular_outfitter != null:
+		_modular_outfitter.set_hero(hero)
 	_refresh_tech_locks()
 
 
@@ -110,6 +116,8 @@ func open_mode(workbench_mode: bool) -> void:
 	sandbox_free_materials = not workbench_mode
 	if _sandbox_chk != null:
 		_sandbox_chk.set_pressed_no_signal(sandbox_free_materials)
+	if _modular_outfitter != null:
+		_modular_outfitter.set_sandbox(sandbox_free_materials)
 	if _mode_lbl != null:
 		_mode_lbl.text = "Fabrication workbench" if workbench_mode else "Datapad studio"
 	if _fab_btn != null:
@@ -241,7 +249,17 @@ func _build_ui() -> void:
 	top_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	trow.add_child(top_sp)
 
-	var guide_btn := _make_btn("Guide [?]")
+	_mode_3d_btn = _make_btn("3D", true)
+	_mode_3d_btn.tooltip_text = "3D Modular Outfitter"
+	_mode_3d_btn.pressed.connect(func() -> void: _set_studio_tab(true))
+	trow.add_child(_mode_3d_btn)
+
+	_mode_2d_btn = _make_btn("2D")
+	_mode_2d_btn.tooltip_text = "2D Voxel Sculptor"
+	_mode_2d_btn.pressed.connect(func() -> void: _set_studio_tab(false))
+	trow.add_child(_mode_2d_btn)
+
+	var guide_btn := _make_btn("Guide")
 	guide_btn.pressed.connect(func() -> void:
 		if _smith_guide != null:
 			_smith_guide.open_full_manual(_effective_eng_level())
@@ -260,11 +278,20 @@ func _build_ui() -> void:
 	close_btn.pressed.connect(_on_close)
 	trow.add_child(close_btn)
 
-	# ---- MAIN 3-COLUMN WORKSPACE ----
+	# ---- 3D MODULAR OUTFITTER (Default primary view with turntable & snap FX!) ----
+	_modular_outfitter = ModularOutfitter.new()
+	_modular_outfitter.name = "ModularOutfitter"
+	_modular_outfitter.visible = true
+	_modular_outfitter.loadout_applied.connect(_on_modular_loadout_applied)
+	outer.add_child(_modular_outfitter)
+
+	# ---- MAIN 3-COLUMN 2D SCULPTOR WORKSPACE ----
 	var cols := HBoxContainer.new()
+	cols.visible = false
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cols.add_theme_constant_override("separation", 8)
 	outer.add_child(cols)
+	_cols_2d = cols
 
 	# LEFT DOCK (232px, scrollable vertically so 1280x720 never clips!)
 	var left_panel := PanelContainer.new()
@@ -527,6 +554,27 @@ func _build_ui() -> void:
 	gcenter.add_child(_smith_guide)
 
 	close_btn.grab_focus()
+
+
+func _on_modular_loadout_applied(cat: String, loadout: Dictionary, stats: Dictionary) -> void:
+	if _hero_ref != null and _hero_ref.stats != null:
+		_hero_ref.stats.modular_loadouts[cat] = loadout.duplicate(true)
+		_hero_ref.grant_reward(45, 0, {}, "craft")
+	GameEvents.modular_loadout_applied.emit(cat, loadout, stats)
+	_on_close()
+
+
+func _set_studio_tab(use_3d: bool) -> void:
+	if _modular_outfitter != null:
+		_modular_outfitter.visible = use_3d
+	if _cols_2d != null:
+		_cols_2d.visible = not use_3d
+	if _mode_3d_btn != null:
+		_mode_3d_btn.add_theme_stylebox_override("normal", _make_style(COL_ACCENT if use_3d else COL_RAISED, COL_ACCENT if use_3d else COL_HAIRLINE, 5, 8, 4))
+		_mode_3d_btn.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if use_3d else COL_INK)
+	if _mode_2d_btn != null:
+		_mode_2d_btn.add_theme_stylebox_override("normal", _make_style(COL_ACCENT if not use_3d else COL_RAISED, COL_ACCENT if not use_3d else COL_HAIRLINE, 5, 8, 4))
+		_mode_2d_btn.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if not use_3d else COL_INK)
 
 
 func _on_smith_guide_closed(seen_stage_ids: PackedStringArray) -> void:

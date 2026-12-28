@@ -246,6 +246,8 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["has_companion_droid"] = bool(delta["has_companion_droid"])
 			if delta.has("companion_droid_bp") and delta["companion_droid_bp"] is Dictionary:
 				h["companion_droid_bp"] = (delta["companion_droid_bp"] as Dictionary).duplicate(true)
+			if delta.has("modular_loadouts") and delta["modular_loadouts"] is Dictionary:
+				h["modular_loadouts"] = (delta["modular_loadouts"] as Dictionary).duplicate(true)
 			if delta.has("attributes") and delta["attributes"] is Dictionary:
 				var cleaned_attrs: Dictionary = {}
 				var d_a: Dictionary = delta["attributes"]

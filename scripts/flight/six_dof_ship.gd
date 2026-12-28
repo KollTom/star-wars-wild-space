@@ -12,6 +12,7 @@ extends CharacterBody3D
 signal flight_telemetry(data: Dictionary)
 signal landed_changed(is_landed: bool)
 signal ship_destroyed()
+signal pilot_impact_damage(amount: float, lethal: bool)
 
 const BASE_PITCH_SENS: float = 0.0135
 const BASE_YAW_SENS: float = 0.0068
@@ -35,11 +36,26 @@ var controls_locked: bool = false
 var remote_driven: bool = false
 var is_landed: bool = true
 var pilot_active: bool = false
+var coupled_mode: bool = true
+var gear_down: bool = true
 var cruise_active: bool = false
 var cruise_velocity: Vector3 = Vector3.ZERO
 var last_frame_delta: Vector3 = Vector3.ZERO
 var bottom_offset: float = 0.0
 var _crash_cooldown: float = 0.0
+var _aoa_deg: float = 0.0
+var _air_density: float = 1.0
+var _stall_warning: bool = false
+var _atmo_phase: String = "surface"
+var _reentry_heat: float = 0.0
+var _atmo_veil: float = 0.0
+var _gear_hint_shown: bool = false
+var _applied_upgrades: Dictionary = {}
+var _upgrade_root: Node3D
+var _upgrade_spd_mult: float = 1.0
+var _upgrade_dmg_mult: float = 1.0
+var _base_hull_val: float = 200.0
+var _base_shd_val: float = 140.0
 
 var turrets: Array[ShipTurretStation] = []
 var _model_root: Node3D
@@ -151,9 +167,16 @@ func _ready() -> void:
 func load_ship_spec(spec: Dictionary) -> void:
 	ship_spec = spec.duplicate(true)
 	max_hull = float(spec.get("hull", 190.0))
+	_base_hull_val = max_hull
 	hull = max_hull
 	max_shields = float(spec.get("shields", 140.0))
+	_base_shd_val = max_shields
 	shields = max_shields
+	_upgrade_spd_mult = 1.0
+	_upgrade_dmg_mult = 1.0
+	if _upgrade_root != null:
+		_upgrade_root.queue_free()
+		_upgrade_root = null
 	torpedoes = int(spec.get("torpedoes", 6))
 	sfoils_open = false
 	_sfoil_angle = 0.0
@@ -299,7 +322,82 @@ func load_ship_spec(spec: Dictionary) -> void:
 	if _cockpit_cam != null:
 		_cockpit_cam.position = spec.get("cockpit_pos", Vector3(0.0, 1.22, -0.35))
 		_build_cockpit_frame(str(spec.get("cockpit_style", "fighter")), is_hollow_yt)
+	_upgrade_root = Node3D.new()
+	_upgrade_root.name = "ShipUpgradePods"
+	add_child(_upgrade_root)
+	if not _applied_upgrades.is_empty():
+		apply_modular_upgrades(_applied_upgrades)
 	_sync_collision_mode()
+
+
+func apply_modular_upgrades(upgrades: Dictionary) -> void:
+	_applied_upgrades = upgrades.duplicate(true)
+	if _upgrade_root != null:
+		for ch in _upgrade_root.get_children():
+			ch.queue_free()
+	_upgrade_spd_mult = 1.0
+	_upgrade_dmg_mult = 1.0
+	max_hull = _base_hull_val
+	max_shields = _base_shd_val
+
+	var thr_id: String = str(upgrades.get("thrusters", "std"))
+	if thr_id != "std" and thr_id != "":
+		_upgrade_spd_mult = 1.28 if thr_id == "vector_boosters" else 1.15
+		if _upgrade_root != null:
+			var tm := StandardMaterial3D.new()
+			tm.albedo_color = Color(0.28, 0.86, 1.0)
+			tm.emission_enabled = true
+			tm.emission = Color(0.24, 0.82, 1.0)
+			tm.emission_energy_multiplier = 2.5
+			for sx in [-2.2, 2.2]:
+				var pod := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.28
+				cm.bottom_radius = 0.34
+				cm.height = 1.6
+				cm.material = tm
+				pod.mesh = cm
+				pod.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+				pod.position = Vector3(sx, 0.3, 3.2)
+				_upgrade_root.add_child(pod)
+
+	var wep_id: String = str(upgrades.get("weapons", "std"))
+	if wep_id == "heavy_quad":
+		_upgrade_dmg_mult = 1.38
+	elif wep_id == "torpedo_pods":
+		torpedoes = maxi(torpedoes, 12)
+
+	var util_id: String = str(upgrades.get("utility", "std"))
+	if util_id == "shield_dome":
+		max_shields = _base_shd_val * 1.45
+	elif util_id == "dorsal_turret" and turrets.is_empty():
+		var ts := ShipTurretStation.new()
+		ts.name = "UpgradeDorsalTurret"
+		add_child(ts)
+		ts.configure(0, {"label": "Upgraded Dorsal Turret", "pos": Vector3(0.0, 2.15, 0.0), "dir": 1})
+		turrets.append(ts)
+
+	var hull_id: String = str(upgrades.get("hull", "std"))
+	if hull_id == "beskar_plate":
+		max_hull = _base_hull_val * 1.42
+	hull = minf(hull + maxf(0.0, max_hull - _base_hull_val), max_hull)
+	shields = max_shields
+
+
+func toggle_coupled_mode() -> bool:
+	coupled_mode = not coupled_mode
+	GameEvents.toast_message.emit("Flight Assist: COUPLED (Stabilized)" if coupled_mode else "Flight Assist: DECOUPLED (Newtonian Drift)")
+	return coupled_mode
+
+
+func toggle_landing_gear() -> bool:
+	if is_landed:
+		gear_down = true
+		return true
+	gear_down = not gear_down
+	AudioDirector.play_sfx("sfoil_actuate", -4.0, 0.04, 0.8)
+	GameEvents.toast_message.emit("Landing gear deployed — VTOL hover assist" if gear_down else "Landing gear retracted — aero flight")
+	return gear_down
 
 
 func _build_cockpit_frame(style: String, is_hollow_yt: bool) -> void:
@@ -492,6 +590,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera()
+	elif event.is_action_pressed("grapple"):
+		toggle_landing_gear()
+	elif event.is_action_pressed("gadget_cloak"):
+		toggle_coupled_mode()
 	elif event.is_action_pressed("gadget_pulse"):
 		toggle_sfoils()
 	elif event.is_action_pressed("power_wep"):
@@ -525,6 +627,7 @@ func trigger_liftoff() -> void:
 		return
 	is_landed = false
 	_liftoff_grace = 0.85
+	gear_down = true
 	velocity.y = 11.5
 	throttle = maxf(throttle, 0.28)
 	AudioDirector.play_sfx("jump_whoosh", -2.0, 0.04, 0.65)
@@ -537,31 +640,60 @@ func trigger_liftoff() -> void:
 func _check_touchdown() -> void:
 	if _liftoff_grace > 0.0 or is_landed or not pilot_active:
 		return
-	if velocity.length() > 26.0 or velocity.y > 2.5:
-		return
-	var descending: bool = (throttle <= 0.25) or Input.is_action_pressed("crouch")
-	if not descending:
-		return
+	var alt_est: float = maxf(0.0, global_position.y - bottom_offset)
+	if alt_est > 55.0 and gear_down and velocity.y > 6.0:
+		gear_down = false
+		if not _gear_hint_shown:
+			_gear_hint_shown = true
+			GameEvents.toast_message.emit("Gear auto-retracted — press G to deploy for landing")
+
+	# 3-Point downward raycast landing gear suspension probe (nose, left main, right main)
 	var space := get_world_3d().direct_space_state
-	var ray_len: float = bottom_offset + 1.85
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.6, 0), global_position + Vector3(0, -ray_len, 0))
-	q.collision_mask = 1 << 0
-	q.exclude = [get_rid()]
-	var hit: Dictionary = space.intersect_ray(q)
-	if not hit.is_empty():
-		var hit_y: float = (hit["position"] as Vector3).y
-		var keep_yaw: float = rotation.y
-		rotation = Vector3(0.0, keep_yaw, 0.0)
-		global_position.y = hit_y + bottom_offset + 0.02
-		velocity = Vector3.ZERO
-		throttle = 0.0
-		_pitch_vel = 0.0
-		_yaw_vel = 0.0
-		_roll_vel = 0.0
-		is_landed = true
-		landed_changed.emit(true)
-		AudioDirector.play_sfx("footstep_sand", -2.0, 0.05, 0.55)
-		GameEvents.toast_message.emit("Touchdown — press F to exit seat")
+	var ray_len: float = bottom_offset + 2.35
+	var hits: int = 0
+	var max_hit_y: float = -9999.0
+	for pt in [Vector3(0.0, 0.6, -2.4), Vector3(-2.1, 0.6, 1.4), Vector3(2.1, 0.6, 1.4)]:
+		var orig: Vector3 = global_transform * pt
+		var q := PhysicsRayQueryParameters3D.create(orig, orig + Vector3(0.0, -ray_len, 0.0))
+		q.collision_mask = 1 << 0
+		q.exclude = [get_rid()]
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty():
+			hits += 1
+			max_hit_y = maxf(max_hit_y, (hit["position"] as Vector3).y)
+	if hits == 0:
+		return
+
+	var clearance: float = global_position.y - bottom_offset - max_hit_y
+	var vsi: float = velocity.y
+	var bank_deg: float = absf(rad_to_deg(rotation.z))
+	var pitch_deg: float = absf(rad_to_deg(rotation.x))
+
+	# Gear-down precision spring-damper cushion near ground
+	if gear_down and clearance < 1.35 and vsi < 2.0:
+		if vsi < -12.0 or bank_deg > 28.0 or pitch_deg > 28.0:
+			apply_crash_impact(Vector3.UP, Vector3(global_position.x, max_hit_y, global_position.z), maxf(absf(vsi) * 1.45, velocity.length() * 0.65), velocity)
+			return
+		var comp: float = clampf(1.35 - clearance, 0.0, 1.35)
+		velocity.y += comp * 18.0 * 0.016
+		velocity.x *= 0.88
+		velocity.z *= 0.88
+		if clearance <= 0.35 and absf(vsi) <= 8.5 and (throttle <= 0.25 or Input.is_action_pressed("crouch")):
+			var keep_yaw: float = rotation.y
+			rotation = Vector3(0.0, keep_yaw, 0.0)
+			global_position.y = max_hit_y + bottom_offset + 0.02
+			velocity = Vector3.ZERO
+			throttle = 0.0
+			_pitch_vel = 0.0
+			_yaw_vel = 0.0
+			_roll_vel = 0.0
+			is_landed = true
+			landed_changed.emit(true)
+			AudioDirector.play_sfx("footstep_sand", -2.0, 0.05, 0.55)
+			GameEvents.toast_message.emit("Smooth touchdown — press F to exit seat")
+	elif not gear_down and clearance <= 0.25 and vsi < -4.0:
+		# Gear-up belly slam triggers real crash physics!
+		apply_crash_impact(Vector3.UP, Vector3(global_position.x, max_hit_y, global_position.z), maxf(absf(vsi) * 1.8, velocity.length() * 0.72), velocity)
 
 
 func _physics_process(delta: float) -> void:
@@ -681,29 +813,83 @@ func _physics_process(delta: float) -> void:
 			else:
 				boost_fuel = minf(100.0, boost_fuel + 18.0 * float(mults["eng"]) * delta)
 
-			var base_spd: float = float(ship_spec.get("boost_speed", 106.0)) if boosting else float(ship_spec.get("speed", 64.0))
+			var base_spd: float = (float(ship_spec.get("boost_speed", 106.0)) if boosting else float(ship_spec.get("speed", 64.0))) * _upgrade_spd_mult
+			if gear_down and maxf(0.0, global_position.y - bottom_offset) < 28.0:
+				base_spd = minf(base_spd, 24.0)
 			var target_spd: float = throttle * base_spd * float(mults["eng"])
 			var fwd: Vector3 = -global_basis.z
+			var up_b: Vector3 = global_basis.y
+			var spd_now: float = velocity.length()
+
+			# Atmosphere density, real AoA, Lift, Induced Drag & Re-entry Turbulence!
+			var alt_agl: float = maxf(0.0, global_position.y - bottom_offset)
+			_air_density = clampf(1.0 - smoothstep(40.0, 340.0, alt_agl), 0.0, 1.0)
+			if alt_agl > 350.0:
+				_atmo_phase = "orbit"
+			elif alt_agl > 150.0:
+				_atmo_phase = "reentry" if velocity.y < -8.0 else "exit"
+			else:
+				_atmo_phase = "surface"
+
+			var veil_band: float = 1.0 - clampf(absf(alt_agl - 260.0) / 105.0, 0.0, 1.0)
+			_atmo_veil = smoothstep(0.0, 1.0, veil_band)
+			_reentry_heat = clampf(veil_band * clampf(-velocity.y / 28.0, 0.0, 1.0), 0.0, 1.0) if _atmo_phase == "reentry" else 0.0
+			if _atmo_veil > 0.15:
+				_cam_shake = maxf(_cam_shake, _atmo_veil * (0.28 + _reentry_heat * 0.42))
+
 			var vtol_y: float = 0.0
 			if Input.is_action_pressed("jump"):
 				vtol_y = 28.0
 			elif Input.is_action_pressed("crouch"):
 				vtol_y = -24.0
-			var desired_vel: Vector3 = fwd * target_spd + Vector3(0.0, vtol_y, 0.0)
 
-			var turning_hard: bool = (absf(_yaw_vel) + absf(_pitch_vel)) > 1.35
-			var accel: float = 2.4 if (boosting or turning_hard) else 5.2
-			velocity = velocity.lerp(desired_vel, 1.0 - exp(-accel * delta))
+			if coupled_mode:
+				var desired_vel: Vector3 = fwd * target_spd + Vector3(0.0, vtol_y, 0.0)
+				var turning_hard: bool = (absf(_yaw_vel) + absf(_pitch_vel)) > 1.35
+				var accel: float = (2.1 if (boosting or turning_hard) else 4.8) * (0.85 + _air_density * 0.35)
+				velocity = velocity.lerp(desired_vel, 1.0 - exp(-accel * delta))
+			else:
+				# Decoupled Newtonian 6-DOF: thrust adds force along nose without erasing drift!
+				velocity += (fwd * (throttle * 44.0 * float(mults["eng"])) + Vector3(0.0, vtol_y * 1.15, 0.0)) * delta
+				if boosting:
+					velocity += fwd * 36.0 * delta
+				var drag_k: float = 0.18 + _air_density * 0.22
+				velocity = velocity.lerp(Vector3.ZERO, 1.0 - exp(-drag_k * delta))
+				if velocity.length() > base_spd * 1.45:
+					velocity = velocity.normalized() * (base_spd * 1.45)
+
+			# Real aerodynamic Angle of Attack, Lift, Induced Drag & Pre-Stall Buffet!
+			_stall_warning = false
+			if spd_now > 2.0:
+				var air_dir: Vector3 = velocity / spd_now
+				_aoa_deg = rad_to_deg(asin(clampf(-air_dir.dot(up_b), -1.0, 1.0)))
+				if _air_density > 0.15 and not gear_down:
+					var aoa_rad: float = deg_to_rad(_aoa_deg)
+					var stalled: bool = absf(_aoa_deg) > 19.0 and spd_now < 20.0
+					_stall_warning = stalled
+					var cl: float = clampf(aoa_rad * 2.1, -1.2, 1.2) * (0.35 if stalled else 1.0)
+					var cd: float = 0.018 + 0.055 * cl * cl
+					var q_dyn: float = 0.5 * _air_density * spd_now * spd_now * 0.0022
+					var lift_dir: Vector3 = air_dir.cross(global_basis.x).normalized()
+					velocity += (lift_dir * (q_dyn * cl) - air_dir * (q_dyn * cd)) * delta
+					if stalled:
+						_cam_shake = maxf(_cam_shake, 0.32)
+						rotate_object_local(Vector3.RIGHT, -0.35 * delta)
+					# Light atmospheric gravity pull counteracted naturally by speed/lift or VTOL gear
+					velocity.y -= 6.5 * _air_density * delta * (0.2 if absf(vtol_y) > 0.1 else 1.0)
+			else:
+				_aoa_deg = 0.0
+
 			var pre_vel: Vector3 = velocity
 			move_and_slide()
 			for ci in get_slide_collision_count():
 				var col: KinematicCollision3D = get_slide_collision(ci)
 				var cn: Vector3 = col.get_normal()
 				var impact_spd: float = maxf(0.0, -pre_vel.dot(cn))
-				var is_soft_ground: bool = (cn.y > 0.65 and impact_spd < 14.0 and throttle <= 0.25)
+				var is_soft_ground: bool = (gear_down and cn.y > 0.65 and impact_spd < 10.5 and throttle <= 0.25)
 				if is_soft_ground:
 					continue
-				if _crash_cooldown <= 0.0 and (impact_spd >= 12.0 or (cn.y < 0.65 and impact_spd >= 9.0)):
+				if _crash_cooldown <= 0.0 and (impact_spd >= 11.5 or (cn.y < 0.65 and impact_spd >= 8.5)):
 					apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
 					break
 			_check_touchdown()
@@ -740,18 +926,26 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	_roll_vel += randf_range(-2.6, 2.6)
 	_cam_shake = clampf(impact_speed / 32.0, 0.38, 1.0)
 
-	var raw_dmg: float = clampf((impact_speed - 8.0) * 2.4, 8.0, 140.0)
+	var raw_dmg: float = clampf((impact_speed - 8.0) * 2.6, 8.0, 180.0)
 	var shd_abs: float = minf(shields, raw_dmg)
 	shields -= shd_abs
 	var hull_dmg: float = raw_dmg - shd_abs
 	hull = maxf(0.0, hull - hull_dmg)
+	var sev: String = VehicleCrashFX.compute_severity(impact_speed, true, hull)
+	var p_dmg: float = VehicleCrashFX.compute_pilot_damage(impact_speed, true, hull)
 
 	if is_inside_tree():
-		_spawn_crash_burst(hit_pos, impact_speed >= 32.0)
-	AudioDirector.play_sfx("ship_explosion", -4.0 if hull > 0.0 else 0.0, 0.08)
-	GameEvents.toast_message.emit("Hull impact! -%d" % int(round(raw_dmg)))
+		var parent_node: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else (get_tree().root if get_tree() != null else null)
+		if parent_node != null:
+			VehicleCrashFX.spawn_impact_vfx(parent_node, hit_pos, sev)
+	if sev == "hard" or hull < max_hull * 0.50:
+		VehicleCrashFX.attach_fire_plume(self, Vector3(0.0, 1.4, 1.2))
+	AudioDirector.play_sfx("ship_explosion", -3.0 if sev != "catastrophic" else 0.0, 0.08)
+	GameEvents.toast_message.emit("Hull impact! -%d (%s)" % [int(round(raw_dmg)), sev.to_upper()])
 
-	if hull <= 0.0:
+	if p_dmg > 0.0:
+		pilot_impact_damage.emit(p_dmg, sev == "catastrophic")
+	if sev == "catastrophic" or hull <= 0.0:
 		cruise_active = false
 		cruise_velocity = Vector3.ZERO
 		velocity = Vector3.ZERO
@@ -831,7 +1025,7 @@ func fire_laser() -> void:
 	_cam_shake = maxf(_cam_shake, 0.09)
 	var fwd: Vector3 = -global_basis.z
 	var muzzle: Vector3 = global_position + global_basis.x * (2.6 * _laser_side) + fwd * 3.8
-	var dmg: float = float(ship_spec.get("laser_damage", 24.0)) * float(mults["wep"])
+	var dmg: float = float(ship_spec.get("laser_damage", 24.0)) * float(mults["wep"]) * _upgrade_dmg_mult
 	_spawn_laser_bolt(muzzle, fwd, dmg)
 	AudioDirector.play_sfx("ship_laser", -4.0, 0.06)
 
@@ -923,12 +1117,23 @@ func _emit_telemetry() -> void:
 		var tvel: Vector3 = (_locked_target as CharacterBody3D).velocity if _locked_target is CharacterBody3D else Vector3.ZERO
 		lead_pt = LeadComputer.compute_lead_point(global_position, 320.0, _locked_target.global_position, tvel)
 
+	var fp_world: Vector3 = global_position + (velocity.normalized() * 200.0 if velocity.length() > 1.5 else fwd * 200.0)
 	flight_telemetry.emit({
 		"ship_name": str(ship_spec.get("name", "Starfighter")),
 		"speed": velocity.length(),
 		"throttle": throttle,
 		"boost": boost_fuel,
 		"altitude": maxf(0.0, global_position.y - bottom_offset),
+		"vsi": velocity.y,
+		"aoa_deg": _aoa_deg,
+		"air_density": _air_density,
+		"coupled_mode": coupled_mode,
+		"gear_down": gear_down,
+		"stall_warning": _stall_warning,
+		"atmo_phase": _atmo_phase,
+		"atmo_veil": _atmo_veil,
+		"reentry_heat": _reentry_heat,
+		"flight_path_world_pos": fp_world,
 		"hull": hull,
 		"max_hull": max_hull,
 		"shields": shields,

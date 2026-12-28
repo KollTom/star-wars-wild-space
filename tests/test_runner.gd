@@ -69,6 +69,10 @@ func run_all() -> void:
 		"test_grid_builder_snap_place_dismantle_and_persist",
 		"test_imperial_heat_bounty_and_resource_economy",
 		"test_three_landable_planets_and_companion_droid",
+		"test_modular_outfitter_templates_snap_and_stats",
+		"test_flight_sim_aerodynamics_gear_and_decoupled",
+		"test_hover_speeder_suspension_and_crash_explosion",
+		"test_seamless_atmo_transition_and_planet_sphere",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -1155,6 +1159,110 @@ func test_three_landable_planets_and_companion_droid() -> bool:
 	cd.call("setup", scene.get("_hero"), dbp.call("to_dict"))
 	assert_true(cd.find_child("CustomDroidMesh", true, false) is MeshInstance3D, "CompanionDroid renders custom sculpted ArrayMesh")
 	cd.queue_free()
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_modular_outfitter_templates_snap_and_stats() -> bool:
+	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
+	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 6, "6 modular outfitter categories defined")
+	for cat in (mc.get("CATEGORY_ORDER") as PackedStringArray):
+		var tpls: Array = mc.call("get_templates", cat)
+		assert_true(not tpls.is_empty(), "category %s has unlockable templates" % cat)
+
+	var base_s: Dictionary = mc.call("compute_loadout_stats", "weapon", "dl44_pistol", {}, 3)
+	var upg_s: Dictionary = mc.call("compute_loadout_stats", "weapon", "dl44_pistol", {"optic": "long_scope", "barrel": "plasma_stab", "core": "overcharge"}, 7)
+	assert_true(float(upg_s["dps"]) > float(base_s["dps"]) + 20.0, "weapon upgrades + INT significantly boost DPS")
+	assert_true(float(upg_s["crit_bonus"]) > float(base_s["crit_bonus"]), "long-range scope increases crit chance")
+	assert_true((upg_s["weapon_mods"] as PackedStringArray).has("overcharge"), "overcharge module applies mod")
+
+	var helm_s: Dictionary = mc.call("compute_loadout_stats", "helmet", "mando_tvisor", {"visor": "thermal_xray", "side": "minimap"}, 5)
+	assert_true((helm_s["hud_chips"] as PackedStringArray).has("thermal_xray"), "modular helmet mounts thermal_xray chip")
+
+	var mo := (load("res://scripts/studio/modular_outfitter.gd") as GDScript).new() as Control
+	root.add_child(mo)
+	await process_frame
+	mo.call("select_category", "weapon")
+	assert_true(bool(mo.call("attach_part", "optic", "long_scope", true)), "magnetic snap attaches long_scope to 3D preview")
+	assert_true(int(mo.call("get_snap_count")) >= 1, "snap animation counter increments")
+	mo.call("select_category", "ship")
+	assert_true(bool(mo.call("attach_part", "utility", "dorsal_turret", false)), "ship outfitter attaches dorsal co-op turret")
+	mo.queue_free()
+	await process_frame
+	return true
+
+
+func test_flight_sim_aerodynamics_gear_and_decoupled() -> bool:
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	ship.call("load_ship_spec", ShipCatalog.get_spec("xwing"))
+	ship.global_position = Vector3(0.0, 90.0, 0.0)
+	ship.set("is_landed", false)
+	ship.call("enter_pilot_seat")
+
+	assert_eq(bool(ship.get("coupled_mode")), true, "starts in Coupled flight-assist mode")
+	assert_eq(bool(ship.call("toggle_coupled_mode")), false, "toggles to Decoupled Newtonian drift mode")
+	assert_eq(bool(ship.call("toggle_coupled_mode")), true, "toggles back to Coupled mode")
+	assert_eq(bool(ship.get("gear_down")), true, "landing gear starts deployed")
+	assert_eq(bool(ship.call("toggle_landing_gear")), false, "retracts landing gear for aero flight")
+	assert_eq(bool(ship.call("toggle_landing_gear")), true, "deploys landing gear for VTOL touchdown")
+
+	# Modular ship turret upgrade mounts ShipTurretStation onto turret-less X-Wing!
+	ship.call("apply_modular_upgrades", {"thrusters": "vector_boosters", "utility": "dorsal_turret", "hull": "beskar_plate"})
+	assert_true((ship.get("turrets") as Array).size() >= 1, "dorsal_turret upgrade adds co-op turret station to X-Wing")
+	assert_true(float(ship.get("max_hull")) > 220.0, "beskar_plate upgrade boosts ship max hull")
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_hover_speeder_suspension_and_crash_explosion() -> bool:
+	var vc := load("res://scripts/vehicles/vehicle_catalog.gd") as GDScript
+	assert_eq((vc.get("ORDER") as PackedStringArray).size(), 3, "3 repulsor land vehicles cataloged")
+
+	var hv := (load("res://scripts/vehicles/hover_vehicle.gd") as GDScript).new() as CharacterBody3D
+	root.add_child(hv)
+	await process_frame
+	hv.call("load_vehicle_spec", vc.call("get_spec", "speeder_74z"))
+	assert_true(float(hv.call("compute_hover_force", 0.5, 0.0, 1.15)) > 10.0, "hover spring lifts strongly when compressed")
+	assert_true(float(hv.call("compute_hover_force", 1.8, 0.0, 1.15)) < -10.0, "hover spring pulls down when over-extended")
+
+	# Hard crash damages hull & spawns fire plume
+	var res_h: Dictionary = hv.call("apply_crash_impact", Vector3(0, 0, 1), hv.global_position, 22.0, Vector3(0, 0, -22.0))
+	assert_eq(str(res_h["severity"]), "hard", "22 m/s speeder impact classified as hard crash")
+	assert_true(float(res_h["pilot_damage"]) > 0.0, "hard speeder crash injures pilot")
+	assert_true(hv.find_child("VehicleFirePlume", true, false) != null, "hard crash attaches persistent fire plume")
+
+	# Catastrophic crash explodes & triggers lethal pilot damage!
+	var lethal_hit: Dictionary = hv.call("apply_crash_impact", Vector3(0, 0, 1), hv.global_position, 38.0, Vector3(0, 0, -38.0))
+	assert_eq(str(lethal_hit["severity"]), "catastrophic", "38 m/s speeder impact is catastrophic explosion")
+	assert_true(float(lethal_hit["pilot_damage"]) >= 999.0, "catastrophic crash deals lethal pilot damage")
+	assert_eq(bool(hv.get("is_destroyed")), true, "catastrophic crash destroys vehicle")
+	hv.queue_free()
+	await process_frame
+	return true
+
+
+func test_seamless_atmo_transition_and_planet_sphere() -> bool:
+	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+
+	var sphere := scene.find_child("OrbitalPlanetSphere", true, false) as MeshInstance3D
+	var speeder := scene.find_child("ActiveHoverSpeeder", true, false) as Node3D
+	assert_true(sphere != null, "curved 3D OrbitalPlanetSphere exists beneath high orbit")
+	assert_true(speeder != null, "live HoverVehicle spawned at Mos Vespera Speeder Bay")
+	assert_eq(sphere.visible, false, "planet sphere hidden while on surface")
+
+	# Climb past peak cloud veil (Y = 260m): planet sphere turns ON and flat baseplate turns OFF!
+	(scene.get("_hero") as Node3D).global_position = Vector3(0.0, 320.0, 0.0)
+	scene.call("_process", 0.016)
+	assert_eq(sphere.visible, true, "curved 3D planet sphere visible above cloud veil")
+	assert_eq((scene.get("_surface_group") as Node3D).visible, false, "flat baseplate hidden above cloud veil (zero floating edge!)")
+
 	scene.queue_free()
 	await process_frame
 	return true

@@ -38,6 +38,10 @@ var _hyperspace_rect: ColorRect
 var _is_landed_state: bool = false
 var _flight_phase_label: String = "Orbit"
 var _hyperspace_mat: ShaderMaterial
+var _atmo_veil_rect: ColorRect
+var _atmo_veil_mat: ShaderMaterial
+var _sim_status_lbl: Label
+var _warning_lbl: Label
 
 # 3D Spherical Holo-Radar SubViewport
 var _radar_vp: SubViewport
@@ -91,9 +95,9 @@ func _refresh_hint_label() -> void:
 	if _is_turret_mode:
 		_hint_lbl.text = "Mouse Aim · LMB Fire · F Exit Turret · Esc Menu"
 	elif _is_landed_state:
-		_hint_lbl.text = "Space Liftoff · W/S Throttle · V 1P/3P · F Exit Seat · M Astrogation · Esc Menu"
+		_hint_lbl.text = "Space Liftoff · W/S Throttle · G Gear · V 1P/3P · F Exit · M Astrogation · Esc Menu"
 	else:
-		_hint_lbl.text = "W/S Thr · Q/E Roll · Space/Ctrl VTOL · Shift Boost · V Cam · F Exit Seat · M Map"
+		_hint_lbl.text = "W/S Thr · Q/E Roll · G Gear · Z Coupled/Decoupled · Shift Boost · V Cam · F Exit · M Map"
 
 
 func set_planet_label(planet_name: String, planet_id: String = "") -> void:
@@ -167,6 +171,21 @@ func _build_ui() -> void:
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
+
+	# Fullscreen Atmospheric Exit / Re-Entry Cloud Veil & Heat Glow Overlay
+	_atmo_veil_rect = ColorRect.new()
+	_atmo_veil_rect.name = "AtmoTransitionOverlay"
+	_atmo_veil_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_atmo_veil_rect.visible = false
+	_atmo_veil_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var as_sh := load("res://assets/shaders/atmo_transition.gdshader") as Shader
+	if as_sh != null:
+		_atmo_veil_mat = ShaderMaterial.new()
+		_atmo_veil_mat.shader = as_sh
+		_atmo_veil_mat.set_shader_parameter("veil_intensity", 0.0)
+		_atmo_veil_mat.set_shader_parameter("reentry_heat", 0.0)
+		_atmo_veil_rect.material = _atmo_veil_mat
+	_root.add_child(_atmo_veil_rect)
 
 	# Fullscreen Hyperspace Tunnel Overlay
 	_hyperspace_rect = ColorRect.new()
@@ -272,6 +291,14 @@ func _build_ui() -> void:
 	_spd_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	bot_l.add_child(_spd_lbl)
 
+	_sim_status_lbl = Label.new()
+	_sim_status_lbl.text = "GEAR DOWN · COUPLED · VSI +0.0 · AoA 0°"
+	_sim_status_lbl.add_theme_font_size_override("font_size", 11)
+	_sim_status_lbl.add_theme_color_override("font_color", COL_CYAN)
+	_sim_status_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_sim_status_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	bot_l.add_child(_sim_status_lbl)
+
 	_bst_bar = _make_bar(COL_ACCENT, 180.0, 5.0)
 	_bst_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	bot_l.add_child(_bst_bar)
@@ -371,6 +398,19 @@ func _build_ui() -> void:
 	_toast_lbl.modulate.a = 0.0
 	_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_toast_lbl)
+
+	_warning_lbl = Label.new()
+	_warning_lbl.name = "FlightWarningBanner"
+	_warning_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_warning_lbl.offset_top = 86
+	_warning_lbl.offset_left = -180
+	_warning_lbl.offset_right = 180
+	_warning_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_warning_lbl.add_theme_font_size_override("font_size", 15)
+	_warning_lbl.add_theme_color_override("font_color", COL_RED)
+	_warning_lbl.visible = false
+	_warning_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_warning_lbl)
 
 	# Galactic Astrogation Map Modal
 	_galaxy_map = GalaxyAstrogationMap.new()
@@ -534,6 +574,11 @@ func _set_map_open(open: bool) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (open or _paused) else Input.MOUSE_MODE_CAPTURED
 
 
+func set_atmo_veil_color(col: Color) -> void:
+	if _atmo_veil_mat != null:
+		_atmo_veil_mat.set_shader_parameter("veil_color", Vector3(col.r, col.g, col.b))
+
+
 func _on_telemetry(data: Dictionary) -> void:
 	_telemetry = data
 	_ship_lbl.text = str(data.get("ship_name", "Starfighter"))
@@ -543,6 +588,30 @@ func _on_telemetry(data: Dictionary) -> void:
 		int(round(float(data.get("throttle", 0.0)) * 100.0)),
 		float(data.get("altitude", 0.0)),
 	]
+	if _sim_status_lbl != null:
+		var g_txt: String = "GEAR DOWN" if bool(data.get("gear_down", false)) else "GEAR UP"
+		var c_txt: String = "COUPLED" if bool(data.get("coupled_mode", true)) else "DECOUPLED"
+		var vsi: float = float(data.get("vsi", 0.0))
+		var aoa: float = float(data.get("aoa_deg", 0.0))
+		_sim_status_lbl.text = "%s · %s · VSI %+.1f · AoA %.0f°" % [g_txt, c_txt, vsi, aoa]
+	if _atmo_veil_rect != null and _atmo_veil_mat != null:
+		var veil: float = float(data.get("atmo_veil", 0.0))
+		var heat: float = float(data.get("reentry_heat", 0.0))
+		_atmo_veil_rect.visible = (veil > 0.02 or heat > 0.02)
+		_atmo_veil_mat.set_shader_parameter("veil_intensity", veil)
+		_atmo_veil_mat.set_shader_parameter("reentry_heat", heat)
+	if _warning_lbl != null:
+		if bool(data.get("stall_warning", false)):
+			_warning_lbl.visible = true
+			_warning_lbl.text = "STALL — NOSE DOWN / THROTTLE UP"
+		elif float(data.get("reentry_heat", 0.0)) > 0.35:
+			_warning_lbl.visible = true
+			_warning_lbl.text = "RE-ENTRY HEAT — REDUCE DESCENT"
+		elif float(data.get("altitude", 100.0)) < 26.0 and float(data.get("vsi", 0.0)) < -11.0 and not bool(data.get("gear_down", false)):
+			_warning_lbl.visible = true
+			_warning_lbl.text = "PULL UP — DEPLOY GEAR [G]"
+		else:
+			_warning_lbl.visible = false
 	_bst_bar.value = float(data.get("boost", 100.0))
 	_hull_bar.max_value = float(data.get("max_hull", 100.0))
 	_hull_bar.value = float(data.get("hull", 100.0))
@@ -578,8 +647,19 @@ func _draw_vectors() -> void:
 			_vector_layer.draw_line(ctr + Vector2(-w - 28, dy), ctr + Vector2(-28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
 			_vector_layer.draw_line(ctr + Vector2(28, dy), ctr + Vector2(w + 28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
 
-	# Target Lock Diamond + Crimson Lead-Prediction Pip
+	# Prograde Flight Path Vector (-o-) showing real drift / AoA trajectory!
 	var cam: Camera3D = _active_cam_override if _active_cam_override != null else get_viewport().get_camera_3d()
+	if not _is_turret_mode and cam != null and _telemetry.has("flight_path_world_pos"):
+		var fpw: Vector3 = _telemetry["flight_path_world_pos"]
+		if not cam.is_position_behind(fpw):
+			var fp2: Vector2 = cam.unproject_position(fpw)
+			var fp_col := Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.82)
+			_vector_layer.draw_arc(fp2, 7.0, 0.0, TAU, 16, fp_col, 1.5)
+			_vector_layer.draw_line(fp2 + Vector2(-14, 0), fp2 + Vector2(-7, 0), fp_col, 1.5)
+			_vector_layer.draw_line(fp2 + Vector2(7, 0), fp2 + Vector2(14, 0), fp_col, 1.5)
+			_vector_layer.draw_line(fp2 + Vector2(0, -13), fp2 + Vector2(0, -7), fp_col, 1.5)
+
+	# Target Lock Diamond + Crimson Lead-Prediction Pip
 	if bool(_telemetry.get("has_target", false)) and cam != null:
 		var tgt: Node3D = _telemetry.get("target_node", null)
 		if tgt != null and is_instance_valid(tgt) and not cam.is_position_behind(tgt.global_position):

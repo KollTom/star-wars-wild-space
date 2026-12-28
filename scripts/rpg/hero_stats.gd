@@ -75,6 +75,7 @@ var active_bounty: Dictionary = {}
 var placed_structures: Dictionary = {}
 var has_companion_droid: bool = false
 var companion_droid_bp: Dictionary = {}
+var modular_loadouts: Dictionary = {}
 var resources: Dictionary = {
 	"durasteel": 16,
 	"beskar": 0,
@@ -169,6 +170,8 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	has_companion_droid = bool(hero_data.get("has_companion_droid", false))
 	var raw_dbp: Variant = hero_data.get("companion_droid_bp", {})
 	companion_droid_bp = (raw_dbp as Dictionary).duplicate(true) if raw_dbp is Dictionary else {}
+	var raw_ml: Variant = hero_data.get("modular_loadouts", {})
+	modular_loadouts = (raw_ml as Dictionary).duplicate(true) if raw_ml is Dictionary else {}
 
 	var raw_res: Variant = hero_data.get("resources", {})
 	var next_res: Dictionary = default_resources()
@@ -235,6 +238,7 @@ func to_progress_dict() -> Dictionary:
 		"placed_structures": placed_structures.duplicate(true),
 		"has_companion_droid": has_companion_droid,
 		"companion_droid_bp": companion_droid_bp.duplicate(true),
+		"modular_loadouts": modular_loadouts.duplicate(true),
 		"resources": resources.duplicate(true),
 		"discovered_materials": disc_arr,
 		"seen_studio_guides": guides_arr,

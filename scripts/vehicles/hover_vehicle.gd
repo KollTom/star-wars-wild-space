@@ -1,0 +1,411 @@
+class_name HoverVehicle
+extends CharacterBody3D
+
+# Hovering repulsor land vehicle (74-Z Speeder Bike, X-34 Landspeeder, Armored Skiff).
+# Uses 4-corner raycast spring-damper hover physics (follows dunes, short repulsor hop ONLY — never flies to orbit!).
+# Features live 3D upgrade hardpoints and explosive/fiery/lethal crash physics via VehicleCrashFX.
+
+signal vehicle_destroyed(pilot_killed: bool)
+signal pilot_impact_damage(amount: float, lethal: bool)
+
+var vehicle_spec: Dictionary = {}
+var vehicle_id: String = "speeder_74z"
+var hull: float = 110.0
+var max_hull: float = 110.0
+var boost_fuel: float = 100.0
+var pilot_active: bool = false
+var is_cockpit_cam: bool = true
+var controls_locked: bool = false
+var is_destroyed: bool = false
+var current_clearance: float = 1.15
+var grounded: bool = true
+var upgrade_speed_mult: float = 1.0
+var upgrade_damage_mult: float = 1.0
+var has_weapon: bool = false
+
+var _model_root: Node3D
+var _upgrade_root: Node3D
+var _col_shape: CollisionShape3D
+var _chase_cam: Camera3D
+var _cockpit_cam: Camera3D
+var _thruster_fx: GPUParticles3D
+var _crash_cooldown: float = 0.0
+var _fire_cd: float = 0.0
+var _yaw_input: float = 0.0
+var _bank_rad: float = 0.0
+var _cam_shake: float = 0.0
+var _applied_upgrades: Dictionary = {}
+
+
+func _ready() -> void:
+	is_cockpit_cam = GameSettings.prefer_first_person if GameSettings != null else true
+	collision_layer = 1 << 0
+	collision_mask = 1 << 0
+
+	_col_shape = CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(1.1, 0.9, 2.8)
+	_col_shape.shape = bs
+	_col_shape.position = Vector3(0.0, 0.45, 0.0)
+	add_child(_col_shape)
+
+	_chase_cam = Camera3D.new()
+	_chase_cam.name = "VehicleChaseCam"
+	_chase_cam.fov = 72.0
+	_chase_cam.far = 1600.0
+	_chase_cam.position = Vector3(0.0, 2.35, 6.4)
+	_chase_cam.current = false
+	add_child(_chase_cam)
+
+	_cockpit_cam = Camera3D.new()
+	_cockpit_cam.name = "VehicleCockpitCam"
+	_cockpit_cam.fov = 80.0
+	_cockpit_cam.far = 1600.0
+	_cockpit_cam.position = Vector3(0.0, 1.05, -0.35)
+	_cockpit_cam.current = false
+	add_child(_cockpit_cam)
+
+	_thruster_fx = GPUParticles3D.new()
+	_thruster_fx.position = Vector3(0.0, 0.35, 1.8)
+	_thruster_fx.amount = 20
+	_thruster_fx.lifetime = 0.25
+	_thruster_fx.emitting = false
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0.0, 0.0, 1.0)
+	pm.spread = 14.0
+	pm.initial_velocity_min = 4.0
+	pm.initial_velocity_max = 9.0
+	pm.gravity = Vector3.ZERO
+	_thruster_fx.process_material = pm
+	var tm := BoxMesh.new()
+	tm.size = Vector3(0.14, 0.14, 0.65)
+	var tmat := StandardMaterial3D.new()
+	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tmat.albedo_color = Color(0.95, 0.68, 0.28)
+	tm.material = tmat
+	_thruster_fx.draw_pass_1 = tm
+	add_child(_thruster_fx)
+
+	if vehicle_spec.is_empty():
+		load_vehicle_spec(VehicleCatalog.get_spec("speeder_74z"))
+
+
+func load_vehicle_spec(spec: Dictionary) -> void:
+	vehicle_spec = spec.duplicate(true)
+	vehicle_id = str(spec.get("id", "speeder_74z"))
+	max_hull = float(spec.get("hull", 110.0))
+	hull = max_hull
+	is_destroyed = false
+	boost_fuel = 100.0
+	velocity = Vector3.ZERO
+	if _model_root != null:
+		_model_root.queue_free()
+		_model_root = null
+	if _upgrade_root != null:
+		_upgrade_root.queue_free()
+		_upgrade_root = null
+	_model_root = _build_hull_visual(vehicle_id)
+	add_child(_model_root)
+	_upgrade_root = Node3D.new()
+	_upgrade_root.name = "VehicleUpgrades"
+	add_child(_upgrade_root)
+
+	var hw: float = float(spec.get("half_w", 0.55))
+	var hl: float = float(spec.get("half_l", 1.45))
+	(_col_shape.shape as BoxShape3D).size = Vector3(hw * 2.0, 0.95, hl * 2.0)
+	_chase_cam.position = Vector3(0.0, float(spec.get("chase_height", 2.35)), float(spec.get("chase_dist", 6.4)))
+	_cockpit_cam.position = spec.get("cockpit_pos", Vector3(0.0, 1.05, -0.35))
+	_thruster_fx.position = Vector3(0.0, 0.35, hl + 0.25)
+	if not _applied_upgrades.is_empty():
+		apply_modular_upgrades(_applied_upgrades)
+
+
+func _build_hull_visual(vid: String) -> Node3D:
+	var root := Node3D.new()
+	var body_col := Color(0.46, 0.30, 0.20)
+	if vid == "landspeeder_x34":
+		body_col = Color(0.76, 0.42, 0.28)
+	elif vid == "repulsor_skiff":
+		body_col = Color(0.32, 0.34, 0.38)
+	var hull_mat := StandardMaterial3D.new()
+	hull_mat.albedo_color = body_col
+	hull_mat.metallic = 0.35
+	hull_mat.roughness = 0.48
+	var dark_mat := StandardMaterial3D.new()
+	dark_mat.albedo_color = Color(0.14, 0.14, 0.16)
+	dark_mat.metallic = 0.6
+	dark_mat.roughness = 0.4
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow_mat.albedo_color = Color(0.30, 0.84, 1.0)
+
+	if vid == "speeder_74z":
+		_add_box(root, Vector3(0.55, 0.42, 1.65), Vector3(0.0, 0.45, 0.35), hull_mat)
+		_add_box(root, Vector3(0.34, 0.20, 1.55), Vector3(0.0, 0.46, -1.05), dark_mat)
+		for sx in [-0.32, 0.32]:
+			_add_box(root, Vector3(0.14, 0.12, 0.65), Vector3(sx, 0.44, -1.75), hull_mat)
+		_add_box(root, Vector3(0.86, 0.08, 0.08), Vector3(0.0, 0.82, -0.35), dark_mat)
+		_add_box(root, Vector3(0.38, 0.14, 0.12), Vector3(0.0, 0.40, 1.22), glow_mat)
+	elif vid == "landspeeder_x34":
+		_add_box(root, Vector3(1.95, 0.56, 3.45), Vector3(0.0, 0.42, 0.0), hull_mat)
+		_add_box(root, Vector3(1.62, 0.22, 0.10), Vector3(0.0, 0.78, -0.78), glow_mat)
+		for sx in [-1.25, 1.25]:
+			_add_box(root, Vector3(0.46, 0.44, 1.15), Vector3(sx, 0.52, 0.95), dark_mat)
+			_add_box(root, Vector3(0.32, 0.28, 0.10), Vector3(sx, 0.52, 1.54), glow_mat)
+		_add_box(root, Vector3(0.42, 0.46, 0.95), Vector3(0.0, 0.72, 1.18), dark_mat)
+	else:
+		_add_box(root, Vector3(2.8, 0.62, 4.9), Vector3(0.0, 0.45, 0.0), hull_mat)
+		_add_box(root, Vector3(2.5, 0.28, 0.25), Vector3(0.0, 0.88, -2.35), dark_mat)
+		for sx in [-1.35, 1.35]:
+			_add_box(root, Vector3(0.16, 0.65, 4.5), Vector3(sx, 0.95, 0.0), dark_mat)
+		_add_box(root, Vector3(1.8, 0.22, 0.12), Vector3(0.0, 0.42, 2.5), glow_mat)
+	return root
+
+
+func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = pos
+	parent.add_child(mi)
+
+
+func apply_modular_upgrades(upgrades: Dictionary) -> void:
+	_applied_upgrades = upgrades.duplicate(true)
+	if _upgrade_root == null:
+		return
+	for ch in _upgrade_root.get_children():
+		ch.queue_free()
+	upgrade_speed_mult = 1.0
+	upgrade_damage_mult = 1.0
+	has_weapon = false
+	var base_hull: float = float(vehicle_spec.get("hull", 110.0))
+	max_hull = base_hull
+
+	var thruster_id: String = str(upgrades.get("thrusters", "std"))
+	if thruster_id != "std" and thruster_id != "":
+		upgrade_speed_mult = 1.28 if thruster_id == "afterburner" else 1.16
+		var tmat := StandardMaterial3D.new()
+		tmat.albedo_color = Color(0.28, 0.86, 1.0)
+		tmat.emission_enabled = true
+		tmat.emission = Color(0.24, 0.82, 1.0)
+		tmat.emission_energy_multiplier = 2.6
+		for sx in [-0.55, 0.55]:
+			_add_box(_upgrade_root, Vector3(0.24, 0.24, 0.72), Vector3(sx, 0.52, float(vehicle_spec.get("half_l", 1.45)) - 0.1), tmat)
+
+	var weapon_id: String = str(upgrades.get("weapon", "none"))
+	if weapon_id != "none" and weapon_id != "":
+		has_weapon = true
+		upgrade_damage_mult = 1.35 if weapon_id == "stun_repeater" else 1.0
+		var wmat := StandardMaterial3D.new()
+		wmat.albedo_color = Color(0.22, 0.24, 0.26)
+		wmat.metallic = 0.75
+		_add_box(_upgrade_root, Vector3(0.16, 0.16, 0.95), Vector3(0.0, 0.34, -float(vehicle_spec.get("half_l", 1.45)) - 0.2), wmat)
+
+	var chassis_id: String = str(upgrades.get("chassis", "std"))
+	if chassis_id == "crash_bumper":
+		max_hull = base_hull * 1.45
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.58, 0.62, 0.68)
+		bmat.metallic = 0.85
+		_add_box(_upgrade_root, Vector3(float(vehicle_spec.get("half_w", 0.55)) * 2.2, 0.28, 0.32), Vector3(0.0, 0.38, -float(vehicle_spec.get("half_l", 1.45)) - 0.15), bmat)
+	hull = minf(hull + maxf(0.0, max_hull - base_hull), max_hull)
+
+
+func enter_vehicle() -> void:
+	if is_destroyed:
+		return
+	pilot_active = true
+	controls_locked = false
+	collision_layer = 1 << 1
+	sync_camera_preference()
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameEvents.toast_message.emit("%s online — WASD drive · Space hop · Shift boost · F exit" % str(vehicle_spec.get("name", "Speeder")))
+
+
+func exit_vehicle() -> Vector3:
+	pilot_active = false
+	controls_locked = false
+	collision_layer = 1 << 0
+	if _cockpit_cam != null:
+		_cockpit_cam.current = false
+	if _chase_cam != null:
+		_chase_cam.current = false
+	return global_transform * Vector3(-float(vehicle_spec.get("half_w", 0.55)) - 1.25, 0.35, 0.0)
+
+
+func sync_camera_preference() -> void:
+	is_cockpit_cam = GameSettings.prefer_first_person if GameSettings != null else true
+	if pilot_active:
+		_cockpit_cam.current = is_cockpit_cam
+		_chase_cam.current = not is_cockpit_cam
+
+
+func toggle_camera() -> void:
+	is_cockpit_cam = not is_cockpit_cam
+	if GameSettings != null:
+		GameSettings.prefer_first_person = is_cockpit_cam
+		GameSettings.save_settings()
+	if pilot_active:
+		_cockpit_cam.current = is_cockpit_cam
+		_chase_cam.current = not is_cockpit_cam
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not pilot_active or controls_locked or is_destroyed:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		_yaw_input = clampf(_yaw_input - mm.screen_relative.x * 0.0085, -2.0, 2.0)
+	elif event.is_action_pressed("camera_toggle"):
+		toggle_camera()
+	elif event.is_action_pressed("attack_primary") and has_weapon:
+		fire_cannon()
+
+
+func fire_cannon() -> void:
+	if not has_weapon or _fire_cd > 0.0:
+		return
+	_fire_cd = 0.24
+	var orig: Vector3 = global_position + (-global_basis.z * (float(vehicle_spec.get("half_l", 1.45)) + 0.8)) + Vector3(0.0, 0.45, 0.0)
+	var bolt := BlasterBolt.new()
+	var parent_n: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	parent_n.add_child(bolt)
+	bolt.setup(orig, -global_basis.z, false, 24.0 * upgrade_damage_mult, self, 58.0)
+	AudioDirector.play_sfx("blaster_fire", -3.0, 0.05)
+
+
+func compute_hover_force(clearance: float, vertical_vel: float, target_height: float) -> float:
+	var comp: float = clampf(target_height - clearance, -1.5, 2.0)
+	return comp * 28.0 - vertical_vel * 8.5
+
+
+func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: float, pre_vel: Vector3 = Vector3.ZERO) -> Dictionary:
+	_crash_cooldown = 0.50
+	var n: Vector3 = col_normal.normalized() if col_normal.length_squared() > 0.001 else Vector3.UP
+	var in_v: Vector3 = pre_vel if pre_vel.length_squared() > 0.01 else velocity
+	velocity = in_v.bounce(n) * 0.36 + n * 4.5
+	_cam_shake = clampf(impact_speed / 24.0, 0.35, 1.0)
+
+	var dmg: float = clampf((impact_speed - 10.0) * 3.8, 8.0, 160.0)
+	hull = maxf(0.0, hull - dmg)
+	var sev: String = VehicleCrashFX.compute_severity(impact_speed, false, hull)
+	var p_dmg: float = VehicleCrashFX.compute_pilot_damage(impact_speed, false, hull)
+
+	if is_inside_tree():
+		var parent_n: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+		VehicleCrashFX.spawn_impact_vfx(parent_n, hit_pos, sev)
+	if sev == "hard" or hull < max_hull * 0.55:
+		VehicleCrashFX.attach_fire_plume(self, Vector3(0.0, 0.65, 0.0))
+	AudioDirector.play_sfx("ship_explosion", -3.0 if sev != "catastrophic" else 0.0, 0.06)
+
+	if p_dmg > 0.0:
+		pilot_impact_damage.emit(p_dmg, sev == "catastrophic")
+	if sev == "catastrophic":
+		is_destroyed = true
+		pilot_active = false
+		vehicle_destroyed.emit(true)
+	return {"severity": sev, "hull_damage": dmg, "pilot_damage": p_dmg}
+
+
+func _physics_process(delta: float) -> void:
+	if _crash_cooldown > 0.0:
+		_crash_cooldown = maxf(0.0, _crash_cooldown - delta)
+	if _fire_cd > 0.0:
+		_fire_cd = maxf(0.0, _fire_cd - delta)
+	if _cam_shake > 0.0:
+		_cam_shake = maxf(0.0, _cam_shake - delta * 4.0)
+
+	if is_destroyed:
+		return
+
+	var target_h: float = float(vehicle_spec.get("hover_height", 1.15))
+	var hw: float = float(vehicle_spec.get("half_w", 0.55))
+	var hl: float = float(vehicle_spec.get("half_l", 1.45))
+
+	# 4-Corner raycast repulsor hover cushion (max hop clearance capped so speeders stay ground-bound!)
+	var space := get_world_3d().direct_space_state
+	var hits: int = 0
+	var avg_dist: float = 0.0
+	var avg_n := Vector3.ZERO
+	for corner in [Vector3(-hw, 0.3, -hl), Vector3(hw, 0.3, -hl), Vector3(-hw, 0.3, hl), Vector3(hw, 0.3, hl)]:
+		var orig: Vector3 = global_transform * corner
+		var q := PhysicsRayQueryParameters3D.create(orig, orig + Vector3(0.0, -(target_h + 2.4), 0.0))
+		q.collision_mask = 1 << 0
+		q.exclude = [get_rid()]
+		var h: Dictionary = space.intersect_ray(q)
+		if not h.is_empty():
+			hits += 1
+			avg_dist += orig.y - (h["position"] as Vector3).y - 0.3
+			avg_n += h["normal"]
+
+	if hits > 0:
+		current_clearance = avg_dist / float(hits)
+		grounded = current_clearance <= target_h + 0.85
+		avg_n = (avg_n / float(hits)).normalized()
+		var lift: float = compute_hover_force(current_clearance, velocity.y, target_h)
+		velocity.y += (lift - 18.0 + 18.0) * delta if current_clearance < target_h + 1.1 else -18.0 * delta
+		if current_clearance < target_h * 0.45:
+			velocity.y = maxf(velocity.y, 2.5)
+	else:
+		grounded = false
+		current_clearance = 9.0
+		velocity.y -= 18.0 * delta
+
+	var boosting: bool = false
+	if pilot_active and not controls_locked:
+		var fwd_in: float = Input.get_axis("move_back", "move_forward")
+		var turn_in: float = Input.get_axis("move_right", "move_left") * 1.15 + _yaw_input
+		_yaw_input = move_toward(_yaw_input, 0.0, delta * 9.0)
+		var turn_rate: float = float(vehicle_spec.get("turn_rate", 2.4))
+		rotation.y += turn_in * turn_rate * delta
+
+		boosting = Input.is_action_pressed("sprint") and boost_fuel > 4.0 and fwd_in > 0.0
+		if boosting:
+			boost_fuel = maxf(0.0, boost_fuel - 26.0 * delta)
+		else:
+			boost_fuel = minf(100.0, boost_fuel + 18.0 * delta)
+
+		var spd_cap: float = (float(vehicle_spec.get("boost_speed", 46.0)) if boosting else float(vehicle_spec.get("max_speed", 30.0))) * upgrade_speed_mult
+		var wish_v: Vector3 = (-global_basis.z) * (fwd_in * spd_cap)
+		velocity.x = lerpf(velocity.x, wish_v.x, 1.0 - exp(-5.0 * delta))
+		velocity.z = lerpf(velocity.z, wish_v.z, 1.0 - exp(-5.0 * delta))
+
+		# Short repulsor hop ONLY (capped at 2.6m clearance — never flies to space!)
+		if Input.is_action_just_pressed("jump") and current_clearance <= target_h + 0.65:
+			velocity.y = 5.4
+		if current_clearance > 2.6 and velocity.y > 0.0:
+			velocity.y = minf(velocity.y, 0.0)
+
+		var target_bank: float = clampf(-turn_in * deg_to_rad(float(vehicle_spec.get("bank_angle", 20.0))), -0.6, 0.6)
+		_bank_rad = lerpf(_bank_rad, target_bank, 1.0 - exp(-8.0 * delta))
+		if _model_root != null:
+			_model_root.rotation.z = _bank_rad
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, 9.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
+		if _model_root != null:
+			_model_root.rotation.z = lerpf(_model_root.rotation.z, 0.0, 1.0 - exp(-8.0 * delta))
+
+	if _thruster_fx != null:
+		_thruster_fx.emitting = pilot_active and (Vector2(velocity.x, velocity.z).length() > 3.5 or boosting)
+
+	if _chase_cam != null and pilot_active:
+		_chase_cam.fov = lerpf(_chase_cam.fov, 86.0 if boosting else 72.0, 1.0 - exp(-6.0 * delta))
+		_chase_cam.h_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16
+		_chase_cam.v_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16
+
+	var pre_vel: Vector3 = velocity
+	move_and_slide()
+	for ci in get_slide_collision_count():
+		var col: KinematicCollision3D = get_slide_collision(ci)
+		var cn: Vector3 = col.get_normal()
+		if cn.y > 0.72:
+			continue
+		var impact_spd: float = maxf(0.0, -pre_vel.dot(cn))
+		if _crash_cooldown <= 0.0 and impact_spd >= 11.5:
+			apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
+			break

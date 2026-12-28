@@ -155,6 +155,7 @@ func _ready() -> void:
 	_refresh_derived_stats(true)
 	GameEvents.request_shake.connect(add_trauma)
 	GameEvents.blueprint_equipped.connect(_on_blueprint_equipped)
+	GameEvents.modular_loadout_applied.connect(_on_modular_loadout_applied)
 	_emit_ui_state()
 	_emit_progression_state()
 	call_deferred("_ensure_mouse_captured")
@@ -1244,6 +1245,31 @@ func _physics_process(delta: float) -> void:
 
 func _on_blueprint_equipped(_cat: String, bp_dict: Dictionary, _stats: Dictionary) -> void:
 	equip_custom_blueprint(bp_dict, true)
+
+
+func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionary) -> void:
+	match cat:
+		"weapon":
+			var kind: String = str(sd.get("kind", "blaster"))
+			_custom_weapon_kind = kind
+			_custom_dps_mult = clampf(maxf(20.0, float(sd.get("dps", 28.0))) / 30.0, 0.75, 3.2)
+			_custom_crit_bonus = float(sd.get("crit_bonus", 0.0))
+			var wm: PackedStringArray = sd.get("weapon_mods", PackedStringArray())
+			_custom_stun_bolts = wm.has("stun")
+			_custom_overcharge = wm.has("overcharge")
+			switch_weapon(WeaponMode.LIGHTSABER if kind == "lightsaber" else WeaponMode.BLASTER)
+			GameEvents.toast_message.emit("Modular %s equipped (%.0f DPS)" % [str(loadout.get("name", "Weapon")), float(sd.get("dps", 28.0))])
+		"helmet":
+			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
+			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
+			GameEvents.toast_message.emit("Modular helmet '%s' equipped" % str(loadout.get("name", "Helmet")))
+		"armor":
+			equipped_gadgets = sd.get("armor_gadgets", PackedStringArray())
+			stats.remove_source("custom_armor")
+			stats.add_modifier("custom_armor", "max_hp", "add", float(sd.get("armor_hp_bonus", 0.0)))
+			_refresh_derived_stats(false)
+			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
+			GameEvents.toast_message.emit("Modular armor '%s' equipped" % str(loadout.get("name", "Armor")))
 
 
 func _build_gear_record(bp_dict: Dictionary, stats_dict: Dictionary) -> Dictionary:
