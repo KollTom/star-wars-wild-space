@@ -17,6 +17,7 @@ func _initialize() -> void:
 	failed += await _check_main_menu()
 	failed += await _check_blueprint_studio()
 	failed += await _check_flight_hud()
+	failed += await _check_galaxy_map_and_settings()
 	print("UI layout checks failed: %d" % failed)
 	quit(1 if failed > 0 else 0)
 
@@ -164,5 +165,48 @@ func _check_flight_hud() -> int:
 			if not screen.encloses(gr):
 				fails += 1
 				push_error("FAIL FlightHUD %s off-screen at %s: %s" % [c.name, sz, gr])
+		vp.free()
+	return fails
+
+
+func _check_galaxy_map_and_settings() -> int:
+	var fails: int = 0
+	var gmap_cls := load("res://scripts/flight/galaxy_map.gd") as GDScript
+	var sp_cls := load("res://scripts/ui/settings_panel.gd") as GDScript
+	if gmap_cls == null or sp_cls == null:
+		push_error("FAIL galaxy_map.gd or settings_panel.gd missing")
+		return 1
+	for sz in SIZES:
+		var vp := SubViewport.new()
+		vp.size = sz
+		root.add_child(vp)
+		var gmap := gmap_cls.new() as Control
+		vp.add_child(gmap)
+		await process_frame
+		await process_frame
+		gmap.call("grab_initial_focus")
+		var screen := Rect2(Vector2.ZERO, Vector2(sz)).grow(2.0)
+		for node in gmap.find_children("*", "Control", true, false):
+			var c := node as Control
+			if not c.is_visible_in_tree():
+				continue
+			var gr: Rect2 = c.get_global_rect()
+			if gr.size.x < 1.0 or gr.size.y < 1.0:
+				continue
+			if not screen.encloses(gr):
+				fails += 1
+				push_error("FAIL GalaxyMap %s off-screen at %s: %s" % [c.name, sz, gr])
+		gmap.free()
+
+		var sp := sp_cls.new() as Control
+		var cc := CenterContainer.new()
+		cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		vp.add_child(cc)
+		cc.add_child(sp)
+		await process_frame
+		await process_frame
+		if not screen.encloses(sp.get_global_rect()):
+			fails += 1
+			push_error("FAIL SettingsPanel off-screen at %s: %s" % [sz, sp.get_global_rect()])
 		vp.free()
 	return fails

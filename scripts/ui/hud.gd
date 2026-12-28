@@ -38,6 +38,7 @@ var _hit_marker_timer: float = 0.0
 var _controls_drawer: PanelContainer
 var _pause_backdrop: ColorRect
 var _pause_panel: PanelContainer
+var _pause_settings: SettingsPanel
 var _pause_resume_btn: Button
 var _pause_code_row: HBoxContainer
 var _pause_code_lbl: Label
@@ -550,6 +551,14 @@ func _build_ui() -> void:
 	cam_btn.pressed.connect(_on_toggle_cam)
 	pv.add_child(cam_btn)
 
+	var settings_btn := _make_menu_btn("Settings")
+	settings_btn.pressed.connect(func() -> void:
+		_pause_panel.visible = false
+		_pause_settings.sync_from_settings()
+		_pause_settings.visible = true
+		_pause_settings.grab_initial_focus())
+	pv.add_child(settings_btn)
+
 	var respawn_btn := _make_menu_btn("Return to Mos Vespera plaza")
 	respawn_btn.pressed.connect(_on_respawn)
 	pv.add_child(respawn_btn)
@@ -561,6 +570,16 @@ func _build_ui() -> void:
 	var quit_btn := _make_menu_btn("Quit")
 	quit_btn.pressed.connect(_on_quit)
 	pv.add_child(quit_btn)
+
+	_pause_settings = SettingsPanel.new()
+	_pause_settings.name = "GroundSettingsPanel"
+	_pause_settings.visible = false
+	_pause_settings.closed.connect(func() -> void:
+		_pause_settings.visible = false
+		_pause_panel.visible = true
+		if _pause_resume_btn != null:
+			_pause_resume_btn.grab_focus())
+	pcenter.add_child(_pause_settings)
 
 	_build_character_sheet()
 
@@ -697,6 +716,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pause_menu"):
 		if _sheet_open:
 			_set_sheet_open(false)
+		elif _paused and _pause_settings != null and _pause_settings.visible:
+			_pause_settings.visible = false
+			_pause_panel.visible = true
+			if _pause_resume_btn != null:
+				_pause_resume_btn.grab_focus()
 		else:
 			_set_paused(not _paused)
 
@@ -763,6 +787,9 @@ func _on_resources_changed(_res: Dictionary, _credits: int) -> void:
 func _set_paused(p: bool) -> void:
 	_paused = p
 	_pause_backdrop.visible = p
+	if not p and _pause_settings != null:
+		_pause_settings.visible = false
+		_pause_panel.visible = true
 	get_tree().paused = p
 	if p and _pause_resume_btn != null:
 		_pause_resume_btn.grab_focus()

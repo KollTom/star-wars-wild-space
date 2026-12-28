@@ -25,6 +25,7 @@ GameEvents="*res://scripts/autoload/game_events.gd"
 AudioDirector="*res://scripts/autoload/audio_director.gd"
 HitStopManager="*res://scripts/autoload/hit_stop_manager.gd"
 HolonetNet="*res://scripts/autoload/holonet_net.gd"
+GameSettings="*res://scripts/autoload/game_settings.gd"
 
 [display]
 

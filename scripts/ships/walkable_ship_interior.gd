@@ -17,10 +17,11 @@ var _studio: BlueprintStudio
 var _active_station: String = ""
 
 const STATIONS: Array[Dictionary] = [
-	{"id": "pilot", "pos": Vector3(0.0, 0.6, -4.4), "prompt": "Take pilot seat (launch to orbit)", "radius": 2.4},
-	{"id": "bacta", "pos": Vector3(2.95, 1.0, -1.85), "prompt": "Use bacta healing pod", "radius": 2.2},
-	{"id": "bench", "pos": Vector3(3.15, 0.8, 2.1), "prompt": "Onboard fabrication workbench", "radius": 2.4},
-	{"id": "ramp",  "pos": Vector3(0.0, 0.4, 7.6), "prompt": "Disembark to Mos Vespera", "radius": 2.6},
+	{"id": "pilot",  "pos": Vector3(0.0, 0.6, -4.4),  "prompt": "Take pilot seat (launch to orbit)", "radius": 2.4},
+	{"id": "turret", "pos": Vector3(0.0, 0.8, 0.2),   "prompt": "Enter turret station (gunner)",    "radius": 2.1},
+	{"id": "bacta",  "pos": Vector3(2.95, 1.0, -1.85), "prompt": "Use bacta healing pod",           "radius": 2.2},
+	{"id": "bench",  "pos": Vector3(3.15, 0.8, 2.1),   "prompt": "Onboard fabrication workbench",   "radius": 2.4},
+	{"id": "ramp",   "pos": Vector3(0.0, 0.4, 7.6),    "prompt": "Disembark to Mos Vespera",        "radius": 2.6},
 ]
 
 
@@ -112,6 +113,12 @@ func _spawn_hero_and_ui() -> void:
 	GameEvents.toast_message.emit("Boarded ship — E at pilot seat to launch")
 
 
+func _equipped_ship_has_turrets() -> bool:
+	var sid: String = str(HolonetNet.active_hero.get("equipped_ship", "yt1300")) if HolonetNet != null else "yt1300"
+	var tlist: Array = ShipCatalog.get_spec(sid).get("turret_seats", [])
+	return not tlist.is_empty()
+
+
 func _process(_delta: float) -> void:
 	if _hero == null:
 		return
@@ -119,6 +126,8 @@ func _process(_delta: float) -> void:
 	var best_prompt: String = ""
 	var best_dist: float = 999.0
 	for s in STATIONS:
+		if str(s["id"]) == "turret" and not _equipped_ship_has_turrets():
+			continue
 		var d: float = _hero.global_position.distance_to(s["pos"])
 		if d <= float(s["radius"]) and d < best_dist:
 			best_dist = d
@@ -137,6 +146,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _active_station != "" and event.is_action_pressed("interact"):
 		match _active_station:
 			"pilot":
+				if HolonetNet != null:
+					HolonetNet.pending_orbit_seat_kind = "pilot"
+					HolonetNet.pending_orbit_turret_idx = -1
+				GameEvents.interact_prompt_changed.emit(false, "")
+				get_tree().change_scene_to_file("res://scenes/worlds/space/orbit_arena.tscn")
+			"turret":
+				if HolonetNet != null:
+					HolonetNet.pending_orbit_seat_kind = "turret"
+					HolonetNet.pending_orbit_turret_idx = 0
 				GameEvents.interact_prompt_changed.emit(false, "")
 				get_tree().change_scene_to_file("res://scenes/worlds/space/orbit_arena.tscn")
 			"bacta":

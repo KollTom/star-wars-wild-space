@@ -19,6 +19,10 @@ signal local_revived()
 signal blueprints_updated(blueprints: Array, err: String)
 signal voice_packet_received(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3)
 signal connection_status_changed(status_text: String, is_connected: bool)
+signal ship_crew_updated(crew: Dictionary)
+signal ship_state_received(pos: Vector3, rot: Quaternion, vel: Vector3, throttle: float, sfoils: bool)
+signal turret_aim_received(peer_id: int, seat_idx: int, yaw: float, pitch: float)
+signal turret_fire_received(peer_id: int, seat_idx: int, origin: Vector3, dir: Vector3)
 
 var is_server_mode: bool = false
 var is_offline_solo: bool = true
@@ -27,6 +31,9 @@ var active_account: Dictionary = {}
 var active_hero: Dictionary = {}
 var current_room_code: String = ""
 var current_room_peers: Dictionary[int, Dictionary] = {}
+var current_ship_crew: Dictionary = {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}
+var pending_orbit_seat_kind: String = "pilot"
+var pending_orbit_turret_idx: int = -1
 
 # Server-only authoritative state
 var _server_store: AccountStore
@@ -199,6 +206,30 @@ func delete_blueprint(bp_id: String) -> void:
 		blueprints_updated.emit(res.get("blueprints", []), str(res.get("error", "")))
 		return
 	rpc_delete_blueprint.rpc_id(1, bp_id)
+
+
+func request_claim_ship_seat(ship_id: String, seat_kind: String, seat_idx: int = -1) -> void:
+	if not is_online_coop():
+		return
+	rpc_claim_ship_seat.rpc_id(1, ship_id, seat_kind, seat_idx)
+
+
+func send_ship_state(pos: Vector3, rot: Quaternion, vel: Vector3, throttle: float, sfoils: bool) -> void:
+	if not is_online_coop():
+		return
+	rpc_ship_state_sync.rpc_id(1, pos, rot, vel, throttle, sfoils)
+
+
+func send_turret_aim(seat_idx: int, yaw: float, pitch: float) -> void:
+	if not is_online_coop():
+		return
+	rpc_turret_aim_sync.rpc_id(1, seat_idx, yaw, pitch)
+
+
+func send_turret_fire(seat_idx: int, origin: Vector3, dir: Vector3) -> void:
+	if not is_online_coop():
+		return
+	rpc_turret_fire.rpc_id(1, seat_idx, origin, dir)
 
 
 # =========================================================================
@@ -502,3 +533,67 @@ func rpc_blueprints_updated(bps: Array, err: String) -> void:
 	if active_account.has("username"):
 		active_account["blueprints"] = bps
 	blueprints_updated.emit(bps, err)
+
+
+@rpc("any_peer", "reliable")
+func rpc_claim_ship_seat(ship_id: String, seat_kind: String, seat_idx: int) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.claim_ship_seat(sender, ship_id, seat_kind, seat_idx)
+	var crew: Dictionary = res.get("crew", {})
+	for pid in _room_mgr.get_room_peers(sender, false):
+		rpc_ship_crew_updated.rpc_id(pid, crew)
+
+
+@rpc("any_peer", "reliable")
+func rpc_ship_crew_updated(crew: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	current_ship_crew = crew.duplicate(true)
+	ship_crew_updated.emit(current_ship_crew)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_ship_state_sync(pos: Vector3, rot: Quaternion, vel: Vector3, throttle: float, sfoils: bool) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_ship_state_relay.rpc_id(pid, pos, rot, vel, throttle, sfoils)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_ship_state_relay(pos: Vector3, rot: Quaternion, vel: Vector3, throttle: float, sfoils: bool) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	ship_state_received.emit(pos, rot, vel, throttle, sfoils)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_turret_aim_sync(seat_idx: int, yaw: float, pitch: float) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_turret_aim_relay.rpc_id(pid, sender, seat_idx, yaw, pitch)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_turret_aim_relay(peer_id: int, seat_idx: int, yaw: float, pitch: float) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	turret_aim_received.emit(peer_id, seat_idx, yaw, pitch)
+
+
+@rpc("any_peer", "reliable")
+func rpc_turret_fire(seat_idx: int, origin: Vector3, dir: Vector3) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_turret_fire_relay.rpc_id(pid, sender, seat_idx, origin, dir)
+
+
+@rpc("any_peer", "reliable")
+func rpc_turret_fire_relay(peer_id: int, seat_idx: int, origin: Vector3, dir: Vector3) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	turret_fire_received.emit(peer_id, seat_idx, origin, dir)

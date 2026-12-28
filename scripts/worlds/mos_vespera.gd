@@ -498,25 +498,76 @@ func _spawn_pad_ship_preview(ship_id: String) -> void:
 		_pad_ship_node = null
 	var spec: Dictionary = ShipCatalog.get_spec(ship_id)
 	var mpath: String = str(spec.get("model_path", ""))
+	var min_y: float = 0.0
+	var has_bounds: bool = false
+	var custom_bp_obj: VoxelBlueprintData = null
+
 	if ship_id.begins_with("custom:") and HolonetNet != null:
 		for bp_var in HolonetNet.get_blueprints():
 			var d: Dictionary = bp_var
 			if "custom:" + str(d.get("blueprint_id", "")) == ship_id:
-				var bp := VoxelBlueprintData.from_dict(d)
-				var mres: Dictionary = VoxelPlateMesher.build_mesh(bp)
+				custom_bp_obj = VoxelBlueprintData.from_dict(d)
+				var mres: Dictionary = VoxelPlateMesher.build_mesh(custom_bp_obj)
+				var root_custom := Node3D.new()
 				var mi := MeshInstance3D.new()
 				mi.mesh = mres["mesh"]
-				_pad_ship_node = mi
+				root_custom.add_child(mi)
+				var sb := StaticBody3D.new()
+				sb.name = "CustomShipSolidCollider"
+				sb.collision_layer = 1 << 0
+				sb.collision_mask = 0
+				for cinfo in (VoxelPlateMesher.build_compound_colliders(custom_bp_obj) as Array):
+					var cs := CollisionShape3D.new()
+					cs.shape = cinfo["shape"]
+					cs.position = cinfo["position"]
+					sb.add_child(cs)
+				root_custom.add_child(sb)
+				var b: AABB = mres["bounds"]
+				min_y = b.position.y
+				has_bounds = true
+				_pad_ship_node = root_custom
 				break
 	elif mpath != "" and ResourceLoader.exists(mpath):
 		var ps := load(mpath) as PackedScene
 		if ps != null:
 			_pad_ship_node = ps.instantiate() as Node3D
+
 	if _pad_ship_node != null:
 		_pad_ship_node.name = "ParkedShipPreview"
-		_pad_ship_node.position = Vector3(26.0, 2.35, 10.5)
+		_pad_ship_node.position = Vector3(26.0, 0.10, 10.5)
 		_pad_ship_node.rotation_degrees = Vector3(0.0, 125.0, 0.0)
 		add_child(_pad_ship_node)
+
+		if custom_bp_obj == null:
+			# Make every GLB ship mesh physically solid (walkable wings & hulls!) + compute exact flush bottom Y
+			var inv_root: Transform3D = _pad_ship_node.global_transform.affine_inverse()
+			for node in _pad_ship_node.find_children("*", "MeshInstance3D", true, false):
+				var mi := node as MeshInstance3D
+				if mi.mesh == null:
+					continue
+				var aabb: AABB = mi.get_aabb()
+				var to_local: Transform3D = inv_root * mi.global_transform
+				for cx in 2:
+					for cy in 2:
+						for cz in 2:
+							var corner := to_local * Vector3(
+								aabb.position.x + aabb.size.x * float(cx),
+								aabb.position.y + aabb.size.y * float(cy),
+								aabb.position.z + aabb.size.z * float(cz)
+							)
+							if not has_bounds or corner.y < min_y:
+								min_y = corner.y
+								has_bounds = true
+				mi.create_trimesh_collision()
+				for child in mi.get_children():
+					if child is StaticBody3D:
+						var sb_g := child as StaticBody3D
+						sb_g.collision_layer = 1 << 0
+						sb_g.collision_mask = 0
+
+		# Sit ship flush onto octagonal pad top surface (PAD_TOP_Y = 0.10)
+		var pad_top_y: float = 0.10
+		_pad_ship_node.position.y = pad_top_y - (min_y if has_bounds else 0.0) + 0.02
 
 
 func _cycle_pad_ship() -> void:

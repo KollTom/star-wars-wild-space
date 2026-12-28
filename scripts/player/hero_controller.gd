@@ -471,8 +471,10 @@ func _on_died() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		_yaw -= mm.screen_relative.x * mouse_sensitivity
-		_pitch = clampf(_pitch - mm.screen_relative.y * mouse_sensitivity, deg_to_rad(-75.0), deg_to_rad(56.0))
+		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
+		var sens: float = mouse_sensitivity * g_sens
+		_yaw -= mm.screen_relative.x * sens
+		_pitch = clampf(_pitch - mm.screen_relative.y * sens, deg_to_rad(-75.0), deg_to_rad(56.0))
 		if fp_rig != null:
 			fp_rig.add_sway(mm.screen_relative)
 		return

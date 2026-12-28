@@ -40,6 +40,11 @@ func create_room(host_peer_id: int, host_username: String, hero_data: Dictionary
 				"hero": hero_data.duplicate(true),
 			}
 		},
+		"ship_crew": {
+			"ship_id": "",
+			"pilot_peer_id": -1,
+			"turrets": {},
+		},
 	}
 	_rooms[code] = room
 	_peer_to_room[host_peer_id] = code
@@ -68,6 +73,7 @@ func join_room(code_raw: String, peer_id: int, username: String, hero_data: Dict
 
 
 func leave_room(peer_id: int) -> Dictionary:
+	release_ship_seat(peer_id)
 	if not _peer_to_room.has(peer_id):
 		return {"was_in_room": false, "code": "", "remaining_peers": PackedInt32Array()}
 	var code: String = _peer_to_room[peer_id]
@@ -120,6 +126,86 @@ func get_room_by_peer(peer_id: int) -> Dictionary:
 	return _public_room_info(_rooms[code])
 
 
+func claim_ship_seat(peer_id: int, ship_id: String, seat_kind: String, seat_idx: int = -1) -> Dictionary:
+	if not _peer_to_room.has(peer_id):
+		return {"ok": false, "error": "Not in a room", "crew": {}}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false, "error": "Room not found", "crew": {}}
+	var room: Dictionary = _rooms[code]
+	var crew: Dictionary = room.get("ship_crew", {"ship_id": "", "pilot_peer_id": -1, "turrets": {}})
+	var turrets: Dictionary = crew.get("turrets", {})
+
+	if seat_kind == "pilot":
+		var cur_pilot: int = int(crew.get("pilot_peer_id", -1))
+		if cur_pilot != -1 and cur_pilot != peer_id:
+			return {"ok": false, "error": "Pilot seat already occupied", "crew": crew.duplicate(true)}
+		# Remove peer from any turret seat they previously held
+		for k in turrets.keys():
+			if int(turrets[k]) == peer_id:
+				turrets.erase(k)
+		if str(crew.get("ship_id", "")) != ship_id and ship_id != "":
+			turrets.clear()
+		crew["ship_id"] = ship_id
+		crew["pilot_peer_id"] = peer_id
+		crew["turrets"] = turrets
+		room["ship_crew"] = crew
+		_rooms[code] = room
+		return {"ok": true, "error": "", "crew": crew.duplicate(true)}
+
+	if seat_kind == "turret":
+		var active_ship_id: String = str(crew.get("ship_id", ""))
+		if active_ship_id == "":
+			active_ship_id = ship_id
+			crew["ship_id"] = active_ship_id
+		var spec: Dictionary = ShipCatalog.get_spec(active_ship_id)
+		var tlist: Array = spec.get("turret_seats", [])
+		if tlist.is_empty():
+			return {"ok": false, "error": "This ship has no turret stations", "crew": crew.duplicate(true)}
+		if seat_idx < 0 or seat_idx >= tlist.size():
+			return {"ok": false, "error": "Invalid turret seat index", "crew": crew.duplicate(true)}
+		var occupant: int = int(turrets.get(seat_idx, -1))
+		if occupant != -1 and occupant != peer_id:
+			return {"ok": false, "error": "Turret seat already occupied", "crew": crew.duplicate(true)}
+		# Release previous seat held by this peer
+		if int(crew.get("pilot_peer_id", -1)) == peer_id:
+			crew["pilot_peer_id"] = -1
+		for k in turrets.keys():
+			if int(turrets[k]) == peer_id:
+				turrets.erase(k)
+		turrets[seat_idx] = peer_id
+		crew["turrets"] = turrets
+		room["ship_crew"] = crew
+		_rooms[code] = room
+		return {"ok": true, "error": "", "crew": crew.duplicate(true)}
+
+	return {"ok": false, "error": "Unknown seat kind", "crew": crew.duplicate(true)}
+
+
+func release_ship_seat(peer_id: int) -> Dictionary:
+	if not _peer_to_room.has(peer_id):
+		return {}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {}
+	var room: Dictionary = _rooms[code]
+	var crew: Dictionary = room.get("ship_crew", {"ship_id": "", "pilot_peer_id": -1, "turrets": {}})
+	var changed: bool = false
+	if int(crew.get("pilot_peer_id", -1)) == peer_id:
+		crew["pilot_peer_id"] = -1
+		changed = true
+	var turrets: Dictionary = crew.get("turrets", {})
+	for k in turrets.keys():
+		if int(turrets[k]) == peer_id:
+			turrets.erase(k)
+			changed = true
+	if changed:
+		crew["turrets"] = turrets
+		room["ship_crew"] = crew
+		_rooms[code] = room
+	return crew.duplicate(true)
+
+
 func get_room_count() -> int:
 	return _rooms.size()
 
@@ -138,4 +224,5 @@ func _public_room_info(room: Dictionary) -> Dictionary:
 		"host_peer_id": int(room["host_peer_id"]),
 		"planet": str(room["planet"]),
 		"peers": peer_list,
+		"ship_crew": (room.get("ship_crew", {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}) as Dictionary).duplicate(true),
 	}

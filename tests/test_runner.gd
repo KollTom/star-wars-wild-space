@@ -51,6 +51,12 @@ func run_all() -> void:
 		"test_ship_catalog_power_router_and_lead_computer",
 		"test_six_dof_ship_sfoils_and_custom_mesh",
 		"test_ai_starfighter_damage_and_explosion",
+		"test_game_settings_persistence_round_trip",
+		"test_six_dof_cockpit_unobstructed_layers_and_physics",
+		"test_ship_turret_station_gimbal_and_fire",
+		"test_room_manager_multicrew_turret_seats",
+		"test_solid_parked_ship_collider_and_flush_y",
+		"test_flight_hud_pause_and_galaxy_map",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -531,5 +537,133 @@ func test_ai_starfighter_damage_and_explosion() -> bool:
 	assert_true(bool(tie.call("apply_damage", 120.0)), "lethal hit destroys TIE")
 	assert_true(bool(tie.get("is_dead")), "TIE enters dead/respawn state")
 	tie.queue_free()
+	await process_frame
+	return true
+
+
+func test_game_settings_persistence_round_trip() -> bool:
+	var gs := root.get_node_or_null("GameSettings")
+	assert_true(gs != null, "GameSettings autoload registered")
+	var tmp_path: String = "user://test_settings_tmp.cfg"
+	gs.set("flight_sensitivity", 1.85)
+	gs.set("flight_invert_y", true)
+	gs.set("flight_auto_bank", false)
+	gs.set("ground_sensitivity", 1.35)
+	gs.set("music_volume", 0.40)
+	assert_eq(gs.call("save_settings", tmp_path), OK, "settings saved cleanly")
+	gs.set("flight_sensitivity", 0.5)
+	gs.set("flight_invert_y", false)
+	assert_true(bool(gs.call("load_settings", tmp_path)), "settings reloaded cleanly")
+	assert_true(absf(float(gs.get("flight_sensitivity")) - 1.85) < 0.01, "flight_sensitivity round-trips")
+	assert_eq(bool(gs.get("flight_invert_y")), true, "flight_invert_y round-trips")
+	assert_eq(bool(gs.get("flight_auto_bank")), false, "flight_auto_bank round-trips")
+	assert_true(absf(float(gs.get("music_volume")) - 0.40) < 0.01, "music_volume round-trips")
+	if FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+	gs.call("reset_defaults")
+	return true
+
+
+func test_six_dof_cockpit_unobstructed_layers_and_physics() -> bool:
+	var ps := load("res://scenes/ships/player_ship.tscn") as PackedScene
+	var ship := ps.instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	ship.call("load_ship_spec", cat.call("get_spec", "xwing"))
+	await process_frame
+
+	var c1p: Camera3D = ship.get("_cockpit_cam")
+	var c3p: Camera3D = ship.get("_chase_cam")
+	assert_eq(c1p.cull_mask & (1 << 2), 0, "1P cockpit camera excludes layer-3 opaque canopy meshes")
+	assert_true((c1p.cull_mask & (1 << 1)) != 0, "1P cockpit camera renders layer-2 cockpit struts")
+	assert_eq(c3p.cull_mask & (1 << 1), 0, "3P chase camera hides layer-2 cockpit struts")
+	var model_root: Node3D = ship.get("_model_root")
+	var canopy: VisualInstance3D = model_root.find_child("Canopy*", true, false) as VisualInstance3D
+	assert_true(canopy != null and canopy.layers == (1 << 2), "X-Wing opaque Canopy moved to layer 3 (unobstructed 1P)")
+
+	ship.call("toggle_camera")
+	assert_true(c1p.current, "1P cockpit camera activates on toggle")
+	assert_true((ship.get("_cockpit_frame") as Node3D).visible, "1P strut frame visible in cockpit mode")
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_ship_turret_station_gimbal_and_fire() -> bool:
+	var ts_cls := load("res://scripts/flight/ship_turret_station.gd") as GDScript
+	var ts := ts_cls.new() as Node3D
+	root.add_child(ts)
+	ts.call("configure", 0, {"label": "Dorsal Quad Turret", "pos": Vector3(0, 2.35, -0.4), "dir": 1})
+	ts.call("apply_remote_aim", 1.2, 99.0)
+	assert_true(float(ts.get("aim_pitch")) <= deg_to_rad(82.1), "dorsal turret clamps max upward pitch to 82 deg")
+	ts.call("apply_remote_aim", 0.5, -99.0)
+	assert_true(float(ts.get("aim_pitch")) >= deg_to_rad(-12.1), "dorsal turret clamps downward pitch to -12 deg")
+	assert_true(bool(ts.call("fire_turret")), "turret fires laser burst")
+	ts.queue_free()
+	await process_frame
+	return true
+
+
+func test_room_manager_multicrew_turret_seats() -> bool:
+	var rm_cls := load("res://scripts/server/room_manager.gd") as GDScript
+	var mgr: RefCounted = rm_cls.new()
+	var r: Dictionary = mgr.call("create_room", 1, "pilot", {"name": "Han"})
+	var code: String = str(r["code"])
+	mgr.call("join_room", code, 2, "gunner1", {"name": "Luke"})
+	mgr.call("join_room", code, 3, "gunner2", {"name": "Chewie"})
+	mgr.call("join_room", code, 4, "extra", {"name": "Leia"})
+
+	# YT-1300 accepts 1 pilot + 2 turret gunners!
+	assert_true(bool((mgr.call("claim_ship_seat", 1, "yt1300", "pilot", -1) as Dictionary)["ok"]), "pilot claims YT-1300")
+	assert_true(bool((mgr.call("claim_ship_seat", 2, "yt1300", "turret", 0) as Dictionary)["ok"]), "gunner 1 claims dorsal turret")
+	assert_true(bool((mgr.call("claim_ship_seat", 3, "yt1300", "turret", 1) as Dictionary)["ok"]), "gunner 2 claims ventral turret")
+	assert_eq(bool((mgr.call("claim_ship_seat", 4, "yt1300", "turret", 0) as Dictionary)["ok"]), false, "occupied turret rejects 3rd gunner")
+
+	# Disconnect releases seat cleanly
+	mgr.call("leave_room", 2)
+	assert_true(bool((mgr.call("claim_ship_seat", 4, "yt1300", "turret", 0) as Dictionary)["ok"]), "vacated turret can be claimed")
+
+	# X-Wing has NO turrets -> rejects turret claim
+	mgr.call("claim_ship_seat", 1, "xwing", "pilot", -1)
+	assert_eq(bool((mgr.call("claim_ship_seat", 3, "xwing", "turret", 0) as Dictionary)["ok"]), false, "X-Wing rejects turret claim")
+	return true
+
+
+func test_solid_parked_ship_collider_and_flush_y() -> bool:
+	var ps := load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene
+	var scene := ps.instantiate() as Node3D
+	root.add_child(scene)
+	await process_frame
+	await process_frame
+
+	var parked := scene.get("_pad_ship_node") as Node3D
+	assert_true(parked != null, "parked ship spawned on octagonal Shipyard Pad")
+	var bodies: Array = parked.find_children("*", "StaticBody3D", true, false)
+	assert_true(not bodies.is_empty(), "parked ship has solid StaticBody3D trimesh collider(s)")
+	assert_true(absf(parked.position.y) < 6.0, "parked ship Y computed cleanly relative to pad")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func test_flight_hud_pause_and_galaxy_map() -> bool:
+	var ps := load("res://scenes/flight/flight_hud.tscn") as PackedScene
+	var fhud := ps.instantiate() as CanvasLayer
+	root.add_child(fhud)
+	await process_frame
+
+	var gmap := fhud.get("_galaxy_map") as Control
+	assert_true(gmap != null, "FlightHUD uses GalaxyAstrogationMap")
+	gmap.call("select_planet", "ignis")
+	assert_eq(str(gmap.get("selected_planet")), "ignis", "GalaxyAstrogationMap selects Ignis Prime")
+
+	fhud.call("_set_paused", true)
+	assert_eq(paused, true, "FlightHUD pause freezes SceneTree")
+	assert_true((fhud.get("_pause_backdrop") as Control).visible, "FlightHUD Pause Menu visible")
+	fhud.call("_set_paused", false)
+	assert_eq(paused, false, "FlightHUD resume unfreezes SceneTree")
+	fhud.queue_free()
 	await process_frame
 	return true

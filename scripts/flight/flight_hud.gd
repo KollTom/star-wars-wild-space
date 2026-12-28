@@ -2,10 +2,13 @@ class_name FlightHUD
 extends CanvasLayer
 
 # /unslop Vintage Vector Starfighter HUD + 3D Spherical Holo-Radar SubViewport
-# + Target Lock Diamond & Crimson Lead Pip + M Galaxy Holo-Map + Hyperspace Jump Tunnel.
+# + Target Lock Diamond & Crimson Lead Pip + Galactic Astrogation Map + Escape Pause Menu & Settings.
 
 signal jump_planet_requested(planet_id: String)
 signal land_requested()
+signal switch_seat_requested()
+signal enter_cabin_requested()
+signal main_menu_requested()
 
 const COL_BG := Color(0.06, 0.058, 0.055, 0.72)
 const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.16)
@@ -20,15 +23,22 @@ var _root: Control
 var _vector_layer: Control
 var _loc_lbl: Label
 var _ship_lbl: Label
+var _seat_lbl: Label
 var _spd_lbl: Label
+var _hint_lbl: Label
 var _hdg_lbl: Label
 var _power_lbl: Label
 var _torp_lbl: Label
 var _hull_bar: ProgressBar
 var _shd_bar: ProgressBar
 var _bst_bar: ProgressBar
-var _map_backdrop: ColorRect
-var _map_close_btn: Button
+var _galaxy_map: GalaxyAstrogationMap
+var _pause_backdrop: ColorRect
+var _pause_panel: PanelContainer
+var _pause_settings: SettingsPanel
+var _pause_resume_btn: Button
+var _pause_seat_btn: Button
+var _pause_cabin_btn: Button
 var _hyperspace_rect: ColorRect
 var _hyperspace_mat: ShaderMaterial
 
@@ -36,14 +46,18 @@ var _hyperspace_mat: ShaderMaterial
 var _radar_vp: SubViewport
 var _radar_blips_root: Node3D
 var _ship_ref: SixDofShip
+var _active_cam_override: Camera3D
 var _telemetry: Dictionary = {}
 var _map_open: bool = false
+var _paused: bool = false
+var _is_turret_mode: bool = false
 var _toast_lbl: Label
 var _toast_timer: float = 0.0
 
 
 func _ready() -> void:
 	layer = 6
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui()
 	GameEvents.toast_message.connect(_show_toast)
 
@@ -52,11 +66,46 @@ func bind_ship(ship: SixDofShip) -> void:
 	_ship_ref = ship
 	if ship != null and not ship.flight_telemetry.is_connected(_on_telemetry):
 		ship.flight_telemetry.connect(_on_telemetry)
+	_refresh_pause_buttons()
 
 
-func set_planet_label(planet_name: String) -> void:
+func set_camera_override(cam: Camera3D) -> void:
+	_active_cam_override = cam
+
+
+func set_seat_mode(is_turret: bool, seat_label: String = "") -> void:
+	_is_turret_mode = is_turret
+	if _seat_lbl != null:
+		_seat_lbl.visible = is_turret
+		_seat_lbl.text = seat_label.to_upper() if seat_label != "" else "TURRET GUNNER"
+	if _hint_lbl != null:
+		if is_turret:
+			_hint_lbl.text = "Mouse Aim · LMB Fire · C Return to Pilot · M Map · Esc Menu"
+		else:
+			var has_turrets: bool = _ship_has_turrets()
+			_hint_lbl.text = ("W/S Thr · Q/E Roll · V Cam · C Turret · M Map · Esc Menu" if has_turrets else "W/S Thr · Q/E Roll · V Cam · X S-Foils · M Map · Esc Menu")
+
+
+func set_planet_label(planet_name: String, planet_id: String = "") -> void:
 	if _loc_lbl != null:
 		_loc_lbl.text = "%s · Orbit" % planet_name
+	if _galaxy_map != null and planet_id != "":
+		_galaxy_map.set_current_planet(planet_id)
+
+
+func _ship_has_turrets() -> bool:
+	if _ship_ref == null:
+		return false
+	var tlist: Array = _ship_ref.ship_spec.get("turret_seats", [])
+	return not tlist.is_empty()
+
+
+func _refresh_pause_buttons() -> void:
+	if _pause_seat_btn != null:
+		_pause_seat_btn.visible = _ship_has_turrets()
+		_pause_seat_btn.text = "Return to pilot seat" if _is_turret_mode else "Switch to turret seat"
+	if _pause_cabin_btn != null:
+		_pause_cabin_btn.visible = (_ship_ref != null and bool(_ship_ref.ship_spec.get("walkable", false)))
 
 
 func play_hyperspace_effect(duration: float = 2.2) -> void:
@@ -99,6 +148,22 @@ func _make_bar(col: Color, w: float, h: float) -> ProgressBar:
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fg)
 	return bar
+
+
+func _make_menu_btn(text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(248, 36)
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.add_theme_font_size_override("font_size", 13)
+	btn.add_theme_color_override("font_color", COL_INK)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_focus_color", Color.WHITE)
+	btn.add_theme_stylebox_override("normal", _make_style(Color(0.11, 0.105, 0.10, 0.90), COL_HAIRLINE, 6, 12))
+	btn.add_theme_stylebox_override("hover", _make_style(Color(0.17, 0.16, 0.145, 0.96), Color(0.92, 0.87, 0.79, 0.28), 6, 12))
+	btn.add_theme_stylebox_override("focus", _make_style(Color(0.18, 0.15, 0.11, 0.98), COL_ACCENT, 6, 12))
+	btn.add_theme_stylebox_override("pressed", _make_style(Color(0.18, 0.15, 0.11, 0.98), COL_ACCENT, 6, 12))
+	return btn
 
 
 func _build_ui() -> void:
@@ -178,13 +243,19 @@ func _build_ui() -> void:
 	_ship_lbl.add_theme_color_override("font_color", COL_INK)
 	top.add_child(_ship_lbl)
 
-	# Expand spacer
+	_seat_lbl = Label.new()
+	_seat_lbl.text = "DORSAL TURRET"
+	_seat_lbl.visible = false
+	_seat_lbl.add_theme_font_size_override("font_size", 11)
+	_seat_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	top.add_child(_seat_lbl)
+
 	var mid_sp := Control.new()
 	mid_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(mid_sp)
 
-	# BOTTOM ROW: Left flight data | Center 3D Spherical Holo-Radar | Right Hull/Shd/Power
+	# BOTTOM ROW
 	var bot := HBoxContainer.new()
 	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -202,19 +273,23 @@ func _build_ui() -> void:
 	_spd_lbl.text = "SPD 0 · THR 25% · ALT 80m"
 	_spd_lbl.add_theme_font_size_override("font_size", 12)
 	_spd_lbl.add_theme_color_override("font_color", COL_INK)
+	_spd_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_spd_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	bot_l.add_child(_spd_lbl)
 
 	_bst_bar = _make_bar(COL_ACCENT, 180.0, 5.0)
 	_bst_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	bot_l.add_child(_bst_bar)
 
-	var hint_l := Label.new()
-	hint_l.text = "W/S Thr · Q/E Roll · V Cam · X S-Foils · M Map · L Land"
-	hint_l.add_theme_font_size_override("font_size", 11)
-	hint_l.add_theme_color_override("font_color", COL_MUTED)
-	bot_l.add_child(hint_l)
+	_hint_lbl = Label.new()
+	_hint_lbl.text = "W/S Thr · Q/E Roll · V Cam · X S-Foils · M Map · Esc Menu"
+	_hint_lbl.add_theme_font_size_override("font_size", 11)
+	_hint_lbl.add_theme_color_override("font_color", COL_INK)
+	_hint_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	_hint_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	bot_l.add_child(_hint_lbl)
 
-	# CENTER: 3D Spherical Holographic Radar Orb (SubViewport)
+	# CENTER: 3D Spherical Holographic Radar Orb
 	var radar_holder := PanelContainer.new()
 	radar_holder.name = "SphericalRadarPanel"
 	radar_holder.custom_minimum_size = Vector2(124, 124)
@@ -234,7 +309,6 @@ func _build_ui() -> void:
 	_radar_vp.transparent_bg = true
 	_radar_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	rpc.add_child(_radar_vp)
-
 	_build_radar_world()
 
 	# RIGHT: Hull / Shield / Torpedoes / Power Router
@@ -277,13 +351,17 @@ func _build_ui() -> void:
 	_power_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_power_lbl.add_theme_font_size_override("font_size", 10)
 	_power_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_power_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.90))
+	_power_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	bot_r.add_child(_power_lbl)
 
 	_torp_lbl = Label.new()
 	_torp_lbl.text = "TORP: 6"
 	_torp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_torp_lbl.add_theme_font_size_override("font_size", 11)
-	_torp_lbl.add_theme_color_override("font_color", COL_MUTED)
+	_torp_lbl.add_theme_color_override("font_color", COL_INK)
+	_torp_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.90))
+	_torp_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	bot_r.add_child(_torp_lbl)
 
 	# Toast Banner
@@ -299,7 +377,19 @@ func _build_ui() -> void:
 	_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_toast_lbl)
 
-	_build_galaxy_map()
+	# Galactic Astrogation Map Modal
+	_galaxy_map = GalaxyAstrogationMap.new()
+	_galaxy_map.visible = false
+	_galaxy_map.jump_requested.connect(func(pid: String) -> void:
+		_set_map_open(false)
+		jump_planet_requested.emit(pid))
+	_galaxy_map.land_requested.connect(func() -> void:
+		_set_map_open(false)
+		land_requested.emit())
+	_galaxy_map.closed.connect(func() -> void: _set_map_open(false))
+	_root.add_child(_galaxy_map)
+
+	_build_pause_menu()
 
 
 func _build_radar_world() -> void:
@@ -344,81 +434,132 @@ func _build_radar_world() -> void:
 	_radar_vp.add_child(_radar_blips_root)
 
 
-func _build_galaxy_map() -> void:
-	_map_backdrop = ColorRect.new()
-	_map_backdrop.name = "GalaxyMapModal"
-	_map_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_map_backdrop.color = Color(0.03, 0.04, 0.06, 0.78)
-	_map_backdrop.visible = false
-	_root.add_child(_map_backdrop)
+func _build_pause_menu() -> void:
+	_pause_backdrop = ColorRect.new()
+	_pause_backdrop.name = "FlightPauseMenu"
+	_pause_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_backdrop.color = Color(0.035, 0.036, 0.042, 0.62)
+	_pause_backdrop.visible = false
+	_root.add_child(_pause_backdrop)
 
-	var cc := CenterContainer.new()
-	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_map_backdrop.add_child(cc)
+	var pcenter := CenterContainer.new()
+	pcenter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pcenter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_backdrop.add_child(pcenter)
 
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(460, 0)
-	panel.add_theme_stylebox_override("panel", _make_style(Color(0.07, 0.08, 0.10, 0.96), Color(0.28, 0.84, 1.0, 0.35), 10, 18))
-	cc.add_child(panel)
+	_pause_panel = PanelContainer.new()
+	_pause_panel.add_theme_stylebox_override("panel", _make_style(Color(0.085, 0.082, 0.078, 0.97), Color(0.92, 0.87, 0.79, 0.18), 10, 18))
+	pcenter.add_child(_pause_panel)
 
-	var mv := VBoxContainer.new()
-	mv.add_theme_constant_override("separation", 10)
-	panel.add_child(mv)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 8)
+	_pause_panel.add_child(pv)
 
-	var title := Label.new()
-	title.text = "Wild Space Astrogation Map"
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", COL_CYAN)
-	mv.add_child(title)
+	var ptitle := Label.new()
+	ptitle.text = "Paused — Flight"
+	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ptitle.add_theme_font_size_override("font_size", 18)
+	ptitle.add_theme_color_override("font_color", COL_INK)
+	pv.add_child(ptitle)
 
-	for pinfo in [
-		["kessara", "Kessara — Mos Vespera", "Twin-sun canyon spaceport · Moderate trade"],
-		["ignis", "Ignis Prime — Volcanic Foundry", "Obsidian magma rings · Beskar mining orbit"],
-		["virelia", "Virelia — Kyber Moon", "Mist-shrouded Force temple · Rare crystals"],
-	]:
-		var btn := Button.new()
-		btn.text = "%s  (%s)" % [pinfo[1], pinfo[2]]
-		btn.custom_minimum_size = Vector2(0, 38)
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var pid: String = pinfo[0]
-		btn.pressed.connect(func() -> void:
-			_set_map_open(false)
-			jump_planet_requested.emit(pid))
-		mv.add_child(btn)
+	_pause_resume_btn = _make_menu_btn("Resume flight")
+	_pause_resume_btn.pressed.connect(func() -> void: _set_paused(false))
+	pv.add_child(_pause_resume_btn)
 
-	var land_btn := Button.new()
-	land_btn.text = "Land at Mos Vespera Spaceport"
-	land_btn.custom_minimum_size = Vector2(0, 36)
+	var settings_btn := _make_menu_btn("Settings")
+	settings_btn.pressed.connect(func() -> void:
+		_pause_panel.visible = false
+		_pause_settings.sync_from_settings()
+		_pause_settings.visible = true
+		_pause_settings.grab_initial_focus())
+	pv.add_child(settings_btn)
+
+	_pause_seat_btn = _make_menu_btn("Switch to turret seat")
+	_pause_seat_btn.pressed.connect(func() -> void:
+		_set_paused(false)
+		switch_seat_requested.emit())
+	pv.add_child(_pause_seat_btn)
+
+	_pause_cabin_btn = _make_menu_btn("Enter ship cabin")
+	_pause_cabin_btn.pressed.connect(func() -> void:
+		_set_paused(false)
+		enter_cabin_requested.emit())
+	pv.add_child(_pause_cabin_btn)
+
+	var land_btn := _make_menu_btn("Land at Mos Vespera")
 	land_btn.pressed.connect(func() -> void:
-		_set_map_open(false)
+		_set_paused(false)
 		land_requested.emit())
-	mv.add_child(land_btn)
+	pv.add_child(land_btn)
 
-	_map_close_btn = Button.new()
-	_map_close_btn.text = "Close [M]"
-	_map_close_btn.pressed.connect(func() -> void: _set_map_open(false))
-	mv.add_child(_map_close_btn)
+	var menu_btn := _make_menu_btn("Main menu")
+	menu_btn.pressed.connect(func() -> void:
+		_set_paused(false)
+		main_menu_requested.emit())
+	pv.add_child(menu_btn)
+
+	var quit_btn := _make_menu_btn("Quit")
+	quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	pv.add_child(quit_btn)
+
+	_pause_settings = SettingsPanel.new()
+	_pause_settings.name = "FlightSettingsPanel"
+	_pause_settings.visible = false
+	_pause_settings.closed.connect(func() -> void:
+		_pause_settings.visible = false
+		_pause_panel.visible = true
+		if _pause_resume_btn != null:
+			_pause_resume_btn.grab_focus())
+	pcenter.add_child(_pause_settings)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("galaxy_map"):
+	if event.is_action_pressed("pause_menu"):
+		if _map_open:
+			_set_map_open(false)
+		elif _paused and _pause_settings != null and _pause_settings.visible:
+			_pause_settings.visible = false
+			_pause_panel.visible = true
+			if _pause_resume_btn != null:
+				_pause_resume_btn.grab_focus()
+		else:
+			_set_paused(not _paused)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("galaxy_map") and not _paused:
 		_set_map_open(not _map_open)
-	elif event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).physical_keycode == KEY_L:
+		get_viewport().set_input_as_handled()
+	elif not _paused and not _map_open and event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).physical_keycode == KEY_L:
 		land_requested.emit()
-	elif _map_open and event.is_action_pressed("pause_menu"):
-		_set_map_open(false)
+
+
+func _set_paused(p: bool) -> void:
+	_paused = p
+	if _pause_backdrop != null:
+		_pause_backdrop.visible = p
+	if not p and _pause_settings != null:
+		_pause_settings.visible = false
+		_pause_panel.visible = true
+	if p:
+		_refresh_pause_buttons()
+	if _ship_ref != null:
+		_ship_ref.controls_locked = p or _map_open or _is_turret_mode
+	get_tree().paused = p
+	if p and _pause_resume_btn != null:
+		_pause_resume_btn.grab_focus()
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (p or _map_open) else Input.MOUSE_MODE_CAPTURED
 
 
 func _set_map_open(open: bool) -> void:
 	_map_open = open
-	if _map_backdrop != null:
-		_map_backdrop.visible = open
+	if _galaxy_map != null:
+		_galaxy_map.visible = open
+		if open:
+			_galaxy_map.grab_initial_focus()
 	if _ship_ref != null:
-		_ship_ref.controls_locked = open
-	if open and _map_close_btn != null:
-		_map_close_btn.grab_focus()
+		_ship_ref.controls_locked = open or _paused or _is_turret_mode
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (open or _paused) else Input.MOUSE_MODE_CAPTURED
 
 
 func _on_telemetry(data: Dictionary) -> void:
@@ -443,23 +584,30 @@ func _draw_vectors() -> void:
 	var sz: Vector2 = _vector_layer.size
 	var ctr: Vector2 = sz * 0.5
 	var c_vec := Color(0.93, 0.90, 0.85, 0.55)
-	# Center boresight reticle
-	_vector_layer.draw_arc(ctr, 10.0, 0.0, TAU, 20, c_vec, 1.3)
-	_vector_layer.draw_line(ctr + Vector2(-22, 0), ctr + Vector2(-12, 0), c_vec, 1.4)
-	_vector_layer.draw_line(ctr + Vector2(12, 0), ctr + Vector2(22, 0), c_vec, 1.4)
+	if _is_turret_mode:
+		# Crisp gunner turret crosshair ring
+		_vector_layer.draw_arc(ctr, 22.0, 0.0, TAU, 32, Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.72), 1.6)
+		_vector_layer.draw_line(ctr + Vector2(-36, 0), ctr + Vector2(-12, 0), COL_ACCENT, 1.5)
+		_vector_layer.draw_line(ctr + Vector2(12, 0), ctr + Vector2(36, 0), COL_ACCENT, 1.5)
+		_vector_layer.draw_line(ctr + Vector2(0, -36), ctr + Vector2(0, -12), COL_ACCENT, 1.5)
+		_vector_layer.draw_line(ctr + Vector2(0, 12), ctr + Vector2(0, 36), COL_ACCENT, 1.5)
+		_vector_layer.draw_circle(ctr, 2.0, COL_ACCENT)
+	else:
+		_vector_layer.draw_arc(ctr, 10.0, 0.0, TAU, 20, c_vec, 1.3)
+		_vector_layer.draw_line(ctr + Vector2(-22, 0), ctr + Vector2(-12, 0), c_vec, 1.4)
+		_vector_layer.draw_line(ctr + Vector2(12, 0), ctr + Vector2(22, 0), c_vec, 1.4)
 
-	# Vintage Pitch Ladder lines
-	var pitch_deg: float = float(_telemetry.get("pitch_deg", 0.0))
-	for step_deg in [-20, -10, 0, 10, 20]:
-		var dy: float = (pitch_deg - float(step_deg)) * 3.2
-		if absf(dy) > 110.0:
-			continue
-		var w: float = 48.0 if step_deg == 0 else 28.0
-		_vector_layer.draw_line(ctr + Vector2(-w - 28, dy), ctr + Vector2(-28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
-		_vector_layer.draw_line(ctr + Vector2(28, dy), ctr + Vector2(w + 28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
+		var pitch_deg: float = float(_telemetry.get("pitch_deg", 0.0))
+		for step_deg in [-20, -10, 0, 10, 20]:
+			var dy: float = (pitch_deg - float(step_deg)) * 3.2
+			if absf(dy) > 110.0:
+				continue
+			var w: float = 48.0 if step_deg == 0 else 28.0
+			_vector_layer.draw_line(ctr + Vector2(-w - 28, dy), ctr + Vector2(-28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
+			_vector_layer.draw_line(ctr + Vector2(28, dy), ctr + Vector2(w + 28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
 
 	# Target Lock Diamond + Crimson Lead-Prediction Pip
-	var cam: Camera3D = get_viewport().get_camera_3d()
+	var cam: Camera3D = _active_cam_override if _active_cam_override != null else get_viewport().get_camera_3d()
 	if bool(_telemetry.get("has_target", false)) and cam != null:
 		var tgt: Node3D = _telemetry.get("target_node", null)
 		if tgt != null and is_instance_valid(tgt) and not cam.is_position_behind(tgt.global_position):
