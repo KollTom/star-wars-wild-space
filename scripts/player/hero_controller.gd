@@ -60,9 +60,15 @@ var _base_max_hp: float = 120.0
 var _custom_helmet_mesh: MeshInstance3D
 var _custom_armor_mesh: MeshInstance3D
 var _custom_weapon_mesh: MeshInstance3D
+var _custom_weapon_kind: String = ""  # "" | "blaster" | "lightsaber"
 var _custom_dps_mult: float = 1.0
 var _custom_fire_rate_mult: float = 1.0
 var _custom_crit_bonus: float = 0.0
+var stats: HeroStats = HeroStats.new()
+var equipped_ship_id: String = "yt1300"
+var _move_speed_mult: float = 1.0
+var _melee_mult: float = 1.0
+var _block_cost_mult: float = 1.0
 var _bacta_cooldown: float = 0.0
 var _pulse_cooldown: float = 0.0
 var _cloak_timer: float = 0.0
@@ -123,9 +129,11 @@ func _ready() -> void:
 	health.died.connect(_on_died)
 
 	_build_rig()
+	_refresh_derived_stats(true)
 	GameEvents.request_shake.connect(add_trauma)
 	GameEvents.blueprint_equipped.connect(_on_blueprint_equipped)
 	_emit_ui_state()
+	_emit_progression_state()
 
 
 func _build_rig() -> void:
@@ -305,33 +313,88 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 	var kyber_id: String = str(hero_data.get("kyber_id", "cobalt"))
 	var kcol: Color = AccountStore.get_kyber_color(kyber_id)
 
-	max_stamina = 100.0
+	stats.load_from_hero_dict(hero_data)
+	equipped_ship_id = str(hero_data.get("equipped_ship", "yt1300"))
+	stats.remove_source("archetype")
+	stats.remove_source("custom_armor")
+
 	stamina_regen_rate = 22.0
 	max_jetpack_fuel = 100.0
 	_force_push_bonus = 1.0
 	_blaster_cd_mult = 1.0
-	if health != null:
-		health.max_hp = 120.0
 
 	match arch:
 		"Force Exile":
-			max_stamina = 115.0
+			stats.add_modifier("archetype", "max_stamina", "add", 15.0)
 			_force_push_bonus = 1.25
 		"Slicer / Engineer":
 			stamina_regen_rate = 30.0
 		"Frontier Hunter":
-			if health != null:
-				health.max_hp = 140.0
+			stats.add_modifier("archetype", "max_hp", "add", 20.0)
 			_blaster_cd_mult = 0.78
 		"Ace Drifter":
 			max_jetpack_fuel = 125.0
 
-	stamina = max_stamina
+	_refresh_derived_stats(true)
 	jetpack_fuel = max_jetpack_fuel
-	if health != null:
-		health.reset()
 	_apply_saber_color(kcol)
 	_emit_ui_state()
+	_emit_progression_state()
+
+
+func _refresh_derived_stats(refill: bool = false) -> void:
+	var d: Dictionary = stats.get_derived()
+	_base_max_hp = float(d["max_hp"])
+	var prev_max_hp: float = health.max_hp if health != null else _base_max_hp
+	if health != null:
+		health.max_hp = _base_max_hp
+		if refill:
+			health.reset()
+		else:
+			health.hp = clampf(health.hp + maxf(0.0, _base_max_hp - prev_max_hp), 1.0, _base_max_hp)
+			health.health_changed.emit(health.hp, health.max_hp)
+	max_stamina = float(d["max_stamina"])
+	stamina = max_stamina if refill else minf(stamina, max_stamina)
+	_melee_mult = float(d["melee_mult"])
+	_block_cost_mult = float(d["block_cost_mult"])
+	_move_speed_mult = float(d["move_speed_mult"])
+
+
+func grant_reward(xp_amount: int, credits_amount: int = 0, resource_delta: Dictionary = {}, tag: String = "") -> Dictionary:
+	var xp_res: Dictionary = stats.grant_xp(xp_amount, tag)
+	if credits_amount > 0:
+		stats.credits += credits_amount
+	if not resource_delta.is_empty():
+		stats.add_resources(resource_delta)
+	if bool(xp_res["leveled_up"]):
+		_refresh_derived_stats(false)
+		GameEvents.hero_leveled_up.emit(int(xp_res["level"]), int(xp_res["unspent_points"]))
+		GameEvents.toast_message.emit("Level %d — +%d attribute points [Tab]" % [int(xp_res["level"]), int(xp_res["levels_gained"]) * HeroStats.POINTS_PER_LEVEL])
+	_emit_progression_state()
+	commit_hero_progress()
+	return xp_res
+
+
+func spend_attribute_point(attr_key: String) -> bool:
+	if not stats.spend_attribute_point(attr_key):
+		return false
+	_refresh_derived_stats(false)
+	_emit_progression_state()
+	commit_hero_progress()
+	return true
+
+
+func commit_hero_progress() -> void:
+	if HolonetNet == null:
+		return
+	var prog: Dictionary = stats.to_progress_dict()
+	prog["equipped_ship"] = equipped_ship_id
+	HolonetNet.save_hero_progress(prog)
+
+
+func _emit_progression_state() -> void:
+	GameEvents.hero_xp_changed.emit(stats.level, stats.xp, HeroStats.xp_to_next(stats.level), stats.unspent_points)
+	GameEvents.resources_changed.emit(stats.resources.duplicate(true), stats.credits)
 
 
 func _apply_saber_color(col: Color) -> void:
@@ -452,20 +515,32 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func switch_weapon(new_mode: WeaponMode) -> void:
 	if weapon_mode == new_mode:
+		_sync_weapon_visibility()
 		return
 	weapon_mode = new_mode
 	is_blocking = false
 	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER)
-	if saber_3p != null:
-		saber_3p.visible = use_saber
-		if use_saber and saber_3p.ignited and animator != null:
-			animator.play_action_oneshot(&"saber_ignite")
-	if blaster_3p != null:
-		blaster_3p.visible = not use_saber
+	_sync_weapon_visibility()
+	if use_saber and saber_3p != null and saber_3p.ignited and animator != null:
+		animator.play_action_oneshot(&"saber_ignite")
 	if fp_rig != null:
 		fp_rig.set_weapon_mode(int(weapon_mode))
 		fp_rig.set_blocking(false)
 	_emit_ui_state()
+
+
+func _sync_weapon_visibility() -> void:
+	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER)
+	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and _custom_weapon_mesh != null
+	var show_custom_blaster: bool = (not use_saber) and _custom_weapon_kind == "blaster" and _custom_weapon_mesh != null
+	if saber_3p != null:
+		saber_3p.visible = use_saber
+		if saber_3p.hilt_node != null:
+			saber_3p.hilt_node.visible = not show_custom_saber
+	if blaster_3p != null:
+		blaster_3p.visible = (not use_saber) and not show_custom_blaster
+	if _custom_weapon_mesh != null:
+		_custom_weapon_mesh.visible = show_custom_saber or show_custom_blaster
 
 
 func toggle_saber_ignition() -> void:
@@ -531,7 +606,7 @@ func _execute_saber_swing() -> void:
 	_attack_active_end = dur - active_dur
 	spend_stamina(14.0 if is_heavy else 8.0)
 	if saber_3p != null:
-		saber_3p.begin_swing(dmg, is_heavy)
+		saber_3p.begin_swing(dmg * _melee_mult * (_custom_dps_mult if _custom_weapon_kind == "lightsaber" else 1.0), is_heavy)
 	if animator != null:
 		var h_spd: float = Vector2(velocity.x, velocity.z).length()
 		var use_fullbody: bool = is_heavy or (is_on_floor() and h_spd < 1.6)
@@ -630,7 +705,8 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 	if is_perfect:
 		stamina = minf(max_stamina, stamina + 12.0)
 	else:
-		var block_cost: float = 7.0 if equipped_gadgets.has("buckler") else 16.0
+		var base_block: float = 7.0 if equipped_gadgets.has("buckler") else 16.0
+		var block_cost: float = base_block * _block_cost_mult
 		spend_stamina(block_cost)
 		if stamina <= 0.0:
 			is_blocking = false
@@ -862,7 +938,7 @@ func _physics_process(delta: float) -> void:
 		if _slide_timer <= 0.0 or not is_on_floor():
 			is_sliding = false
 	else:
-		var speed_tgt: float = CROUCH_SPEED if is_crouching else (SPRINT_SPEED if want_sprint else WALK_SPEED)
+		var speed_tgt: float = (CROUCH_SPEED if is_crouching else (SPRINT_SPEED if want_sprint else WALK_SPEED)) * _move_speed_mult
 		if is_blocking:
 			speed_tgt *= 0.62
 		var horiz := Vector2(velocity.x, velocity.z)
@@ -940,15 +1016,15 @@ func _on_blueprint_equipped(cat: String, bp_dict: Dictionary, _stats: Dictionary
 func equip_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
 	var bp := VoxelBlueprintData.from_dict(bp_dict)
 	var mres: Dictionary = VoxelPlateMesher.build_mesh(bp)
-	var stats: Dictionary = CoreGraphSolver.solve(bp)
+	var stats_dict: Dictionary = CoreGraphSolver.solve(bp)
 	var mesh: ArrayMesh = mres["mesh"]
 	var cat: String = bp.category
 
 	if model_root == null:
-		return stats
+		return stats_dict
 	var skels := model_root.find_children("*", "Skeleton3D", true, false)
 	if skels.is_empty():
-		return stats
+		return stats_dict
 	var skel := skels[0] as Skeleton3D
 
 	match cat:
@@ -966,7 +1042,7 @@ func equip_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
 			_custom_helmet_mesh.position = Vector3(0.0, 0.14, 0.02)
 			_custom_helmet_mesh.layers = 1 << 2
 			att.add_child(_custom_helmet_mesh)
-			equipped_hud_chips = stats["hud_chips"]
+			equipped_hud_chips = stats_dict["hud_chips"]
 			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
 			GameEvents.toast_message.emit("Equipped helmet '%s'" % bp.name)
 
@@ -984,36 +1060,50 @@ func equip_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
 			_custom_armor_mesh.position = Vector3(0.0, 0.08, 0.0)
 			_custom_armor_mesh.layers = 1 << 2
 			att_a.add_child(_custom_armor_mesh)
-			equipped_gadgets = stats["armor_gadgets"]
-			var bonus: float = float(stats["armor_hp_bonus"])
-			if health != null:
-				health.max_hp = _base_max_hp + bonus
-				health.hp = minf(health.max_hp, health.hp + bonus)
-				health.health_changed.emit(health.hp, health.max_hp)
+			equipped_gadgets = stats_solved_gadgets(stats_dict)
+			var bonus: float = float(stats_dict["armor_hp_bonus"])
+			stats.remove_source("custom_armor")
+			stats.add_modifier("custom_armor", "max_hp", "add", bonus)
+			_refresh_derived_stats(false)
 			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
 			GameEvents.toast_message.emit("Equipped armor '%s' (+%.0f HP)" % [bp.name, bonus])
 
 		"weapon":
 			if _custom_weapon_mesh != null:
 				_custom_weapon_mesh.queue_free()
+				_custom_weapon_mesh = null
+			var w_kind: String = str(stats_dict["weapon_kind"])
+			if w_kind == "none":
+				w_kind = "blaster"
+			_custom_weapon_kind = w_kind
 			var att_w := skel.get_node_or_null("WeaponSocketAttachment") as BoneAttachment3D
 			if att_w != null:
 				_custom_weapon_mesh = MeshInstance3D.new()
+				_custom_weapon_mesh.name = "CustomWeapon3P"
 				_custom_weapon_mesh.mesh = mesh
 				_custom_weapon_mesh.layers = 1 << 2
+				# Custom voxel weapons extend along +Y in grid space; align barrel to match hand socket (-Z/+Y)
+				_custom_weapon_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0) if w_kind == "blaster" else Vector3.ZERO
 				att_w.add_child(_custom_weapon_mesh)
-			_custom_dps_mult = clampf(maxf(20.0, float(stats["dps"])) / 34.0, 0.7, 3.0)
-			_custom_fire_rate_mult = clampf(float(stats["fire_rate"]), 0.6, 2.5)
-			_custom_crit_bonus = float(stats["crit_bonus"])
-			if str(stats["weapon_kind"]) == "blaster":
+			if fp_rig != null:
+				fp_rig.set_custom_weapon_mesh(mesh, w_kind)
+			_custom_dps_mult = clampf(maxf(20.0, float(stats_dict["dps"])) / 34.0, 0.7, 3.0)
+			_custom_fire_rate_mult = clampf(float(stats_dict["fire_rate"]), 0.6, 2.5)
+			_custom_crit_bonus = float(stats_dict["crit_bonus"])
+			if w_kind == "blaster":
 				switch_weapon(WeaponMode.BLASTER)
 			else:
 				switch_weapon(WeaponMode.LIGHTSABER)
+			_sync_weapon_visibility()
 			GameEvents.toast_message.emit("Equipped weapon '%s'" % bp.name)
 		_:
 			GameEvents.toast_message.emit("Fabricated '%s' saved to blueprint locker" % bp.name)
 
-	return stats
+	return stats_dict
+
+
+func stats_solved_gadgets(solved: Dictionary) -> PackedStringArray:
+	return solved["armor_gadgets"]
 
 
 func trigger_sensor_pulse() -> void:

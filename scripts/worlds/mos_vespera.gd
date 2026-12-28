@@ -30,6 +30,7 @@ func _ready() -> void:
 	_build_ground_and_courtyard()
 	_place_architecture_and_props()
 	_place_cantina_holos()
+	_spawn_salvage_crates()
 	_spawn_npcs_and_enemies()
 	_spawn_player_and_hud()
 	_place_workbench_and_studio()
@@ -380,6 +381,20 @@ func _spawn_player_and_hud() -> void:
 		GameEvents.session_info_changed.emit("Offline", "", 1)
 
 
+func _spawn_salvage_crates() -> void:
+	for info in [
+		[Vector3(6.8, 0.0, 8.6), "bazaar crate", 0],
+		[Vector3(-7.6, 0.0, -21.0), "canyon supply", 0],
+		[Vector3(9.4, 0.0, -24.5), "imperial cache", 1],
+		[Vector3(16.8, 0.0, -1.2), "docking crate", 1],
+	]:
+		var sc := SalvageCrate.new()
+		sc.position = info[0]
+		sc.crate_label = info[1]
+		sc.loot_tier = int(info[2])
+		add_child(sc)
+
+
 func _place_workbench_and_studio() -> void:
 	_workbench = WORKBENCH_SCENE.instantiate() as FabricationWorkbench
 	_workbench.name = "FabricationWorkbench"
@@ -394,6 +409,8 @@ func _place_workbench_and_studio() -> void:
 	_studio.studio_closed.connect(_on_studio_closed)
 	_studio.fabricate_requested.connect(_on_studio_fabricate)
 	add_child(_studio)
+	if _hero != null:
+		_studio.set_hero(_hero)
 
 
 func _unhandled_input(event: InputEvent) -> void:

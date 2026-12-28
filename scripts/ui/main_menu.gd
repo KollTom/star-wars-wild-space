@@ -31,6 +31,11 @@ var _hero_name_edit: LineEdit
 var _arch_opt: OptionButton
 var _arch_desc_lbl: Label
 var _kyber_opt: OptionButton
+var _preset_buttons: Array[Button] = []
+var _attr_vals: Dictionary = {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 8}
+var _attr_val_labels: Dictionary = {}
+var _attr_pool_lbl: Label
+var _attr_preview_lbl: Label
 var _invite_edit: LineEdit
 var _offline_btn: Button
 var _coop_create_btn: Button
@@ -252,10 +257,10 @@ func _build_ui() -> void:
 	back_btn.pressed.connect(_on_back_to_connect)
 	_roster_section.add_child(back_btn)
 
-	# ---- SECTION 3: Create Locked Hero ----
+	# ---- SECTION 3: Create Locked Hero (5 Presets + 13-pt Buy) ----
 	_create_section = VBoxContainer.new()
 	_create_section.visible = false
-	_create_section.add_theme_constant_override("separation", 10)
+	_create_section.add_theme_constant_override("separation", 8)
 	card_v.add_child(_create_section)
 
 	var cr_title := Label.new()
@@ -264,43 +269,123 @@ func _build_ui() -> void:
 	cr_title.add_theme_color_override("font_color", COL_INK)
 	_create_section.add_child(cr_title)
 
+	var cr_scroll := ScrollContainer.new()
+	cr_scroll.custom_minimum_size = Vector2(0, 320)
+	cr_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_create_section.add_child(cr_scroll)
+
+	var cr_inner := VBoxContainer.new()
+	cr_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_inner.add_theme_constant_override("separation", 7)
+	cr_scroll.add_child(cr_inner)
+
+	var preset_lbl := Label.new()
+	preset_lbl.text = "Presets (1-click fill)"
+	preset_lbl.add_theme_font_size_override("font_size", 11)
+	preset_lbl.add_theme_color_override("font_color", COL_MUTED)
+	cr_inner.add_child(preset_lbl)
+
+	var preset_grid := GridContainer.new()
+	preset_grid.columns = 2
+	preset_grid.add_theme_constant_override("h_separation", 6)
+	preset_grid.add_theme_constant_override("v_separation", 4)
+	cr_inner.add_child(preset_grid)
+	for p_dict in HeroStats.PRESETS:
+		var pb := _make_btn(str(p_dict["name"]))
+		pb.custom_minimum_size = Vector2(0, 28)
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pb.tooltip_text = "%s — %s" % [str(p_dict["archetype"]), str(p_dict["summary"])]
+		var pid: String = str(p_dict["id"])
+		pb.pressed.connect(func() -> void: _apply_preset(pid))
+		preset_grid.add_child(pb)
+		_preset_buttons.append(pb)
+
 	_hero_name_edit = _make_input("Hero name")
-	_create_section.add_child(_hero_name_edit)
+	cr_inner.add_child(_hero_name_edit)
 
 	_arch_opt = OptionButton.new()
-	_arch_opt.custom_minimum_size = Vector2(0, 34)
+	_arch_opt.custom_minimum_size = Vector2(0, 32)
 	for arch in AccountStore.VALID_ARCHETYPES:
 		_arch_opt.add_item(arch)
 	_arch_opt.item_selected.connect(_on_arch_selected)
-	_create_section.add_child(_arch_opt)
+	cr_inner.add_child(_arch_opt)
 
 	_arch_desc_lbl = Label.new()
 	_arch_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_arch_desc_lbl.add_theme_font_size_override("font_size", 11)
 	_arch_desc_lbl.add_theme_color_override("font_color", COL_MUTED)
-	_create_section.add_child(_arch_desc_lbl)
+	cr_inner.add_child(_arch_desc_lbl)
 	_on_arch_selected(0)
 
 	_kyber_opt = OptionButton.new()
-	_kyber_opt.custom_minimum_size = Vector2(0, 34)
+	_kyber_opt.custom_minimum_size = Vector2(0, 32)
 	for kid in ["cobalt", "viridian", "amber", "ivory"]:
 		_kyber_opt.add_item("Kyber: " + kid.capitalize())
 		_kyber_opt.set_item_metadata(_kyber_opt.item_count - 1, kid)
-	_create_section.add_child(_kyber_opt)
+	cr_inner.add_child(_kyber_opt)
+
+	_attr_pool_lbl = Label.new()
+	_attr_pool_lbl.add_theme_font_size_override("font_size", 11)
+	_attr_pool_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	cr_inner.add_child(_attr_pool_lbl)
+
+	for ak in HeroStats.ATTR_KEYS:
+		var arow := HBoxContainer.new()
+		arow.add_theme_constant_override("separation", 6)
+		cr_inner.add_child(arow)
+
+		var albl := Label.new()
+		albl.text = str(HeroStats.ATTR_LABELS[ak])
+		albl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		albl.add_theme_font_size_override("font_size", 12)
+		albl.add_theme_color_override("font_color", COL_INK)
+		arow.add_child(albl)
+
+		var ak_cap: String = str(ak)
+		var minus_b := _make_btn("-")
+		minus_b.custom_minimum_size = Vector2(30, 26)
+		minus_b.pressed.connect(func() -> void: _adjust_attr(ak_cap, -1))
+		arow.add_child(minus_b)
+
+		var vlbl := Label.new()
+		vlbl.custom_minimum_size = Vector2(24, 0)
+		vlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vlbl.add_theme_font_size_override("font_size", 12)
+		vlbl.add_theme_color_override("font_color", COL_INK)
+		arow.add_child(vlbl)
+		_attr_val_labels[ak_cap] = vlbl
+
+		var plus_b := _make_btn("+")
+		plus_b.custom_minimum_size = Vector2(30, 26)
+		plus_b.pressed.connect(func() -> void: _adjust_attr(ak_cap, 1))
+		arow.add_child(plus_b)
+
+	_attr_preview_lbl = Label.new()
+	_attr_preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_attr_preview_lbl.add_theme_font_size_override("font_size", 11)
+	_attr_preview_lbl.add_theme_color_override("font_color", COL_MUTED)
+	cr_inner.add_child(_attr_preview_lbl)
 
 	var lock_note := Label.new()
 	lock_note.text = "Archetype is permanently locked to this hero slot"
 	lock_note.add_theme_font_size_override("font_size", 11)
 	lock_note.add_theme_color_override("font_color", COL_ACCENT)
-	_create_section.add_child(lock_note)
+	cr_inner.add_child(lock_note)
+	_refresh_attr_ui()
+
+	var cr_btns := HBoxContainer.new()
+	cr_btns.add_theme_constant_override("separation", 8)
+	_create_section.add_child(cr_btns)
 
 	var confirm_btn := _make_btn("Confirm hero", true)
+	confirm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	confirm_btn.pressed.connect(_on_confirm_create_hero)
-	_create_section.add_child(confirm_btn)
+	cr_btns.add_child(confirm_btn)
 
 	var cancel_btn := _make_btn("Cancel")
+	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel_btn.pressed.connect(_show_roster)
-	_create_section.add_child(cancel_btn)
+	cr_btns.add_child(cancel_btn)
 
 	# Quiet status / error footer
 	_status_lbl = Label.new()
@@ -407,8 +492,9 @@ func _rebuild_hero_list() -> void:
 		var h: Dictionary = h_var
 		var hid: String = str(h.get("hero_id", ""))
 		var selected: bool = (hid == _selected_hero_id)
-		var btn := _make_btn("%s  ·  %s  ·  %d cr" % [
+		var btn := _make_btn("%s  ·  Lvl %d %s  ·  %d cr" % [
 			str(h.get("name", "Hero")),
+			int(h.get("level", 1)),
 			str(h.get("archetype", "Force Exile")),
 			int(h.get("credits", 0)),
 		], false)
@@ -425,8 +511,64 @@ func _open_create_hero() -> void:
 	_set_error("")
 	_roster_section.visible = false
 	_create_section.visible = true
-	_hero_name_edit.text = ""
+	_apply_preset("kaelen_voss")
 	_hero_name_edit.grab_focus()
+
+
+func _apply_preset(preset_id: String) -> void:
+	var p: Dictionary = HeroStats.get_preset(preset_id)
+	if _hero_name_edit != null:
+		_hero_name_edit.text = str(p["name"])
+	var arch: String = str(p["archetype"])
+	if _arch_opt != null:
+		for i in _arch_opt.item_count:
+			if _arch_opt.get_item_text(i) == arch:
+				_arch_opt.select(i)
+				_on_arch_selected(i)
+				break
+	var kid: String = str(p["kyber_id"])
+	if _kyber_opt != null:
+		for i in _kyber_opt.item_count:
+			if str(_kyber_opt.get_item_metadata(i)) == kid:
+				_kyber_opt.select(i)
+				break
+	_attr_vals = (p["attributes"] as Dictionary).duplicate(true)
+	_refresh_attr_ui()
+
+
+func _attr_points_remaining() -> int:
+	var used: int = 0
+	for k in HeroStats.ATTR_KEYS:
+		used += int(_attr_vals.get(k, HeroStats.BASE_ATTR))
+	return HeroStats.TOTAL_CREATE_SUM - used
+
+
+func _adjust_attr(attr_key: String, delta_val: int) -> void:
+	var cur: int = int(_attr_vals.get(attr_key, HeroStats.BASE_ATTR))
+	if delta_val > 0:
+		if _attr_points_remaining() <= 0 or cur >= HeroStats.MAX_CREATE_ATTR:
+			return
+		_attr_vals[attr_key] = cur + 1
+	else:
+		if cur <= HeroStats.BASE_ATTR:
+			return
+		_attr_vals[attr_key] = cur - 1
+	_refresh_attr_ui()
+
+
+func _refresh_attr_ui() -> void:
+	if _attr_pool_lbl == null:
+		return
+	var rem: int = _attr_points_remaining()
+	_attr_pool_lbl.text = "Attributes · %d points remaining" % rem
+	for k in HeroStats.ATTR_KEYS:
+		var lbl := _attr_val_labels.get(k, null) as Label
+		if lbl != null:
+			lbl.text = str(int(_attr_vals.get(k, HeroStats.BASE_ATTR)))
+	var eng_lvl: int = HeroStats.compute_effective_eng_level(1, int(_attr_vals.get("int", 2)))
+	var fs: String = "Yes" if int(_attr_vals.get("for", 2)) >= 4 else "No"
+	var hp_est: int = 80 + int(_attr_vals.get("vit", 2)) * 15
+	_attr_preview_lbl.text = "HP %d · Eng Lvl %d · Force sensitive: %s" % [hp_est, eng_lvl, fs]
 
 
 func _on_arch_selected(idx: int) -> void:
@@ -438,8 +580,11 @@ func _on_confirm_create_hero() -> void:
 	var hname: String = _hero_name_edit.text.strip_edges()
 	var arch: String = _arch_opt.get_item_text(_arch_opt.selected)
 	var kyber: String = str(_kyber_opt.get_item_metadata(_kyber_opt.selected))
+	if _attr_points_remaining() != 0:
+		_set_error("Spend all %d attribute points before continuing" % HeroStats.CUSTOM_POOL)
+		return
 	_set_error("")
-	HolonetNet.request_create_hero(hname, arch, kyber)
+	HolonetNet.request_create_hero(hname, arch, kyber, _attr_vals.duplicate(true))
 
 
 func _on_heroes_updated(heroes: Array, err: String) -> void:

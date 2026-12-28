@@ -52,6 +52,17 @@ var _hud_chips: PackedStringArray = PackedStringArray()
 var _armor_gadgets: PackedStringArray = PackedStringArray()
 var _pulse_reveal_timer: float = 0.0
 var _paused: bool = false
+var _sheet_open: bool = false
+var _lvl_label: Label
+var _sheet_backdrop: ColorRect
+var _sheet_title_lbl: Label
+var _sheet_xp_bar: ProgressBar
+var _sheet_xp_lbl: Label
+var _sheet_pts_lbl: Label
+var _sheet_attr_rows: Dictionary = {}
+var _sheet_derived_lbl: Label
+var _sheet_res_lbl: Label
+var _sheet_close_btn: Button
 var _hero_ref: HeroController
 var _active_room_code: String = ""
 var _fuel_ratio_current: float = 1.0
@@ -74,6 +85,8 @@ func _ready() -> void:
 	GameEvents.armor_gadgets_changed.connect(_on_armor_gadgets_changed)
 	GameEvents.interact_prompt_changed.connect(_on_interact_prompt)
 	GameEvents.sensor_pulse_triggered.connect(_on_sensor_pulse)
+	GameEvents.hero_xp_changed.connect(_on_xp_changed)
+	GameEvents.resources_changed.connect(_on_resources_changed)
 
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -230,6 +243,14 @@ func _build_ui() -> void:
 	_fps_label.add_theme_constant_override("shadow_offset_y", 1)
 	top_row.add_child(_fps_label)
 
+	_lvl_label = Label.new()
+	_lvl_label.text = "Lvl 1 · Eng 1"
+	_lvl_label.add_theme_font_size_override("font_size", 12)
+	_lvl_label.add_theme_color_override("font_color", COL_ACCENT)
+	_lvl_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.70))
+	_lvl_label.add_theme_constant_override("shadow_offset_y", 1)
+	top_row.add_child(_lvl_label)
+
 	_room_label = Label.new()
 	_room_label.text = ""
 	_room_label.add_theme_font_size_override("font_size", 12)
@@ -368,6 +389,12 @@ func _build_ui() -> void:
 	blbl.add_theme_font_size_override("font_size", 11)
 	blbl.add_theme_color_override("font_color", COL_INK_MUTED)
 	hint_row.add_child(blbl)
+	hint_row.add_child(_make_keycap("Tab"))
+	var tlbl := Label.new()
+	tlbl.text = "Hero"
+	tlbl.add_theme_font_size_override("font_size", 11)
+	tlbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	hint_row.add_child(tlbl)
 
 	# Bottom-Center: unboxed slim instrument bars (Health, Stamina, contextual Jetpack)
 	var bot_center := VBoxContainer.new()
@@ -529,6 +556,113 @@ func _build_ui() -> void:
 	quit_btn.pressed.connect(_on_quit)
 	pv.add_child(quit_btn)
 
+	_build_character_sheet()
+
+
+func _build_character_sheet() -> void:
+	_sheet_backdrop = ColorRect.new()
+	_sheet_backdrop.name = "CharacterSheet"
+	_sheet_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sheet_backdrop.color = Color(0.04, 0.038, 0.035, 0.62)
+	_sheet_backdrop.visible = false
+	_root.add_child(_sheet_backdrop)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sheet_backdrop.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(460, 0)
+	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.085, 0.080, 0.074, 0.97), Color(0.92, 0.87, 0.79, 0.18), 10))
+	center.add_child(panel)
+
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 10)
+	panel.add_child(sv)
+
+	var head := HBoxContainer.new()
+	sv.add_child(head)
+	_sheet_title_lbl = Label.new()
+	_sheet_title_lbl.text = "Hero · Level 1"
+	_sheet_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_title_lbl.add_theme_font_size_override("font_size", 16)
+	_sheet_title_lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+	head.add_child(_sheet_title_lbl)
+
+	_sheet_close_btn = Button.new()
+	_sheet_close_btn.text = "Close [Tab]"
+	_sheet_close_btn.pressed.connect(func() -> void: _set_sheet_open(false))
+	head.add_child(_sheet_close_btn)
+
+	_sheet_xp_bar = _make_slim_bar(COL_ACCENT, 420.0, 6.0, 120.0)
+	_sheet_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sv.add_child(_sheet_xp_bar)
+
+	var xp_row := HBoxContainer.new()
+	sv.add_child(xp_row)
+	_sheet_xp_lbl = Label.new()
+	_sheet_xp_lbl.text = "XP 0 / 120"
+	_sheet_xp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_xp_lbl.add_theme_font_size_override("font_size", 11)
+	_sheet_xp_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	xp_row.add_child(_sheet_xp_lbl)
+	_sheet_pts_lbl = Label.new()
+	_sheet_pts_lbl.text = "Unspent points: 0"
+	_sheet_pts_lbl.add_theme_font_size_override("font_size", 11)
+	_sheet_pts_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	xp_row.add_child(_sheet_pts_lbl)
+
+	var attr_box := VBoxContainer.new()
+	attr_box.add_theme_constant_override("separation", 5)
+	sv.add_child(attr_box)
+	for ak in HeroStats.ATTR_KEYS:
+		var ak_cap: String = str(ak)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		attr_box.add_child(row)
+
+		var name_l := Label.new()
+		name_l.text = str(HeroStats.ATTR_LABELS[ak_cap])
+		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_l.add_theme_font_size_override("font_size", 12)
+		name_l.add_theme_color_override("font_color", COL_INK_PRIMARY)
+		row.add_child(name_l)
+
+		var val_l := Label.new()
+		val_l.text = "2"
+		val_l.custom_minimum_size = Vector2(32, 0)
+		val_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		val_l.add_theme_font_size_override("font_size", 13)
+		val_l.add_theme_color_override("font_color", COL_ACCENT)
+		row.add_child(val_l)
+
+		var add_b := Button.new()
+		add_b.text = "+1"
+		add_b.custom_minimum_size = Vector2(40, 26)
+		add_b.pressed.connect(func() -> void:
+			if _hero_ref != null and _hero_ref.spend_attribute_point(ak_cap):
+				_refresh_character_sheet())
+		row.add_child(add_b)
+		_sheet_attr_rows[ak_cap] = {"val": val_l, "btn": add_b}
+
+	_sheet_derived_lbl = Label.new()
+	_sheet_derived_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sheet_derived_lbl.add_theme_font_size_override("font_size", 11)
+	_sheet_derived_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	sv.add_child(_sheet_derived_lbl)
+
+	var res_head := Label.new()
+	res_head.text = "Materials & credits"
+	res_head.add_theme_font_size_override("font_size", 12)
+	res_head.add_theme_color_override("font_color", COL_INK_PRIMARY)
+	sv.add_child(res_head)
+
+	_sheet_res_lbl = Label.new()
+	_sheet_res_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sheet_res_lbl.add_theme_font_size_override("font_size", 11)
+	_sheet_res_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	sv.add_child(_sheet_res_lbl)
+
 
 func _draw_crosshair() -> void:
 	var c := _crosshair_color
@@ -550,8 +684,74 @@ func _draw_crosshair() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_hints"):
 		_controls_drawer.visible = not _controls_drawer.visible
+	elif event.is_action_pressed("character_sheet") and not _paused:
+		if _hero_ref != null and _hero_ref.studio_open:
+			return
+		_set_sheet_open(not _sheet_open)
 	elif event.is_action_pressed("pause_menu"):
-		_set_paused(not _paused)
+		if _sheet_open:
+			_set_sheet_open(false)
+		else:
+			_set_paused(not _paused)
+
+
+func _set_sheet_open(open: bool) -> void:
+	_sheet_open = open
+	if _sheet_backdrop != null:
+		_sheet_backdrop.visible = open
+	if _hero_ref != null:
+		_hero_ref.studio_open = open
+	if open:
+		_refresh_character_sheet()
+		if _sheet_close_btn != null:
+			_sheet_close_btn.grab_focus()
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+
+
+func _refresh_character_sheet() -> void:
+	if _hero_ref == null or _hero_ref.stats == null:
+		return
+	var st: HeroStats = _hero_ref.stats
+	var d: Dictionary = st.get_derived()
+	var xp_next: int = HeroStats.xp_to_next(st.level)
+	var hname: String = str(HolonetNet.active_hero.get("name", "Hero")) if HolonetNet != null else "Hero"
+	_sheet_title_lbl.text = "%s · Level %d" % [hname, st.level]
+	_sheet_xp_bar.max_value = float(xp_next)
+	_sheet_xp_bar.value = float(st.xp)
+	_sheet_xp_lbl.text = "XP %d / %d" % [st.xp, xp_next]
+	_sheet_pts_lbl.text = "Unspent points: %d" % st.unspent_points
+	for ak in HeroStats.ATTR_KEYS:
+		var row_d: Dictionary = _sheet_attr_rows[str(ak)]
+		(row_d["val"] as Label).text = str(st.get_attr(str(ak)))
+		(row_d["btn"] as Button).disabled = (st.unspent_points <= 0)
+	_sheet_derived_lbl.text = "HP %.0f · Stamina %.0f · Melee x%.2f · Crit %d%% · Speed x%.2f · Studio XP x%.2f · Eng Lvl %d · Force: %s" % [
+		float(d["max_hp"]), float(d["max_stamina"]), float(d["melee_mult"]),
+		int(round(float(d["crit_chance"]) * 100.0)), float(d["move_speed_mult"]),
+		float(d["studio_xp_mult"]), int(d["effective_eng_level"]),
+		"Sensitive" if bool(d["force_sensitive"]) else "Latent"
+	]
+	_sheet_res_lbl.text = "%d cr  ·  Durasteel: %d  ·  Circuits: %d  ·  Tibanna: %d  ·  Beskar: %d  ·  Kyber: %d" % [
+		st.credits,
+		int(st.resources.get("durasteel", 0)),
+		int(st.resources.get("circuits", 0)),
+		int(st.resources.get("tibanna", 0)),
+		int(st.resources.get("beskar", 0)),
+		int(st.resources.get("kyber", 0)),
+	]
+
+
+func _on_xp_changed(level: int, _xp: int, _xp_next: int, unspent: int) -> void:
+	var eng: int = int(_hero_ref.stats.get_derived()["effective_eng_level"]) if (_hero_ref != null and _hero_ref.stats != null) else level
+	if _lvl_label != null:
+		_lvl_label.text = ("Lvl %d · Eng %d (+%d)" % [level, eng, unspent]) if unspent > 0 else ("Lvl %d · Eng %d" % [level, eng])
+	if _sheet_open:
+		_refresh_character_sheet()
+
+
+func _on_resources_changed(_res: Dictionary, _credits: int) -> void:
+	if _sheet_open:
+		_refresh_character_sheet()
 
 
 func _set_paused(p: bool) -> void:

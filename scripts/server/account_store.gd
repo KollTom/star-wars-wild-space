@@ -142,7 +142,7 @@ func get_heroes(username: String) -> Array:
 	return (acc.get("heroes", []) as Array).duplicate(true)
 
 
-func create_locked_hero(username: String, hero_name: String, archetype: String, kyber_id: String = "cobalt") -> Dictionary:
+func create_locked_hero(username: String, hero_name: String, archetype: String, kyber_id: String = "cobalt", attributes: Dictionary = {}) -> Dictionary:
 	var clean_user: String = username.strip_edges().to_lower()
 	var accounts: Dictionary = _data["accounts"]
 	if not accounts.has(clean_user):
@@ -153,6 +153,21 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 	if not VALID_ARCHETYPES.has(archetype):
 		return {"ok": false, "error": "Invalid origin archetype"}
 	var clean_kyber: String = kyber_id if KYBER_COLORS.has(kyber_id) else "cobalt"
+
+	var resolved_attrs: Dictionary = HeroStats.default_attributes()
+	if not attributes.is_empty():
+		var val_res: Dictionary = HeroStats.validate_attributes(attributes)
+		if not bool(val_res["ok"]):
+			return {"ok": false, "error": str(val_res["error"])}
+		resolved_attrs = val_res["attributes"]
+	else:
+		match archetype:
+			"Slicer / Engineer":
+				resolved_attrs = (HeroStats.PRESETS[1]["attributes"] as Dictionary).duplicate(true)
+			"Frontier Hunter":
+				resolved_attrs = (HeroStats.PRESETS[2]["attributes"] as Dictionary).duplicate(true)
+			"Ace Drifter":
+				resolved_attrs = (HeroStats.PRESETS[4]["attributes"] as Dictionary).duplicate(true)
 
 	var acc: Dictionary = accounts[clean_user]
 	var heroes: Array = acc.get("heroes", [])
@@ -177,7 +192,14 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"archetype": archetype,
 		"archetype_locked": true,
 		"kyber_id": clean_kyber,
+		"attributes": resolved_attrs,
+		"level": 1,
+		"xp": 0,
+		"unspent_points": 0,
+		"force_rank": 0,
 		"credits": 250,
+		"resources": HeroStats.default_resources(),
+		"equipped_ship": "yt1300",
 		"planet": "Kessara",
 		"inventory": starter_items,
 		"created_at": int(Time.get_unix_time_from_system()),
@@ -206,6 +228,28 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["inventory"] = (delta["inventory"] as Array).duplicate(true)
 			if delta.has("kyber_id") and KYBER_COLORS.has(str(delta["kyber_id"])):
 				h["kyber_id"] = str(delta["kyber_id"])
+			if delta.has("level"):
+				h["level"] = clampi(int(delta["level"]), 1, HeroStats.MAX_LEVEL)
+			if delta.has("xp"):
+				h["xp"] = maxi(0, int(delta["xp"]))
+			if delta.has("unspent_points"):
+				h["unspent_points"] = maxi(0, int(delta["unspent_points"]))
+			if delta.has("force_rank"):
+				h["force_rank"] = maxi(0, int(delta["force_rank"]))
+			if delta.has("attributes") and delta["attributes"] is Dictionary:
+				var cleaned_attrs: Dictionary = {}
+				var d_a: Dictionary = delta["attributes"]
+				for k in HeroStats.ATTR_KEYS:
+					cleaned_attrs[k] = maxi(HeroStats.BASE_ATTR, int(d_a.get(k, HeroStats.BASE_ATTR)))
+				h["attributes"] = cleaned_attrs
+			if delta.has("resources") and delta["resources"] is Dictionary:
+				var cleaned_res: Dictionary = {}
+				var d_r: Dictionary = delta["resources"]
+				for rk in HeroStats.RESOURCE_KEYS:
+					cleaned_res[rk] = maxi(0, int(d_r.get(rk, 0)))
+				h["resources"] = cleaned_res
+			if delta.has("equipped_ship"):
+				h["equipped_ship"] = str(delta["equipped_ship"])
 			heroes[i] = h
 			acc["heroes"] = heroes
 			save_db()

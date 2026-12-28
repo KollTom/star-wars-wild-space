@@ -115,16 +115,31 @@ func request_login(username: String, password: String) -> void:
 	rpc_login.rpc_id(1, username, password, ServerConfig.PROTOCOL_VERSION)
 
 
-func request_create_hero(hero_name: String, archetype: String, kyber_id: String) -> void:
+func request_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}) -> void:
 	if is_offline_solo:
 		var uname: String = str(active_account.get("username", "offline_local"))
-		var res: Dictionary = _offline_store.create_locked_hero(uname, hero_name, archetype, kyber_id)
+		var res: Dictionary = _offline_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes)
 		if bool(res["ok"]):
 			heroes_updated.emit(res["heroes"], "")
 		else:
 			heroes_updated.emit(_offline_store.get_heroes(uname), str(res["error"]))
 		return
-	rpc_create_hero.rpc_id(1, hero_name, archetype, kyber_id)
+	rpc_create_hero.rpc_id(1, hero_name, archetype, kyber_id, attributes)
+
+
+func save_hero_progress(delta: Dictionary) -> void:
+	if active_hero.is_empty():
+		return
+	var hid: String = str(active_hero.get("hero_id", ""))
+	if hid == "":
+		return
+	for k in delta.keys():
+		active_hero[k] = delta[k]
+	if is_offline_solo or not is_online_coop():
+		var uname: String = str(active_account.get("username", "offline_local"))
+		_offline_store.save_hero_progress(uname, hid, delta)
+		return
+	rpc_save_hero_progress.rpc_id(1, hid, delta)
 
 
 func request_create_room(hero_id: String) -> void:
@@ -268,7 +283,7 @@ func rpc_login_result(payload: Dictionary) -> void:
 
 
 @rpc("any_peer", "reliable")
-func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String) -> void:
+func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}) -> void:
 	if not is_server_mode or not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
@@ -276,11 +291,22 @@ func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String) -> 
 		rpc_heroes_updated.rpc_id(sender, [], "Sign in first")
 		return
 	var uname: String = str(_peer_sessions[sender]["username"])
-	var res: Dictionary = _server_store.create_locked_hero(uname, hero_name, archetype, kyber_id)
+	var res: Dictionary = _server_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes)
 	if bool(res["ok"]):
 		rpc_heroes_updated.rpc_id(sender, res["heroes"], "")
 	else:
 		rpc_heroes_updated.rpc_id(sender, _server_store.get_heroes(uname), str(res["error"]))
+
+
+@rpc("any_peer", "reliable")
+func rpc_save_hero_progress(hero_id: String, delta: Dictionary) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if not _peer_sessions.has(sender):
+		return
+	var uname: String = str(_peer_sessions[sender]["username"])
+	_server_store.save_hero_progress(uname, hero_id, delta)
 
 
 @rpc("any_peer", "reliable")

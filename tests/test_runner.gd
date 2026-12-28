@@ -45,6 +45,9 @@ func run_all() -> void:
 		"test_core_graph_solver_power_chips_gadgets",
 		"test_account_store_blueprint_persistence",
 		"test_hero_equip_custom_helmet_and_armor",
+		"test_hero_stats_presets_and_modifier_stack",
+		"test_studio_tech_tree_int_gating",
+		"test_custom_weapon_equip_hides_stock_and_aligns",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -360,6 +363,106 @@ func test_hero_equip_custom_helmet_and_armor() -> bool:
 	var new_hp: float = float((hero.get("health") as Node).get("max_hp"))
 	assert_true(new_hp > base_hp, "equipping custom armor increases max_hp")
 	assert_true((hero.get("equipped_gadgets") as PackedStringArray).has("buckler"), "equipping armor activates buckler gadget")
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_hero_stats_presets_and_modifier_stack() -> bool:
+	var hs_cls := load("res://scripts/rpg/hero_stats.gd") as GDScript
+	var presets: Array = hs_cls.get("PRESETS")
+	assert_eq(presets.size(), 5, "5 hero presets defined")
+	for p_var in presets:
+		var p: Dictionary = p_var
+		var v: Dictionary = hs_cls.call("validate_attributes", p["attributes"])
+		assert_true(bool(v["ok"]), "preset %s sums to 23 cleanly" % str(p["name"]))
+
+	var bad_v: Dictionary = hs_cls.call("validate_attributes", {"str": 10, "agi": 10, "int": 10, "vit": 2, "for": 2})
+	assert_eq(bool(bad_v["ok"]), false, "invalid attribute sum rejected")
+
+	var st: RefCounted = hs_cls.new()
+	st.call("load_from_hero_dict", hs_cls.call("get_preset", "bex_daro"))
+	var base_d: Dictionary = st.call("get_derived")
+	var base_hp: float = float(base_d["max_hp"])
+	assert_eq(int(base_d["effective_eng_level"]), 4, "Bex Daro INT 9 gives Eng Lvl 4 at character level 1")
+	assert_eq(bool(base_d["force_sensitive"]), false, "FOR 2 is not force sensitive")
+
+	# Modifier stack add/mul + remove_source symmetry
+	st.call("add_modifier", "test_gear", "max_hp", "add", 50.0)
+	st.call("add_modifier", "test_gear", "max_hp", "mul", 1.1)
+	var mod_hp: float = float((st.call("get_derived") as Dictionary)["max_hp"])
+	assert_true(absf(mod_hp - (base_hp + 50.0) * 1.1) < 0.01, "modifier stack applies add then mul")
+	st.call("remove_source", "test_gear")
+	var restored_hp: float = float((st.call("get_derived") as Dictionary)["max_hp"])
+	assert_true(absf(restored_hp - base_hp) < 0.01, "unequipping modifier source restores exact base HP")
+
+	# Mitigation formula
+	var mit: float = float(hs_cls.call("mitigate_damage", 100.0, 100.0))
+	assert_true(absf(mit - 50.0) < 0.01, "100 defense halves incoming damage")
+
+	# XP scaling with INT & level-up point spend
+	var xr: Dictionary = st.call("grant_xp", 200, "craft")
+	assert_true(int(xr["gained"]) > 200, "INT boosts craft XP gain")
+	assert_true(bool(xr["leveled_up"]), "granting 200+ craft XP levels up from L1")
+	assert_true(int(st.get("unspent_points")) >= 2, "level up grants +2 attribute points")
+	var prev_int: int = int(st.call("get_attr", "int"))
+	assert_true(bool(st.call("spend_attribute_point", "int")), "spending point increments INT")
+	assert_eq(int(st.call("get_attr", "int")), prev_int + 1, "INT increased by 1")
+	return true
+
+
+func test_studio_tech_tree_int_gating() -> bool:
+	var tt := load("res://scripts/rpg/studio_tech_tree.gd") as GDScript
+	assert_true(bool(tt.call("is_unlocked", "category", "weapon", 1, false)), "weapon unlocked at Eng Lvl 1")
+	assert_eq(bool(tt.call("is_unlocked", "category", "helmet", 1, false)), false, "helmet locked at Eng Lvl 1")
+	assert_true(bool(tt.call("is_unlocked", "category", "helmet", 4, false)), "high-INT Bex (Eng Lvl 4) unlocks helmet at L1")
+	assert_true(bool(tt.call("is_unlocked", "tool", "mirror_x", 3, false)), "mirror_x unlocks at Eng Lvl 3")
+	assert_eq(bool(tt.call("is_unlocked", "category", "ship", 10, false)), false, "ship locked before Eng Lvl 16")
+	assert_true(bool(tt.call("is_unlocked", "category", "ship", 1, true)), "sandbox bypasses ship lock")
+	return true
+
+
+func test_custom_weapon_equip_hides_stock_and_aligns() -> bool:
+	var ps := load("res://scenes/player/hero.tscn") as PackedScene
+	var hero := ps.instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var blaster_bp: RefCounted = bp_cls.call("create_template", "beskar_carbine")
+	hero.call("equip_custom_blueprint", blaster_bp.call("to_dict"))
+	await process_frame
+
+	var blaster_3p: Node3D = hero.get("blaster_3p")
+	var custom_3p: MeshInstance3D = hero.get("_custom_weapon_mesh")
+	var fp_rig: Node3D = hero.get("fp_rig")
+	var fp_blaster: Node3D = fp_rig.get("blaster_node")
+	var fp_custom: MeshInstance3D = fp_rig.get("custom_weapon_node")
+
+	assert_true(custom_3p != null and custom_3p.visible, "custom 3P blaster mesh visible on equip")
+	assert_eq(blaster_3p.visible, false, "stock 3P blaster hidden when custom blaster equipped")
+	assert_true(fp_custom != null and fp_custom.visible, "custom 1P blaster mesh visible on equip")
+	assert_eq(fp_blaster.visible, false, "stock 1P blaster hidden when custom blaster equipped")
+
+	# Switching away and back must KEEP custom weapon visible and stock hidden!
+	hero.call("switch_weapon", 0)
+	assert_eq(custom_3p.visible, false, "custom blaster hidden while lightsaber selected")
+	hero.call("switch_weapon", 1)
+	assert_eq(blaster_3p.visible, false, "stock blaster stays hidden after switching back")
+	assert_true(custom_3p.visible, "custom blaster re-shows after switching back")
+
+	# Custom lightsaber hides stock hilts in 3P & 1P
+	var saber_bp: RefCounted = bp_cls.call("create_template", "crossguard_saber")
+	hero.call("equip_custom_blueprint", saber_bp.call("to_dict"))
+	await process_frame
+	var saber_3p: Node3D = hero.get("saber_3p")
+	var saber_hilt_3p: Node3D = saber_3p.get("hilt_node")
+	var fp_saber: Node3D = fp_rig.get("saber")
+	var fp_hilt: Node3D = fp_saber.get("hilt_node")
+	assert_eq(saber_hilt_3p.visible, false, "stock 3P saber hilt hidden for custom saber")
+	assert_eq(fp_hilt.visible, false, "stock 1P saber hilt hidden for custom saber")
+	assert_true((hero.get("_custom_weapon_mesh") as MeshInstance3D).visible, "custom saber mesh visible in 3P")
+
 	hero.queue_free()
 	await process_frame
 	return true

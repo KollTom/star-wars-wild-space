@@ -25,6 +25,7 @@ const COL_WARN := Color(0.88, 0.36, 0.28, 1.0)
 var blueprint: VoxelBlueprintData
 var sandbox_free_materials: bool = true
 var is_workbench_mode: bool = false
+var _hero_ref: HeroController
 var _last_stats: Dictionary = {}
 
 # UI controls
@@ -77,12 +78,24 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
+func set_hero(hero: HeroController) -> void:
+	_hero_ref = hero
+	_refresh_tech_locks()
+
+
+func _effective_eng_level() -> int:
+	if _hero_ref != null and _hero_ref.stats != null:
+		return int(_hero_ref.stats.get_derived()["effective_eng_level"])
+	return 1
+
+
 func open_mode(workbench_mode: bool) -> void:
 	is_workbench_mode = workbench_mode
 	if _mode_lbl != null:
 		_mode_lbl.text = "Fabrication workbench" if workbench_mode else "Datapad studio"
 	if _fab_btn != null:
 		_fab_btn.text = "Fabricate & equip" if workbench_mode else "Test equip (sandbox)"
+	_refresh_tech_locks()
 	_refresh_saved_list()
 	visible = true
 	if not DisplayServer.get_name().begins_with("headless"):
@@ -441,11 +454,14 @@ func _build_ui() -> void:
 	rv.add_child(_recipe_lbl)
 
 	_sandbox_chk = CheckBox.new()
-	_sandbox_chk.text = "Free materials (M3 sandbox)"
+	_sandbox_chk.text = "Sandbox (free mats & unlocks)"
 	_sandbox_chk.button_pressed = true
 	_sandbox_chk.add_theme_font_size_override("font_size", 11)
 	_sandbox_chk.add_theme_color_override("font_color", COL_ACCENT)
-	_sandbox_chk.toggled.connect(func(on: bool) -> void: sandbox_free_materials = on)
+	_sandbox_chk.toggled.connect(func(on: bool) -> void:
+		sandbox_free_materials = on
+		_refresh_tech_locks()
+		_refresh_canvas_and_preview())
 	rv.add_child(_sandbox_chk)
 
 	_set_tool(0)
@@ -558,6 +574,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _set_tool(tid: int) -> void:
+	var tkey: String = ["paint", "box_fill", "wire", "dropper"][clampi(tid, 0, 3)]
+	if not StudioTechTree.is_unlocked("tool", tkey, _effective_eng_level(), sandbox_free_materials):
+		GameEvents.toast_message.emit("Unlocks at Eng Lvl %d" % StudioTechTree.required_level("tool", tkey))
+		return
 	_canvas.active_tool = tid as SliceCanvas.Tool
 	for i in _tool_buttons.size():
 		var active: bool = (i == tid)
@@ -566,6 +586,9 @@ func _set_tool(tid: int) -> void:
 
 
 func _set_shape(sidx: int) -> void:
+	if not StudioTechTree.is_unlocked("shape", sidx, _effective_eng_level(), sandbox_free_materials):
+		GameEvents.toast_message.emit("Shape unlocks at Eng Lvl %d" % StudioTechTree.required_level("shape", sidx))
+		return
 	_canvas.active_shape = sidx
 	for i in _shape_buttons.size():
 		var active: bool = (i == sidx)
@@ -573,11 +596,50 @@ func _set_shape(sidx: int) -> void:
 
 
 func _set_material(midx: int) -> void:
+	if not StudioTechTree.is_unlocked("material", midx, _effective_eng_level(), sandbox_free_materials):
+		GameEvents.toast_message.emit("Material unlocks at Eng Lvl %d" % StudioTechTree.required_level("material", midx))
+		return
 	_canvas.active_mat = midx
 	for i in _mat_buttons.size():
 		var mcol: Color = VoxelBlueprintData.MATERIALS[i]["color"]
 		var active: bool = (i == midx)
 		_mat_buttons[i].add_theme_stylebox_override("normal", _make_style(mcol, COL_ACCENT if active else COL_HAIRLINE, 4, 2, 2))
+
+
+func _refresh_tech_locks() -> void:
+	var eng: int = _effective_eng_level()
+	if _cat_opt != null:
+		for i in _cat_opt.item_count:
+			var cid: String = str(_cat_opt.get_item_metadata(i))
+			var base_lbl: String = str(VoxelBlueprintData.CATEGORY_SPECS[cid]["label"])
+			var ok: bool = StudioTechTree.is_unlocked("category", cid, eng, sandbox_free_materials)
+			_cat_opt.set_item_text(i, base_lbl if ok else "%s [Lvl %d]" % [base_lbl, StudioTechTree.required_level("category", cid)])
+	for i in _shape_buttons.size():
+		var base_s: String = VoxelBlueprintData.SHAPE_NAMES[i]
+		var ok_s: bool = StudioTechTree.is_unlocked("shape", i, eng, sandbox_free_materials)
+		_shape_buttons[i].text = base_s if ok_s else "%s [L%d]" % [base_s, StudioTechTree.required_level("shape", i)]
+		_shape_buttons[i].modulate.a = 1.0 if ok_s else 0.55
+	for i in _mat_buttons.size():
+		var minfo: Dictionary = VoxelBlueprintData.MATERIALS[i]
+		var ok_m: bool = StudioTechTree.is_unlocked("material", i, eng, sandbox_free_materials)
+		_mat_buttons[i].tooltip_text = str(minfo["name"]) if ok_m else "%s (Eng Lvl %d)" % [str(minfo["name"]), StudioTechTree.required_level("material", i)]
+		_mat_buttons[i].modulate.a = 1.0 if ok_m else 0.40
+	var tool_keys: Array[String] = ["paint", "box_fill", "wire", "dropper"]
+	var tool_labels: Array[String] = ["Paint", "Box fill", "Wire", "Dropper"]
+	for i in _tool_buttons.size():
+		var ok_t: bool = StudioTechTree.is_unlocked("tool", tool_keys[i], eng, sandbox_free_materials)
+		_tool_buttons[i].text = tool_labels[i] if ok_t else "%s [L%d]" % [tool_labels[i], StudioTechTree.required_level("tool", tool_keys[i])]
+		_tool_buttons[i].modulate.a = 1.0 if ok_t else 0.55
+	if _mirror_btn != null:
+		var ok_mx: bool = StudioTechTree.is_unlocked("tool", "mirror_x", eng, sandbox_free_materials)
+		_mirror_btn.modulate.a = 1.0 if ok_mx else 0.55
+	for ck in _core_buttons.keys():
+		if ck == "":
+			continue
+		var cinfo: Dictionary = VoxelBlueprintData.CORE_CATALOG[ck]
+		var ok_c: bool = StudioTechTree.is_unlocked("core", ck, eng, sandbox_free_materials)
+		_core_buttons[ck].text = ("[%s] %s" % [str(cinfo["short"]), str(cinfo["label"])]) if ok_c else "[L%d] %s" % [StudioTechTree.required_level("core", ck), str(cinfo["label"])]
+		_core_buttons[ck].modulate.a = 1.0 if ok_c else 0.55
 
 
 func _rotate_stamp() -> void:
@@ -630,6 +692,9 @@ func _refresh_category_cores() -> void:
 
 
 func _select_core(core_id: String) -> void:
+	if core_id != "" and not StudioTechTree.is_unlocked("core", core_id, _effective_eng_level(), sandbox_free_materials):
+		GameEvents.toast_message.emit("Core unlocks at Eng Lvl %d" % StudioTechTree.required_level("core", core_id))
+		return
 	_canvas.active_core = core_id
 	for k in _core_buttons.keys():
 		var active: bool = (k == core_id)
@@ -638,12 +703,16 @@ func _select_core(core_id: String) -> void:
 
 func _on_category_selected(idx: int) -> void:
 	var cat_id: String = str(_cat_opt.get_item_metadata(idx))
+	if not StudioTechTree.is_unlocked("category", cat_id, _effective_eng_level(), sandbox_free_materials):
+		GameEvents.toast_message.emit("%s unlocks at Eng Lvl %d" % [cat_id.capitalize(), StudioTechTree.required_level("category", cat_id)])
+		return
 	blueprint.configure_category(cat_id, true)
 	blueprint.name = "Custom %s" % str(VoxelBlueprintData.CATEGORY_SPECS[cat_id]["label"])
 	_name_edit.text = blueprint.name
 	_canvas.active_z = blueprint.grid_size.z / 2
 	_canvas.set_blueprint(blueprint)
 	_refresh_category_cores()
+	_refresh_tech_locks()
 	_refresh_canvas_and_preview()
 
 
@@ -733,11 +802,14 @@ func _refresh_canvas_and_preview() -> void:
 	_warn_lbl.text = "\n".join(warns)
 
 	var rec: Dictionary = _last_stats["recipe"]
+	if _hero_ref != null and _hero_ref.stats != null and not sandbox_free_materials:
+		rec = _hero_ref.stats.scaled_recipe(rec)
 	var r_parts: PackedStringArray = []
 	for k in ["durasteel", "beskar", "kyber", "circuits", "tibanna"]:
 		var amt: int = int(rec.get(k, 0))
 		if amt > 0:
-			r_parts.append("%s: %d" % [k.capitalize(), amt])
+			var have: int = int(_hero_ref.stats.resources.get(k, 0)) if (_hero_ref != null and _hero_ref.stats != null) else 0
+			r_parts.append("%s: %d/%d" % [k.capitalize(), have, amt] if not sandbox_free_materials else "%s: %d" % [k.capitalize(), amt])
 	_recipe_lbl.text = "  ·  ".join(r_parts) if not r_parts.is_empty() else "Empty"
 
 
@@ -750,10 +822,21 @@ func _on_save_blueprint() -> void:
 
 
 func _on_fabricate_equip() -> void:
+	if not sandbox_free_materials and _hero_ref != null and _hero_ref.stats != null:
+		var eng: int = _effective_eng_level()
+		if not StudioTechTree.is_unlocked("category", blueprint.category, eng, false):
+			GameEvents.toast_message.emit("Requires Eng Lvl %d" % StudioTechTree.required_level("category", blueprint.category))
+			return
+		var cost: Dictionary = _hero_ref.stats.scaled_recipe(_last_stats["recipe"])
+		if not _hero_ref.stats.consume_resources(cost):
+			GameEvents.toast_message.emit("Not enough materials — loot salvage crates")
+			return
 	var d: Dictionary = blueprint.to_dict()
 	if HolonetNet != null:
 		HolonetNet.save_blueprint(d)
 	_refresh_saved_list()
+	if _hero_ref != null:
+		_hero_ref.grant_reward(45, 0, {}, "craft")
 	fabricate_requested.emit(d, _last_stats)
 	GameEvents.blueprint_equipped.emit(blueprint.category, d, _last_stats)
 	_on_close()

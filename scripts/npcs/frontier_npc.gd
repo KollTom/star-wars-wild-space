@@ -135,6 +135,20 @@ func _on_died() -> void:
 	elif role == Role.TRAINING_TURRET and model_root != null:
 		var tw := create_tween()
 		tw.tween_property(model_root, "scale", Vector3(0.15, 0.15, 0.15), 0.25)
+
+	if role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET:
+		var player := get_tree().get_first_node_in_group("player")
+		if player != null and player.has_method("grant_reward"):
+			if role == Role.RAIDER_ENEMY:
+				var drop := {"durasteel": 2, "tibanna": 1}
+				if randf() < 0.35:
+					drop["beskar"] = 1
+				player.call("grant_reward", 75, 25, drop, "combat")
+				GameEvents.toast_message.emit("Raider defeated · +75 XP · +25 cr")
+			else:
+				player.call("grant_reward", 55, 15, {"durasteel": 1, "circuits": 1}, "combat")
+				GameEvents.toast_message.emit("Turret neutralized · +55 XP · +15 cr")
+
 	get_tree().create_timer(respawn_delay).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			_respawn())

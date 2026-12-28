@@ -16,6 +16,8 @@ const BLASTER_ADS_POS := Vector3(0.0, -0.18, -0.34)
 
 var saber: Lightsaber
 var blaster_node: Node3D
+var custom_weapon_node: MeshInstance3D
+var _custom_weapon_kind: String = ""  # "" | "blaster" | "lightsaber"
 var _weapon_mode: int = 0  # 0 saber, 1 blaster
 var _blocking: bool = false
 var _ads: bool = false
@@ -48,10 +50,40 @@ func _ready() -> void:
 
 func set_weapon_mode(mode: int) -> void:
 	_weapon_mode = mode
+	var show_custom_saber: bool = (mode == 0 and _custom_weapon_kind == "lightsaber" and custom_weapon_node != null)
+	var show_custom_blaster: bool = (mode == 1 and _custom_weapon_kind == "blaster" and custom_weapon_node != null)
 	if saber != null:
 		saber.visible = (mode == 0)
+		if saber.hilt_node != null:
+			saber.hilt_node.visible = not show_custom_saber
 	if blaster_node != null:
-		blaster_node.visible = (mode == 1)
+		blaster_node.visible = (mode == 1) and not show_custom_blaster
+	if custom_weapon_node != null:
+		custom_weapon_node.visible = show_custom_saber or show_custom_blaster
+
+
+func set_custom_weapon_mesh(mesh: ArrayMesh, kind: String) -> void:
+	if custom_weapon_node != null:
+		custom_weapon_node.queue_free()
+		custom_weapon_node = null
+	_custom_weapon_kind = ""
+	if mesh == null or kind == "" or kind == "none":
+		set_weapon_mode(_weapon_mode)
+		return
+	_custom_weapon_kind = kind
+	custom_weapon_node = MeshInstance3D.new()
+	custom_weapon_node.name = "CustomWeapon1P"
+	custom_weapon_node.mesh = mesh
+	custom_weapon_node.layers = 2
+	if kind == "blaster":
+		custom_weapon_node.position = BLASTER_REST_POS
+		# Custom voxel weapons extend along +Y in grid space; rotate -90° around X so barrel aims down -Z
+		custom_weapon_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	else:
+		custom_weapon_node.position = SABER_REST_POS
+		custom_weapon_node.rotation_degrees = SABER_REST_ROT
+	add_child(custom_weapon_node)
+	set_weapon_mode(_weapon_mode)
 
 
 func set_saber_ignited(ignited: bool) -> void:
@@ -148,3 +180,17 @@ func update_motion(delta: float, speed: float, on_floor: bool) -> void:
 		var b_tgt: Vector3 = b_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.09)
 		blaster_node.position = blaster_node.position.lerp(b_tgt, t_pose)
 		blaster_node.rotation_degrees = BLASTER_REST_ROT + Vector3(-_blaster_recoil * 16.0, 0.0, 0.0)
+
+	if custom_weapon_node != null and custom_weapon_node.visible:
+		if _custom_weapon_kind == "blaster":
+			var cb_base: Vector3 = BLASTER_ADS_POS if _ads else BLASTER_REST_POS
+			var cb_tgt: Vector3 = cb_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.09)
+			custom_weapon_node.position = custom_weapon_node.position.lerp(cb_tgt, t_pose)
+			custom_weapon_node.rotation_degrees = Vector3(-90.0 + _blaster_recoil * 16.0, 0.0, 0.0)
+		else:
+			var cs_base: Vector3 = SABER_BLOCK_POS if _blocking else SABER_REST_POS
+			var cs_rot: Vector3 = SABER_BLOCK_ROT if _blocking else SABER_REST_ROT
+			var cs_tgt: Vector3 = cs_base + _saber_offset_pos + bob + Vector3(-_sway.x, _sway.y, 0.0)
+			var cs_rtgt: Vector3 = cs_rot + _saber_offset_rot + Vector3(_sway.y * 85.0, -_sway.x * 110.0, 0.0)
+			custom_weapon_node.position = custom_weapon_node.position.lerp(cs_tgt, t_pose)
+			custom_weapon_node.rotation_degrees = custom_weapon_node.rotation_degrees.lerp(cs_rtgt, t_pose)
