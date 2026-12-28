@@ -15,6 +15,7 @@ func _initialize() -> void:
 	var failed: int = 0
 	failed += await _check_hud()
 	failed += await _check_main_menu()
+	failed += await _check_blueprint_studio()
 	print("UI layout checks failed: %d" % failed)
 	quit(1 if failed > 0 else 0)
 
@@ -86,5 +87,49 @@ func _check_main_menu() -> int:
 			if not screen.encloses(gr):
 				fails += 1
 				push_error("FAIL MainMenu %s off-screen at %s: %s" % [c.name, sz, gr])
+		vp.free()
+	return fails
+
+
+func _check_blueprint_studio() -> int:
+	var fails: int = 0
+	var ps := load("res://scenes/studio/blueprint_studio.tscn") as PackedScene
+	if ps == null:
+		push_error("FAIL blueprint_studio.tscn missing")
+		return 1
+	for sz in SIZES:
+		var vp := SubViewport.new()
+		vp.size = sz
+		root.add_child(vp)
+		var studio: CanvasLayer = ps.instantiate()
+		vp.add_child(studio)
+		await process_frame
+		await process_frame
+
+		if vp.gui_get_focus_owner() == null:
+			fails += 1
+			push_error("FAIL BlueprintStudio has no focused control at %s" % sz)
+
+		var screen := Rect2(Vector2.ZERO, Vector2(sz)).grow(2.0)
+		for node in studio.find_children("*", "Control", true, false):
+			var c := node as Control
+			if not c.is_visible_in_tree():
+				continue
+			# Skip children inside ScrollContainer (intentionally scrollable)
+			var p: Node = c.get_parent()
+			var inside_scroll: bool = false
+			while p != null and p != studio:
+				if p is ScrollContainer:
+					inside_scroll = true
+					break
+				p = p.get_parent()
+			if inside_scroll:
+				continue
+			var gr: Rect2 = c.get_global_rect()
+			if gr.size.x < 1.0 or gr.size.y < 1.0:
+				continue
+			if not screen.encloses(gr):
+				fails += 1
+				push_error("FAIL Studio %s off-screen at %s: %s" % [c.name, sz, gr])
 		vp.free()
 	return fails

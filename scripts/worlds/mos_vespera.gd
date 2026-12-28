@@ -9,6 +9,8 @@ const NPC_SCENE := preload("res://scenes/npcs/frontier_npc.tscn")
 const HERO_SCENE := preload("res://scenes/player/hero.tscn")
 const REMOTE_HERO_SCENE := preload("res://scenes/player/remote_hero.tscn")
 const HUD_SCENE := preload("res://scenes/ui/hud.tscn")
+const STUDIO_SCENE := preload("res://scenes/studio/blueprint_studio.tscn")
+const WORKBENCH_SCENE := preload("res://scenes/building/fabrication_workbench.tscn")
 
 var _cantina_music: AudioStreamPlayer3D
 var _hero: HeroController
@@ -16,6 +18,8 @@ var _stylized_shader: Shader
 var _holo_shader: Shader
 var _remote_heroes: Dictionary[int, RemoteHero] = {}
 var _comms_voice: CommsVoice
+var _studio: BlueprintStudio
+var _workbench: FabricationWorkbench
 
 
 func _ready() -> void:
@@ -28,6 +32,7 @@ func _ready() -> void:
 	_place_cantina_holos()
 	_spawn_npcs_and_enemies()
 	_spawn_player_and_hud()
+	_place_workbench_and_studio()
 	_wire_coop_networking()
 
 	AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
@@ -373,6 +378,48 @@ func _spawn_player_and_hud() -> void:
 		GameEvents.session_info_changed.emit("Co-op", HolonetNet.current_room_code, HolonetNet.current_room_peers.size() + 1)
 	else:
 		GameEvents.session_info_changed.emit("Offline", "", 1)
+
+
+func _place_workbench_and_studio() -> void:
+	_workbench = WORKBENCH_SCENE.instantiate() as FabricationWorkbench
+	_workbench.name = "FabricationWorkbench"
+	_workbench.position = Vector3(3.6, 0.0, 2.2)
+	_workbench.rotation_degrees = Vector3(0.0, -52.0, 0.0)
+	_workbench.open_studio_requested.connect(func() -> void: _open_studio(true))
+	add_child(_workbench)
+
+	_studio = STUDIO_SCENE.instantiate() as BlueprintStudio
+	_studio.name = "BlueprintStudio"
+	_studio.visible = false
+	_studio.studio_closed.connect(_on_studio_closed)
+	_studio.fabricate_requested.connect(_on_studio_fabricate)
+	add_child(_studio)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("open_studio"):
+		if _studio != null and not _studio.visible:
+			_open_studio(false)
+
+
+func _open_studio(workbench_mode: bool) -> void:
+	if _studio == null:
+		return
+	if _hero != null:
+		_hero.studio_open = true
+	_studio.open_mode(workbench_mode)
+
+
+func _on_studio_closed() -> void:
+	if _hero != null:
+		_hero.studio_open = false
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _on_studio_fabricate(bp_dict: Dictionary, _stats: Dictionary) -> void:
+	if _workbench != null:
+		_workbench.play_fabricate_fx(bp_dict)
 
 
 func _wire_coop_networking() -> void:

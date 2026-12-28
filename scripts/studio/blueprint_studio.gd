@@ -1,0 +1,764 @@
+class_name BlueprintStudio
+extends CanvasLayer
+
+# /unslop 2D Layer-by-Layer Custom Sculptor & Fabrication Studio.
+# Press B anywhere to design on Datapad, or E at the Mos Vespera Workbench to fabricate & equip!
+# Features:
+#   - 6 categories (Weapon, Helmet, Armor, Device, Machine, Ship) + 6 Starter Templates
+#   - 6 geometric stamps, 10 Clone Wars material swatches, category-filtered Functional Cores
+#   - Interactive 2D SliceCanvas with onion-skinning, X-mirror, box-fill, conduit wire mode
+#   - Live 3D Orbit SubViewport preview (real VoxelPlateMesher greedy ArrayMesh!)
+#   - Real-time CoreGraphSolver specs, warnings, HUD chips, 8 gadgets & material recipe
+
+signal studio_closed()
+signal fabricate_requested(bp_dict: Dictionary, solved_stats: Dictionary)
+
+const COL_BG := Color(0.055, 0.052, 0.048, 0.96)
+const COL_PANEL := Color(0.085, 0.082, 0.076, 0.98)
+const COL_RAISED := Color(0.13, 0.124, 0.114, 1.0)
+const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.14)
+const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
+const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
+const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
+const COL_WARN := Color(0.88, 0.36, 0.28, 1.0)
+
+var blueprint: VoxelBlueprintData
+var sandbox_free_materials: bool = true
+var is_workbench_mode: bool = false
+var _last_stats: Dictionary = {}
+
+# UI controls
+var _root: Control
+var _name_edit: LineEdit
+var _cat_opt: OptionButton
+var _template_opt: OptionButton
+var _saved_opt: OptionButton
+var _canvas: SliceCanvas
+var _z_label: Label
+var _hover_lbl: Label
+var _cores_box: VBoxContainer
+var _tool_buttons: Array[Button] = []
+var _shape_buttons: Array[Button] = []
+var _mat_buttons: Array[Button] = []
+var _core_buttons: Dictionary[String, Button] = {}
+var _mirror_btn: Button
+var _rot_btn: Button
+var _onion_btn: Button
+var _stats_lbl: Label
+var _recipe_lbl: Label
+var _warn_lbl: Label
+var _tri_lbl: Label
+var _mode_lbl: Label
+var _fab_btn: Button
+var _sandbox_chk: CheckBox
+var _saved_blueprints: Array = []
+
+# Live 3D Orbit Preview
+var _preview_vp: SubViewport
+var _preview_pivot: Node3D
+var _preview_mesh_inst: MeshInstance3D
+var _preview_cam: Camera3D
+var _orbit_yaw: float = 0.65
+var _orbit_pitch: float = -0.35
+var _orbit_dist: float = 1.15
+var _orbit_dragging: bool = false
+var _auto_spin: bool = true
+
+
+func _ready() -> void:
+	layer = 12
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	blueprint = VoxelBlueprintData.create_template("tracker_helmet")
+	_build_ui()
+	_refresh_category_cores()
+	_refresh_canvas_and_preview()
+	_refresh_saved_list()
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func open_mode(workbench_mode: bool) -> void:
+	is_workbench_mode = workbench_mode
+	if _mode_lbl != null:
+		_mode_lbl.text = "Fabrication workbench" if workbench_mode else "Datapad studio"
+	if _fab_btn != null:
+		_fab_btn.text = "Fabricate & equip" if workbench_mode else "Test equip (sandbox)"
+	_refresh_saved_list()
+	visible = true
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(radius)
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
+	return sb
+
+
+func _make_btn(text: String, primary: bool = false, min_w: float = 0.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(min_w, 28)
+	b.focus_mode = Control.FOCUS_ALL
+	b.add_theme_font_size_override("font_size", 11)
+	var bg: Color = COL_ACCENT if primary else COL_RAISED
+	var fg: Color = Color(0.08, 0.06, 0.04) if primary else COL_INK
+	b.add_theme_color_override("font_color", fg)
+	b.add_theme_color_override("font_hover_color", fg)
+	b.add_theme_color_override("font_focus_color", fg)
+	b.add_theme_stylebox_override("normal", _make_style(bg, COL_ACCENT if primary else COL_HAIRLINE, 5, 8, 4))
+	b.add_theme_stylebox_override("hover", _make_style(bg.lightened(0.08), COL_ACCENT if primary else Color(0.92, 0.87, 0.79, 0.28), 5, 8, 4))
+	b.add_theme_stylebox_override("focus", _make_style(bg.lightened(0.10), COL_ACCENT, 5, 8, 4))
+	b.add_theme_stylebox_override("pressed", _make_style(bg.lightened(0.14), COL_ACCENT, 5, 8, 4))
+	return b
+
+
+func _make_section_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_color_override("font_color", COL_MUTED)
+	return l
+
+
+func _build_ui() -> void:
+	_root = Control.new()
+	_root.name = "StudioRoot"
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = COL_BG
+	_root.add_child(bg)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	_root.add_child(margin)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 8)
+	margin.add_child(outer)
+
+	# ---- TOP BAR ----
+	var top := PanelContainer.new()
+	top.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 12, 6))
+	outer.add_child(top)
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 8)
+	top.add_child(trow)
+
+	_mode_lbl = Label.new()
+	_mode_lbl.text = "Datapad studio"
+	_mode_lbl.add_theme_font_size_override("font_size", 13)
+	_mode_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	trow.add_child(_mode_lbl)
+
+	_name_edit = LineEdit.new()
+	_name_edit.text = blueprint.name
+	_name_edit.custom_minimum_size = Vector2(180, 28)
+	_name_edit.add_theme_font_size_override("font_size", 12)
+	_name_edit.add_theme_color_override("font_color", COL_INK)
+	_name_edit.add_theme_stylebox_override("normal", _make_style(Color(0.055, 0.052, 0.048), COL_HAIRLINE, 5, 8, 4))
+	_name_edit.text_changed.connect(func(t: String) -> void: blueprint.name = t)
+	trow.add_child(_name_edit)
+
+	_cat_opt = OptionButton.new()
+	_cat_opt.custom_minimum_size = Vector2(94, 28)
+	_cat_opt.add_theme_font_size_override("font_size", 11)
+	for cat_id in VoxelBlueprintData.CATEGORY_ORDER:
+		_cat_opt.add_item(str(VoxelBlueprintData.CATEGORY_SPECS[cat_id]["label"]))
+		_cat_opt.set_item_metadata(_cat_opt.item_count - 1, cat_id)
+	_cat_opt.select(1)  # helmet matches starter template
+	_cat_opt.item_selected.connect(_on_category_selected)
+	trow.add_child(_cat_opt)
+
+	_template_opt = OptionButton.new()
+	_template_opt.custom_minimum_size = Vector2(170, 28)
+	_template_opt.add_theme_font_size_override("font_size", 11)
+	for tpl in VoxelBlueprintData.get_template_ids():
+		_template_opt.add_item(str(tpl["label"]))
+		_template_opt.set_item_metadata(_template_opt.item_count - 1, str(tpl["id"]))
+	_template_opt.select(2)
+	_template_opt.item_selected.connect(_on_load_template)
+	trow.add_child(_template_opt)
+
+	_saved_opt = OptionButton.new()
+	_saved_opt.custom_minimum_size = Vector2(128, 28)
+	_saved_opt.add_theme_font_size_override("font_size", 11)
+	_saved_opt.item_selected.connect(_on_load_saved)
+	trow.add_child(_saved_opt)
+
+	var top_sp := Control.new()
+	top_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trow.add_child(top_sp)
+
+	var save_btn := _make_btn("Save")
+	save_btn.pressed.connect(_on_save_blueprint)
+	trow.add_child(save_btn)
+
+	_fab_btn = _make_btn("Test equip (sandbox)", true)
+	_fab_btn.pressed.connect(_on_fabricate_equip)
+	trow.add_child(_fab_btn)
+
+	var close_btn := _make_btn("Close")
+	close_btn.pressed.connect(_on_close)
+	trow.add_child(close_btn)
+
+	# ---- MAIN 3-COLUMN WORKSPACE ----
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 8)
+	outer.add_child(cols)
+
+	# LEFT DOCK (232px, scrollable vertically so 1280x720 never clips!)
+	var left_panel := PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(232, 0)
+	left_panel.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
+	cols.add_child(left_panel)
+
+	var left_scroll := ScrollContainer.new()
+	left_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_panel.add_child(left_scroll)
+
+	var lv := VBoxContainer.new()
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lv.add_theme_constant_override("separation", 8)
+	left_scroll.add_child(lv)
+
+	lv.add_child(_make_section_label("Tools (RMB erase)"))
+	var tool_grid := GridContainer.new()
+	tool_grid.columns = 2
+	tool_grid.add_theme_constant_override("h_separation", 4)
+	tool_grid.add_theme_constant_override("v_separation", 4)
+	lv.add_child(tool_grid)
+	for pair in [["Paint", 0], ["Box fill", 1], ["Wire", 2], ["Dropper", 3]]:
+		var tb := _make_btn(pair[0])
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tid: int = pair[1]
+		tb.pressed.connect(func() -> void: _set_tool(tid))
+		tool_grid.add_child(tb)
+		_tool_buttons.append(tb)
+
+	var mod_grid := GridContainer.new()
+	mod_grid.columns = 2
+	mod_grid.add_theme_constant_override("h_separation", 4)
+	mod_grid.add_theme_constant_override("v_separation", 4)
+	lv.add_child(mod_grid)
+	_mirror_btn = _make_btn("Mirror X: On")
+	_mirror_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mirror_btn.pressed.connect(func() -> void:
+		_canvas.mirror_x = not _canvas.mirror_x
+		_mirror_btn.text = "Mirror X: On" if _canvas.mirror_x else "Mirror X: Off"
+		_canvas.queue_redraw())
+	mod_grid.add_child(_mirror_btn)
+
+	_rot_btn = _make_btn("Rot (R): 0°")
+	_rot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rot_btn.pressed.connect(_rotate_stamp)
+	mod_grid.add_child(_rot_btn)
+
+	var undo_btn := _make_btn("Undo")
+	undo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	undo_btn.pressed.connect(func() -> void:
+		if blueprint.undo(): _refresh_canvas_and_preview())
+	mod_grid.add_child(undo_btn)
+
+	var redo_btn := _make_btn("Redo")
+	redo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	redo_btn.pressed.connect(func() -> void:
+		if blueprint.redo(): _refresh_canvas_and_preview())
+	mod_grid.add_child(redo_btn)
+
+	lv.add_child(_make_section_label("Shapes"))
+	var sh_grid := GridContainer.new()
+	sh_grid.columns = 2
+	sh_grid.add_theme_constant_override("h_separation", 4)
+	sh_grid.add_theme_constant_override("v_separation", 4)
+	lv.add_child(sh_grid)
+	for i in VoxelBlueprintData.SHAPE_NAMES.size():
+		var sb := _make_btn(VoxelBlueprintData.SHAPE_NAMES[i])
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var sidx: int = i
+		sb.pressed.connect(func() -> void: _set_shape(sidx))
+		sh_grid.add_child(sb)
+		_shape_buttons.append(sb)
+
+	lv.add_child(_make_section_label("Materials"))
+	var mat_grid := GridContainer.new()
+	mat_grid.columns = 5
+	mat_grid.add_theme_constant_override("h_separation", 4)
+	mat_grid.add_theme_constant_override("v_separation", 4)
+	lv.add_child(mat_grid)
+	for i in VoxelBlueprintData.MATERIALS.size():
+		var minfo: Dictionary = VoxelBlueprintData.MATERIALS[i]
+		var mb := Button.new()
+		mb.custom_minimum_size = Vector2(36, 26)
+		mb.tooltip_text = str(minfo["name"])
+		var mcol: Color = minfo["color"]
+		mb.add_theme_stylebox_override("normal", _make_style(mcol, COL_HAIRLINE, 4, 2, 2))
+		mb.add_theme_stylebox_override("hover", _make_style(mcol.lightened(0.1), Color.WHITE, 4, 2, 2))
+		mb.add_theme_stylebox_override("focus", _make_style(mcol, COL_ACCENT, 4, 2, 2))
+		var midx: int = i
+		mb.pressed.connect(func() -> void: _set_material(midx))
+		mat_grid.add_child(mb)
+		_mat_buttons.append(mb)
+
+	lv.add_child(_make_section_label("Functional cores"))
+	_cores_box = VBoxContainer.new()
+	_cores_box.add_theme_constant_override("separation", 4)
+	lv.add_child(_cores_box)
+
+	# CENTER WORKSPACE (SliceCanvas + vertical Z-scrubber)
+	var center_panel := PanelContainer.new()
+	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_panel.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 8, 8))
+	cols.add_child(center_panel)
+
+	var center_h := HBoxContainer.new()
+	center_h.add_theme_constant_override("separation", 8)
+	center_panel.add_child(center_h)
+
+	var canvas_v := VBoxContainer.new()
+	canvas_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas_v.add_theme_constant_override("separation", 4)
+	center_h.add_child(canvas_v)
+
+	_canvas = SliceCanvas.new()
+	_canvas.set_blueprint(blueprint)
+	_canvas.active_z = 6
+	_canvas.blueprint_modified.connect(_refresh_canvas_and_preview)
+	_canvas.cell_eyedropped.connect(_on_eyedropped)
+	_canvas.hover_cell_changed.connect(_on_hover_cell)
+	canvas_v.add_child(_canvas)
+
+	_hover_lbl = Label.new()
+	_hover_lbl.text = "LMB paint · RMB erase · Wire tool links cores · [ / ] change layer"
+	_hover_lbl.add_theme_font_size_override("font_size", 11)
+	_hover_lbl.add_theme_color_override("font_color", COL_MUTED)
+	canvas_v.add_child(_hover_lbl)
+
+	# Vertical Z-Layer Scrubber column
+	var z_col := VBoxContainer.new()
+	z_col.custom_minimum_size = Vector2(66, 0)
+	z_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	z_col.add_theme_constant_override("separation", 6)
+	center_h.add_child(z_col)
+
+	var z_up := _make_btn("Z +")
+	z_up.pressed.connect(func() -> void: _step_z(1))
+	z_col.add_child(z_up)
+
+	_z_label = Label.new()
+	_z_label.text = "Z 6/13"
+	_z_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_z_label.add_theme_font_size_override("font_size", 12)
+	_z_label.add_theme_color_override("font_color", COL_ACCENT)
+	z_col.add_child(_z_label)
+
+	var z_dn := _make_btn("Z -")
+	z_dn.pressed.connect(func() -> void: _step_z(-1))
+	z_col.add_child(z_dn)
+
+	var copy_btn := _make_btn("Copy-")
+	copy_btn.tooltip_text = "Copy layer Z-1 into active layer"
+	copy_btn.pressed.connect(func() -> void:
+		if _canvas.active_z > 0:
+			blueprint.copy_layer(_canvas.active_z - 1, _canvas.active_z)
+			_refresh_canvas_and_preview())
+	z_col.add_child(copy_btn)
+
+	var clr_btn := _make_btn("Clear")
+	clr_btn.pressed.connect(func() -> void:
+		blueprint.clear_layer(_canvas.active_z)
+		_refresh_canvas_and_preview())
+	z_col.add_child(clr_btn)
+
+	_onion_btn = _make_btn("Onion")
+	_onion_btn.pressed.connect(func() -> void:
+		_canvas.onion_skin = not _canvas.onion_skin
+		_onion_btn.text = "Onion" if _canvas.onion_skin else "No skin"
+		_canvas.queue_redraw())
+	z_col.add_child(_onion_btn)
+
+	# RIGHT DOCK (272px: live 3D SubViewport + Specs + Recipe)
+	var right_panel := PanelContainer.new()
+	right_panel.custom_minimum_size = Vector2(272, 0)
+	right_panel.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
+	cols.add_child(right_panel)
+
+	var right_scroll := ScrollContainer.new()
+	right_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_child(right_scroll)
+
+	var rv := VBoxContainer.new()
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rv.add_theme_constant_override("separation", 8)
+	right_scroll.add_child(rv)
+
+	rv.add_child(_make_section_label("Live 3D preview (drag to orbit)"))
+	_build_3d_preview(rv)
+
+	_tri_lbl = Label.new()
+	_tri_lbl.text = "Greedy mesh: 0 tris"
+	_tri_lbl.add_theme_font_size_override("font_size", 11)
+	_tri_lbl.add_theme_color_override("font_color", COL_MUTED)
+	rv.add_child(_tri_lbl)
+
+	rv.add_child(_make_section_label("Engineering specs"))
+	_stats_lbl = Label.new()
+	_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stats_lbl.add_theme_font_size_override("font_size", 11)
+	_stats_lbl.add_theme_color_override("font_color", COL_INK)
+	rv.add_child(_stats_lbl)
+
+	_warn_lbl = Label.new()
+	_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_warn_lbl.add_theme_font_size_override("font_size", 11)
+	_warn_lbl.add_theme_color_override("font_color", COL_WARN)
+	_warn_lbl.visible = false
+	rv.add_child(_warn_lbl)
+
+	rv.add_child(_make_section_label("Material recipe"))
+	_recipe_lbl = Label.new()
+	_recipe_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_recipe_lbl.add_theme_font_size_override("font_size", 11)
+	_recipe_lbl.add_theme_color_override("font_color", COL_MUTED)
+	rv.add_child(_recipe_lbl)
+
+	_sandbox_chk = CheckBox.new()
+	_sandbox_chk.text = "Free materials (M3 sandbox)"
+	_sandbox_chk.button_pressed = true
+	_sandbox_chk.add_theme_font_size_override("font_size", 11)
+	_sandbox_chk.add_theme_color_override("font_color", COL_ACCENT)
+	_sandbox_chk.toggled.connect(func(on: bool) -> void: sandbox_free_materials = on)
+	rv.add_child(_sandbox_chk)
+
+	_set_tool(0)
+	_set_shape(0)
+	_set_material(0)
+	close_btn.grab_focus()
+
+
+func _build_3d_preview(parent_v: VBoxContainer) -> void:
+	var vpc := SubViewportContainer.new()
+	vpc.custom_minimum_size = Vector2(246, 210)
+	vpc.stretch = true
+	vpc.gui_input.connect(_on_preview_input)
+	parent_v.add_child(vpc)
+
+	_preview_vp = SubViewport.new()
+	_preview_vp.size = Vector2i(246, 210)
+	_preview_vp.own_world_3d = true
+	_preview_vp.transparent_bg = false
+	_preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vpc.add_child(_preview_vp)
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.065, 0.060, 0.056)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.65, 0.62, 0.68)
+	env.ambient_light_energy = 0.65
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	var we := WorldEnvironment.new()
+	we.environment = env
+	_preview_vp.add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-42.0, -35.0, 0.0)
+	sun.light_color = Color(1.0, 0.88, 0.72)
+	sun.light_energy = 2.0
+	_preview_vp.add_child(sun)
+
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-15.0, 145.0, 0.0)
+	rim.light_color = Color(0.45, 0.74, 1.0)
+	rim.light_energy = 0.8
+	_preview_vp.add_child(rim)
+
+	_preview_pivot = Node3D.new()
+	_preview_vp.add_child(_preview_pivot)
+
+	_preview_mesh_inst = MeshInstance3D.new()
+	_preview_pivot.add_child(_preview_mesh_inst)
+
+	_preview_cam = Camera3D.new()
+	_preview_cam.current = true
+	_preview_cam.fov = 42.0
+	_preview_vp.add_child(_preview_cam)
+	_update_preview_cam()
+
+
+func _on_preview_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_orbit_dragging = mb.pressed
+			if mb.pressed:
+				_auto_spin = false
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_orbit_dist = maxf(0.25, _orbit_dist * 0.88)
+			_update_preview_cam()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_orbit_dist = minf(16.0, _orbit_dist * 1.12)
+			_update_preview_cam()
+	elif event is InputEventMouseMotion and _orbit_dragging:
+		var mm := event as InputEventMouseMotion
+		_orbit_yaw -= mm.relative.x * 0.012
+		_orbit_pitch = clampf(_orbit_pitch - mm.relative.y * 0.012, -1.25, 1.25)
+		_update_preview_cam()
+
+
+func _update_preview_cam() -> void:
+	if _preview_cam == null:
+		return
+	var pos := Vector3(
+		cos(_orbit_pitch) * sin(_orbit_yaw) * _orbit_dist,
+		-sin(_orbit_pitch) * _orbit_dist,
+		cos(_orbit_pitch) * cos(_orbit_yaw) * _orbit_dist
+	)
+	_preview_cam.position = pos
+	_preview_cam.look_at(Vector3.ZERO, Vector3.UP)
+
+
+func _process(delta: float) -> void:
+	if visible and _auto_spin and _preview_pivot != null:
+		_preview_pivot.rotation.y += delta * 0.55
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event.is_action_pressed("pause_menu") or event.is_action_pressed("open_studio"):
+		_on_close()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and (event as InputEventKey).pressed:
+		var kc: Key = (event as InputEventKey).physical_keycode
+		if kc == KEY_BRACKETRIGHT:
+			_step_z(1)
+		elif kc == KEY_BRACKETLEFT:
+			_step_z(-1)
+		elif kc == KEY_R and not _name_edit.has_focus():
+			_rotate_stamp()
+
+
+func _set_tool(tid: int) -> void:
+	_canvas.active_tool = tid as SliceCanvas.Tool
+	for i in _tool_buttons.size():
+		var active: bool = (i == tid)
+		_tool_buttons[i].add_theme_stylebox_override("normal", _make_style(COL_ACCENT if active else COL_RAISED, COL_ACCENT if active else COL_HAIRLINE, 5, 8, 4))
+		_tool_buttons[i].add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if active else COL_INK)
+
+
+func _set_shape(sidx: int) -> void:
+	_canvas.active_shape = sidx
+	for i in _shape_buttons.size():
+		var active: bool = (i == sidx)
+		_shape_buttons[i].add_theme_stylebox_override("normal", _make_style(Color(0.20, 0.17, 0.12) if active else COL_RAISED, COL_ACCENT if active else COL_HAIRLINE, 5, 8, 4))
+
+
+func _set_material(midx: int) -> void:
+	_canvas.active_mat = midx
+	for i in _mat_buttons.size():
+		var mcol: Color = VoxelBlueprintData.MATERIALS[i]["color"]
+		var active: bool = (i == midx)
+		_mat_buttons[i].add_theme_stylebox_override("normal", _make_style(mcol, COL_ACCENT if active else COL_HAIRLINE, 4, 2, 2))
+
+
+func _rotate_stamp() -> void:
+	_canvas.active_rot = (_canvas.active_rot + 1) % 4
+	_rot_btn.text = "Rot (R): %d°" % (_canvas.active_rot * 90)
+
+
+func _step_z(delta_z: int) -> void:
+	_canvas.active_z = clampi(_canvas.active_z + delta_z, 0, blueprint.grid_size.z - 1)
+	_z_label.text = "Z %d/%d" % [_canvas.active_z, blueprint.grid_size.z - 1]
+	_canvas.queue_redraw()
+
+
+func _on_eyedropped(shape: int, mat: int, rot: int, core: String) -> void:
+	_set_shape(shape)
+	_set_material(mat)
+	_canvas.active_rot = rot
+	_rot_btn.text = "Rot (R): %d°" % (rot * 90)
+	_select_core(core)
+	_set_tool(0)
+
+
+func _on_hover_cell(cell: Vector3i, valid: bool) -> void:
+	if valid:
+		_hover_lbl.text = "Cell (%d, %d, %d)  ·  LMB paint  ·  RMB erase  ·  [ / ] layer" % [cell.x, cell.y, cell.z]
+	else:
+		_hover_lbl.text = "LMB paint · RMB erase · Wire tool links cores · [ / ] change layer"
+
+
+func _refresh_category_cores() -> void:
+	for c in _cores_box.get_children():
+		c.queue_free()
+	_core_buttons.clear()
+
+	var none_btn := _make_btn("None (structural plate)")
+	none_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	none_btn.pressed.connect(func() -> void: _select_core(""))
+	_cores_box.add_child(none_btn)
+	_core_buttons[""] = none_btn
+
+	for cid in VoxelBlueprintData.get_cores_for_category(blueprint.category):
+		var cinfo: Dictionary = VoxelBlueprintData.CORE_CATALOG[cid]
+		var btn := _make_btn("[%s] %s" % [str(cinfo["short"]), str(cinfo["label"])])
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var core_key: String = str(cid)
+		btn.pressed.connect(func() -> void: _select_core(core_key))
+		_cores_box.add_child(btn)
+		_core_buttons[core_key] = btn
+	_select_core("")
+
+
+func _select_core(core_id: String) -> void:
+	_canvas.active_core = core_id
+	for k in _core_buttons.keys():
+		var active: bool = (k == core_id)
+		_core_buttons[k].add_theme_stylebox_override("normal", _make_style(Color(0.20, 0.16, 0.10) if active else COL_RAISED, COL_ACCENT if active else COL_HAIRLINE, 5, 8, 4))
+
+
+func _on_category_selected(idx: int) -> void:
+	var cat_id: String = str(_cat_opt.get_item_metadata(idx))
+	blueprint.configure_category(cat_id, true)
+	blueprint.name = "Custom %s" % str(VoxelBlueprintData.CATEGORY_SPECS[cat_id]["label"])
+	_name_edit.text = blueprint.name
+	_canvas.active_z = blueprint.grid_size.z / 2
+	_canvas.set_blueprint(blueprint)
+	_refresh_category_cores()
+	_refresh_canvas_and_preview()
+
+
+func _on_load_template(idx: int) -> void:
+	var tid: String = str(_template_opt.get_item_metadata(idx))
+	blueprint = VoxelBlueprintData.create_template(tid)
+	_name_edit.text = blueprint.name
+	for i in _cat_opt.item_count:
+		if str(_cat_opt.get_item_metadata(i)) == blueprint.category:
+			_cat_opt.select(i)
+			break
+	_canvas.active_z = blueprint.grid_size.z / 2
+	_canvas.set_blueprint(blueprint)
+	_refresh_category_cores()
+	_refresh_canvas_and_preview()
+
+
+func _refresh_saved_list() -> void:
+	if _saved_opt == null or HolonetNet == null:
+		return
+	_saved_blueprints = HolonetNet.get_blueprints()
+	_saved_opt.clear()
+	_saved_opt.add_item("Saved (%d)" % _saved_blueprints.size())
+	for bp_var in _saved_blueprints:
+		var d: Dictionary = bp_var
+		_saved_opt.add_item(str(d.get("name", "Blueprint")))
+
+
+func _on_load_saved(idx: int) -> void:
+	if idx <= 0 or idx - 1 >= _saved_blueprints.size():
+		return
+	var d: Dictionary = _saved_blueprints[idx - 1]
+	blueprint = VoxelBlueprintData.from_dict(d)
+	_name_edit.text = blueprint.name
+	for i in _cat_opt.item_count:
+		if str(_cat_opt.get_item_metadata(i)) == blueprint.category:
+			_cat_opt.select(i)
+			break
+	_canvas.active_z = blueprint.grid_size.z / 2
+	_canvas.set_blueprint(blueprint)
+	_refresh_category_cores()
+	_refresh_canvas_and_preview()
+
+
+func _refresh_canvas_and_preview() -> void:
+	_z_label.text = "Z %d/%d" % [_canvas.active_z, blueprint.grid_size.z - 1]
+	_canvas.queue_redraw()
+
+	var mres: Dictionary = VoxelPlateMesher.build_mesh(blueprint)
+	_preview_mesh_inst.mesh = mres["mesh"]
+	var b: AABB = mres["bounds"]
+	var radius: float = maxf(0.16, b.size.length() * 0.58)
+	_orbit_dist = clampf(radius * 2.15, 0.35, 14.0)
+	_update_preview_cam()
+
+	var saved_pct: int = 0
+	var naive: int = int(mres["naive_triangle_count"])
+	var actual: int = int(mres["triangle_count"])
+	if naive > 0:
+		saved_pct = maxi(0, int(round((1.0 - float(actual) / float(naive)) * 100.0)))
+	_tri_lbl.text = "Mesh: %d tris (-%d%% vs naive) · %d surf" % [actual, saved_pct, int(mres["surface_count"])]
+
+	_last_stats = CoreGraphSolver.solve(blueprint)
+	var lines: PackedStringArray = [
+		"Mass: %.1f kg   Voxels: %d" % [float(_last_stats["mass_kg"]), int(_last_stats["voxel_count"])],
+		"Power: %d W gen / %d W draw" % [int(_last_stats["power_gen"]), int(_last_stats["power_draw"])],
+		"Cooling: %d" % int(_last_stats["cooling"]),
+	]
+	if str(_last_stats["weapon_kind"]) != "none":
+		lines.append("Weapon: %s · %.0f DPS · +%d%% crit" % [str(_last_stats["weapon_kind"]).capitalize(), float(_last_stats["dps"]), int(round(float(_last_stats["crit_bonus"]) * 100.0))])
+	if blueprint.category == "armor":
+		lines.append("Armor bonus: +%.0f HP" % float(_last_stats["armor_hp_bonus"]))
+	var chips: PackedStringArray = _last_stats["hud_chips"]
+	if not chips.is_empty():
+		lines.append("HUD chips: %s" % ", ".join(chips))
+	var gadgets: PackedStringArray = _last_stats["armor_gadgets"]
+	if not gadgets.is_empty():
+		lines.append("Gadgets: %s" % ", ".join(gadgets))
+	if int(_last_stats["machine_tier"]) > 0:
+		lines.append("Fabricator tier: %d" % int(_last_stats["machine_tier"]))
+	if int(_last_stats["ship_thrust"]) > 0 or int(_last_stats["ship_firepower"]) > 0:
+		lines.append("Ship: %d thrust · %d firepower" % [int(_last_stats["ship_thrust"]), int(_last_stats["ship_firepower"])])
+	_stats_lbl.text = "\n".join(lines)
+
+	var warns: PackedStringArray = _last_stats["warnings"]
+	_warn_lbl.visible = not warns.is_empty()
+	_warn_lbl.text = "\n".join(warns)
+
+	var rec: Dictionary = _last_stats["recipe"]
+	var r_parts: PackedStringArray = []
+	for k in ["durasteel", "beskar", "kyber", "circuits", "tibanna"]:
+		var amt: int = int(rec.get(k, 0))
+		if amt > 0:
+			r_parts.append("%s: %d" % [k.capitalize(), amt])
+	_recipe_lbl.text = "  ·  ".join(r_parts) if not r_parts.is_empty() else "Empty"
+
+
+func _on_save_blueprint() -> void:
+	var d: Dictionary = blueprint.to_dict()
+	if HolonetNet != null:
+		HolonetNet.save_blueprint(d)
+	_refresh_saved_list()
+	GameEvents.toast_message.emit("Saved blueprint '%s'" % blueprint.name)
+
+
+func _on_fabricate_equip() -> void:
+	var d: Dictionary = blueprint.to_dict()
+	if HolonetNet != null:
+		HolonetNet.save_blueprint(d)
+	_refresh_saved_list()
+	fabricate_requested.emit(d, _last_stats)
+	GameEvents.blueprint_equipped.emit(blueprint.category, d, _last_stats)
+	_on_close()
+
+
+func _on_close() -> void:
+	visible = false
+	studio_closed.emit()

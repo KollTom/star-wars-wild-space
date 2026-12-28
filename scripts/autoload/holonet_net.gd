@@ -16,6 +16,7 @@ signal peer_left_room(peer_id: int)
 signal peer_state_received(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float)
 signal peer_combat_received(peer_id: int, action_name: StringName, origin: Vector3, dir: Vector3)
 signal local_revived()
+signal blueprints_updated(blueprints: Array, err: String)
 signal voice_packet_received(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3)
 signal connection_status_changed(status_text: String, is_connected: bool)
 
@@ -156,6 +157,33 @@ func send_voice_packet(pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos
 	if not is_online_coop():
 		return
 	rpc_voice_packet.rpc_id(1, pcm_bytes, spatial_mode, world_pos)
+
+
+func save_blueprint(bp_dict: Dictionary) -> void:
+	if is_offline_solo or not is_online_coop():
+		var uname: String = str(active_account.get("username", "offline_local"))
+		if not _offline_store.get_heroes(uname).size() > 0:
+			_offline_store.authenticate(uname, "local_solo_key")
+		var res: Dictionary = _offline_store.save_blueprint(uname, bp_dict)
+		blueprints_updated.emit(res.get("blueprints", []), str(res.get("error", "")))
+		return
+	rpc_save_blueprint.rpc_id(1, bp_dict)
+
+
+func get_blueprints() -> Array:
+	if is_offline_solo or not is_online_coop():
+		var uname: String = str(active_account.get("username", "offline_local"))
+		return _offline_store.get_blueprints(uname)
+	return active_account.get("blueprints", [])
+
+
+func delete_blueprint(bp_id: String) -> void:
+	if is_offline_solo or not is_online_coop():
+		var uname: String = str(active_account.get("username", "offline_local"))
+		var res: Dictionary = _offline_store.delete_blueprint(uname, bp_id)
+		blueprints_updated.emit(res.get("blueprints", []), str(res.get("error", "")))
+		return
+	rpc_delete_blueprint.rpc_id(1, bp_id)
 
 
 # =========================================================================
@@ -414,3 +442,37 @@ func rpc_relay_voice(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: boo
 	if multiplayer.get_remote_sender_id() != 1:
 		return
 	voice_packet_received.emit(peer_id, pcm_bytes, spatial_mode, world_pos)
+
+
+@rpc("any_peer", "reliable")
+func rpc_save_blueprint(bp_dict: Dictionary) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if not _peer_sessions.has(sender):
+		rpc_blueprints_updated.rpc_id(sender, [], "Sign in first")
+		return
+	var uname: String = str(_peer_sessions[sender]["username"])
+	var res: Dictionary = _server_store.save_blueprint(uname, bp_dict)
+	rpc_blueprints_updated.rpc_id(sender, res.get("blueprints", _server_store.get_blueprints(uname)), str(res.get("error", "")))
+
+
+@rpc("any_peer", "reliable")
+func rpc_delete_blueprint(bp_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if not _peer_sessions.has(sender):
+		return
+	var uname: String = str(_peer_sessions[sender]["username"])
+	var res: Dictionary = _server_store.delete_blueprint(uname, bp_id)
+	rpc_blueprints_updated.rpc_id(sender, res.get("blueprints", []), str(res.get("error", "")))
+
+
+@rpc("any_peer", "reliable")
+func rpc_blueprints_updated(bps: Array, err: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	if active_account.has("username"):
+		active_account["blueprints"] = bps
+	blueprints_updated.emit(bps, err)

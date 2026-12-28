@@ -40,6 +40,11 @@ func run_all() -> void:
 		"test_hero_camera_and_roll",
 		"test_account_store_locked_heroes",
 		"test_room_manager_isolation",
+		"test_voxel_blueprint_data_and_templates",
+		"test_voxel_plate_mesher_greedy_and_colliders",
+		"test_core_graph_solver_power_chips_gadgets",
+		"test_account_store_blueprint_persistence",
+		"test_hero_equip_custom_helmet_and_armor",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -235,4 +240,126 @@ func test_room_manager_isolation() -> bool:
 	assert_eq(int(mgr.call("get_room_count")), 1, "empty room 1 cleaned up")
 	mgr.call("leave_room", 20)
 	assert_eq(int(mgr.call("get_room_count")), 0, "all rooms cleaned up")
+	return true
+
+
+func test_voxel_blueprint_data_and_templates() -> bool:
+	var cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var bp: RefCounted = cls.new("weapon", "Test Carbine")
+	bp.call("set_voxel", Vector3i(2, 3, 4), 0, 1, 0, "", true, true)
+	assert_eq((bp.get("voxels") as Dictionary).size(), 2, "mirror X places symmetric voxel pair")
+	assert_true(bool(bp.call("undo")), "undo succeeds")
+	assert_eq((bp.get("voxels") as Dictionary).size(), 0, "undo restores empty grid")
+	assert_true(bool(bp.call("redo")), "redo succeeds")
+	assert_eq((bp.get("voxels") as Dictionary).size(), 2, "redo restores symmetric pair")
+
+	var tpls: Array = cls.call("get_template_ids")
+	assert_eq(tpls.size(), 6, "6 starter templates defined")
+	for tinfo in tpls:
+		var tid: String = str((tinfo as Dictionary)["id"])
+		var tbp: RefCounted = cls.call("create_template", tid)
+		assert_true((tbp.get("voxels") as Dictionary).size() > 10, "template %s has voxels" % tid)
+		var d: Dictionary = tbp.call("to_dict")
+		var rt: RefCounted = cls.call("from_dict", d)
+		assert_eq((rt.get("voxels") as Dictionary).size(), (tbp.get("voxels") as Dictionary).size(), "template %s JSON round-trips cleanly" % tid)
+	return true
+
+
+func test_voxel_plate_mesher_greedy_and_colliders() -> bool:
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var mesh_cls := load("res://scripts/sculptor/voxel_plate_mesher.gd") as GDScript
+
+	# 4x4x1 solid flat slab -> naive 16*12 = 192 tris, greedy should merge drastically!
+	var slab: RefCounted = bp_cls.new("weapon", "Flat Slab")
+	slab.call("box_fill", Vector3i(0, 0, 0), Vector3i(3, 3, 0), 0, 1, 0, false)
+	var m_slab: Dictionary = mesh_cls.call("build_mesh", slab)
+	assert_true(int(m_slab["triangle_count"]) < int(m_slab["naive_triangle_count"]) / 4, "greedy mesher cuts flat slab triangles drastically (%d vs %d)" % [int(m_slab["triangle_count"]), int(m_slab["naive_triangle_count"])])
+	var cols: Array = mesh_cls.call("build_compound_colliders", slab)
+	assert_eq(cols.size(), 1, "greedy 3D collider merges 4x4x1 slab into 1 BoxShape3D")
+
+	for tinfo in (bp_cls.call("get_template_ids") as Array):
+		var tid: String = str((tinfo as Dictionary)["id"])
+		var tbp: RefCounted = bp_cls.call("create_template", tid)
+		var mres: Dictionary = mesh_cls.call("build_mesh", tbp)
+		assert_true(mres["mesh"] is ArrayMesh and int(mres["surface_count"]) >= 1, "template %s builds valid ArrayMesh" % tid)
+		assert_true(int(mres["triangle_count"]) > 0, "template %s has triangles" % tid)
+		assert_true((mesh_cls.call("build_compound_colliders", tbp) as Array).size() > 0, "template %s produces colliders" % tid)
+	return true
+
+
+func test_core_graph_solver_power_chips_gadgets() -> bool:
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var solver := load("res://scripts/sculptor/core_graph_solver.gd") as GDScript
+
+	# Helmet template should power all 4 HUD chips!
+	var helm: RefCounted = bp_cls.call("create_template", "tracker_helmet")
+	var hs: Dictionary = solver.call("solve", helm)
+	assert_true(bool(hs["power_ok"]), "tracker_helmet power ok")
+	var chips: PackedStringArray = hs["hud_chips"]
+	assert_true(chips.has("threat_tracker"), "helmet unlocks threat_tracker")
+	assert_true(chips.has("minimap"), "helmet unlocks minimap")
+	assert_true(chips.has("weakspot"), "helmet unlocks weakspot")
+	assert_true(chips.has("rangefinder"), "helmet unlocks rangefinder")
+
+	# Armor template unlocks gadgets & HP bonus
+	var armor: RefCounted = bp_cls.call("create_template", "exo_armor")
+	var as_res: Dictionary = solver.call("solve", armor)
+	assert_true(bool(as_res["power_ok"]), "exo_armor power ok")
+	assert_true(float(as_res["armor_hp_bonus"]) > 20.0, "exo_armor grants HP bonus")
+	assert_true((as_res["armor_gadgets"] as PackedStringArray).has("sensor_pulse"), "exo_armor unlocks sensor_pulse")
+	assert_true((as_res["armor_gadgets"] as PackedStringArray).has("bacta"), "exo_armor unlocks bacta")
+
+	# Disconnected consumer without power source emits warning
+	var bad: RefCounted = bp_cls.new("helmet", "Unpowered")
+	bad.call("set_voxel", Vector3i(4, 4, 4), 0, 0, 0, "chip_minimap", false, false)
+	var bs: Dictionary = solver.call("solve", bad)
+	assert_eq(bool(bs["power_ok"]), false, "unpowered helmet flagged power_ok=false")
+	assert_eq((bs["hud_chips"] as PackedStringArray).size(), 0, "unpowered chip disabled")
+	assert_true((bs["warnings"] as PackedStringArray).size() > 0, "unpowered helmet reports warning")
+	return true
+
+
+func test_account_store_blueprint_persistence() -> bool:
+	var path: String = "user://test_bp_store_tmp.json"
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var cls := load("res://scripts/server/account_store.gd") as GDScript
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var store: RefCounted = cls.new(path)
+	store.call("authenticate", "Builder", "pass123")
+	var bp: RefCounted = bp_cls.call("create_template", "beskar_carbine")
+	var res: Dictionary = store.call("save_blueprint", "Builder", bp.call("to_dict"))
+	assert_true(bool(res["ok"]), "blueprint saved")
+	assert_eq((store.call("get_blueprints", "Builder") as Array).size(), 1, "1 blueprint stored")
+
+	# Reload from disk
+	var store2: RefCounted = cls.new(path)
+	var loaded: Array = store2.call("get_blueprints", "Builder")
+	assert_eq(loaded.size(), 1, "blueprint persists across reload")
+	var bid: String = str((loaded[0] as Dictionary)["blueprint_id"])
+	store2.call("delete_blueprint", "Builder", bid)
+	assert_eq((store2.call("get_blueprints", "Builder") as Array).size(), 0, "blueprint deleted cleanly")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	return true
+
+
+func test_hero_equip_custom_helmet_and_armor() -> bool:
+	var ps := load("res://scenes/player/hero.tscn") as PackedScene
+	var hero := ps.instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var helm: RefCounted = bp_cls.call("create_template", "tracker_helmet")
+	hero.call("equip_custom_blueprint", helm.call("to_dict"))
+	assert_true((hero.get("equipped_hud_chips") as PackedStringArray).has("minimap"), "equipping helmet activates minimap chip")
+	assert_true((hero.get("equipped_hud_chips") as PackedStringArray).has("threat_tracker"), "equipping helmet activates threat_tracker chip")
+
+	var base_hp: float = float((hero.get("health") as Node).get("max_hp"))
+	var armor: RefCounted = bp_cls.call("create_template", "exo_armor")
+	hero.call("equip_custom_blueprint", armor.call("to_dict"))
+	var new_hp: float = float((hero.get("health") as Node).get("max_hp"))
+	assert_true(new_hp > base_hp, "equipping custom armor increases max_hp")
+	assert_true((hero.get("equipped_gadgets") as PackedStringArray).has("buckler"), "equipping armor activates buckler gadget")
+	hero.queue_free()
+	await process_frame
 	return true

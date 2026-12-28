@@ -3,10 +3,10 @@ extends RefCounted
 
 # Persistent JSON store (atomic write via .tmp + rename) for Star Wars: Wild Space.
 # Server uses user://holonet_db.json; Offline Solo uses user://offline_save.json.
-# Enforces salted SHA-256 passwords, max 6 hero slots per account, and permanently
-# locked hero Origin Archetypes.
+# Enforces salted SHA-256 passwords, max 6 locked hero slots, and max 32 blueprints per account.
 
 const MAX_HERO_SLOTS: int = 6
+const MAX_BLUEPRINTS: int = 32
 const VALID_ARCHETYPES: PackedStringArray = [
 	"Force Exile",
 	"Slicer / Engineer",
@@ -101,6 +101,7 @@ func authenticate(username: String, password: String) -> Dictionary:
 			"pass_hash": _hash_password(salt, password),
 			"created_at": int(Time.get_unix_time_from_system()),
 			"heroes": [],
+			"blueprints": [],
 		}
 		save_db()
 		var created: Dictionary = accounts[clean_user]
@@ -110,7 +111,8 @@ func authenticate(username: String, password: String) -> Dictionary:
 			"account_id": created["account_id"],
 			"username": created["username"],
 			"display_name": created["display_name"],
-			"heroes": created["heroes"].duplicate(true),
+			"heroes": (created["heroes"] as Array).duplicate(true),
+			"blueprints": (created["blueprints"] as Array).duplicate(true),
 			"error": "",
 		}
 
@@ -126,6 +128,7 @@ func authenticate(username: String, password: String) -> Dictionary:
 		"username": str(acc["username"]),
 		"display_name": str(acc.get("display_name", clean_user)),
 		"heroes": (acc.get("heroes", []) as Array).duplicate(true),
+		"blueprints": (acc.get("blueprints", []) as Array).duplicate(true),
 		"error": "",
 	}
 
@@ -195,7 +198,6 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 	for i in heroes.size():
 		var h: Dictionary = heroes[i]
 		if str(h.get("hero_id", "")) == hero_id:
-			# NEVER mutate locked archetype or hero_id!
 			if delta.has("credits"):
 				h["credits"] = maxi(0, int(delta["credits"]))
 			if delta.has("planet"):
@@ -209,3 +211,55 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 			save_db()
 			return true
 	return false
+
+
+func save_blueprint(username: String, bp_dict: Dictionary) -> Dictionary:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return {"ok": false, "error": "Account not found"}
+	var acc: Dictionary = accounts[clean_user]
+	var bps: Array = acc.get("blueprints", [])
+	var bp_id: String = str(bp_dict.get("blueprint_id", ""))
+	if bp_id == "":
+		bp_id = "bp_%d_%d" % [int(Time.get_unix_time_from_system()), bps.size() + 1]
+	var copy: Dictionary = bp_dict.duplicate(true)
+	copy["blueprint_id"] = bp_id
+
+	var replaced: bool = false
+	for i in bps.size():
+		if str((bps[i] as Dictionary).get("blueprint_id", "")) == bp_id:
+			bps[i] = copy
+			replaced = true
+			break
+	if not replaced:
+		if bps.size() >= MAX_BLUEPRINTS:
+			return {"ok": false, "error": "Blueprint limit (%d) reached" % MAX_BLUEPRINTS}
+		bps.append(copy)
+	acc["blueprints"] = bps
+	save_db()
+	return {"ok": true, "blueprint": copy.duplicate(true), "blueprints": bps.duplicate(true), "error": ""}
+
+
+func get_blueprints(username: String) -> Array:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return []
+	var acc: Dictionary = accounts[clean_user]
+	return (acc.get("blueprints", []) as Array).duplicate(true)
+
+
+func delete_blueprint(username: String, bp_id: String) -> Dictionary:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return {"ok": false, "error": "Account not found"}
+	var acc: Dictionary = accounts[clean_user]
+	var bps: Array = acc.get("blueprints", [])
+	for i in range(bps.size() - 1, -1, -1):
+		if str((bps[i] as Dictionary).get("blueprint_id", "")) == bp_id:
+			bps.remove_at(i)
+	acc["blueprints"] = bps
+	save_db()
+	return {"ok": true, "blueprints": bps.duplicate(true), "error": ""}

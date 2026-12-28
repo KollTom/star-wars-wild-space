@@ -43,6 +43,14 @@ var _pause_code_lbl: Label
 var _revive_box: VBoxContainer
 var _revive_label: Label
 var _revive_bar: ProgressBar
+var _interact_row: HBoxContainer
+var _interact_lbl: Label
+var _chip_overlay: Control
+var _radar: Control
+var _range_lbl: Label
+var _hud_chips: PackedStringArray = PackedStringArray()
+var _armor_gadgets: PackedStringArray = PackedStringArray()
+var _pulse_reveal_timer: float = 0.0
 var _paused: bool = false
 var _hero_ref: HeroController
 var _active_room_code: String = ""
@@ -62,6 +70,10 @@ func _ready() -> void:
 	GameEvents.toast_message.connect(_show_toast)
 	GameEvents.revive_prompt_changed.connect(_on_revive_prompt)
 	GameEvents.session_info_changed.connect(_on_session_info)
+	GameEvents.helmet_hud_chips_changed.connect(_on_hud_chips_changed)
+	GameEvents.armor_gadgets_changed.connect(_on_armor_gadgets_changed)
+	GameEvents.interact_prompt_changed.connect(_on_interact_prompt)
+	GameEvents.sensor_pulse_triggered.connect(_on_sensor_pulse)
 
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -164,6 +176,14 @@ func _build_ui() -> void:
 	_popup_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_popup_layer)
 
+	# Diegetic Helmet Threat Tracker Overlay (only draws when chip_threat_tracker equipped OR sensor pulse!)
+	_chip_overlay = Control.new()
+	_chip_overlay.name = "ChipOverlay"
+	_chip_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_chip_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_overlay.draw.connect(_draw_chip_overlay)
+	_root.add_child(_chip_overlay)
+
 	# Edge-safe MarginContainer keeping all HUD chrome cleanly inside viewport at every aspect!
 	var margin := MarginContainer.new()
 	margin.name = "SafeMargin"
@@ -221,6 +241,15 @@ func _build_ui() -> void:
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_child(top_spacer)
+
+	# Diegetic Holographic Minimap Radar (visible ONLY when Helmet has chip_minimap!)
+	_radar = Control.new()
+	_radar.name = "HoloRadar"
+	_radar.custom_minimum_size = Vector2(116, 116)
+	_radar.visible = false
+	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar.draw.connect(_draw_radar)
+	top_row.add_child(_radar)
 
 	# ---- MIDDLE ROW (toast + hidden-by-default Controls drawer on right) ----
 	var mid_row := HBoxContainer.new()
@@ -311,6 +340,18 @@ func _build_ui() -> void:
 	_revive_bar.value = 0.0
 	_revive_box.add_child(_revive_bar)
 
+	_interact_row = HBoxContainer.new()
+	_interact_row.visible = false
+	_interact_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interact_row.add_theme_constant_override("separation", 8)
+	bot_left.add_child(_interact_row)
+	_interact_row.add_child(_make_keycap("E"))
+	_interact_lbl = Label.new()
+	_interact_lbl.text = "Fabrication workbench"
+	_interact_lbl.add_theme_font_size_override("font_size", 12)
+	_interact_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_interact_row.add_child(_interact_lbl)
+
 	var hint_row := HBoxContainer.new()
 	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_row.add_theme_constant_override("separation", 8)
@@ -321,6 +362,12 @@ func _build_ui() -> void:
 	hlbl.add_theme_font_size_override("font_size", 11)
 	hlbl.add_theme_color_override("font_color", COL_INK_MUTED)
 	hint_row.add_child(hlbl)
+	hint_row.add_child(_make_keycap("B"))
+	var blbl := Label.new()
+	blbl.text = "Studio"
+	blbl.add_theme_font_size_override("font_size", 11)
+	blbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	hint_row.add_child(blbl)
 
 	# Bottom-Center: unboxed slim instrument bars (Health, Stamina, contextual Jetpack)
 	var bot_center := VBoxContainer.new()
@@ -390,6 +437,20 @@ func _build_ui() -> void:
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_crosshair.draw.connect(_draw_crosshair)
 	_root.add_child(_crosshair)
+
+	_range_lbl = Label.new()
+	_range_lbl.name = "RangefinderLabel"
+	_range_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_range_lbl.offset_left = -40
+	_range_lbl.offset_right = 40
+	_range_lbl.offset_top = 18
+	_range_lbl.offset_bottom = 36
+	_range_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_range_lbl.visible = false
+	_range_lbl.add_theme_font_size_override("font_size", 10)
+	_range_lbl.add_theme_color_override("font_color", Color(0.55, 0.92, 0.62, 0.90))
+	_range_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_range_lbl)
 
 	# Quiet Toast Notification Banner (top center)
 	_toast_label = Label.new()
@@ -593,6 +654,90 @@ func _on_hit_confirmed(_is_crit: bool) -> void:
 	_hit_marker_timer = 0.18
 
 
+func _on_hud_chips_changed(chips: PackedStringArray) -> void:
+	_hud_chips = chips
+	if _radar != null:
+		_radar.visible = chips.has("minimap")
+	if _range_lbl != null:
+		_range_lbl.visible = chips.has("rangefinder")
+
+
+func _on_armor_gadgets_changed(gadgets: PackedStringArray) -> void:
+	_armor_gadgets = gadgets
+
+
+func _on_interact_prompt(show: bool, prompt_text: String) -> void:
+	if _interact_row != null:
+		_interact_row.visible = show
+	if _interact_lbl != null and prompt_text != "":
+		_interact_lbl.text = prompt_text
+
+
+func _on_sensor_pulse(_origin: Vector3, _radius: float) -> void:
+	_pulse_reveal_timer = 5.5
+
+
+func _draw_chip_overlay() -> void:
+	if not _hud_chips.has("threat_tracker") and _pulse_reveal_timer <= 0.0:
+		return
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var font: Font = ThemeDB.fallback_font
+	for node in get_tree().get_nodes_in_group("force_pushable"):
+		var npc := node as Node3D
+		if npc == null or (npc is CollisionObject3D and ((npc as CollisionObject3D).collision_layer & (1 << 3)) == 0):
+			continue
+		var target_pos: Vector3 = npc.global_position + Vector3(0.0, 1.55, 0.0)
+		if cam.is_position_behind(target_pos):
+			continue
+		var dist: float = cam.global_position.distance_to(target_pos)
+		if dist > 48.0:
+			continue
+		var sp: Vector2 = cam.unproject_position(target_pos)
+		var col := Color(0.95, 0.36, 0.24, 0.90) if _hud_chips.has("threat_tracker") else Color(0.28, 0.88, 1.0, 0.85)
+		var r: float = 9.0
+		_chip_overlay.draw_polyline(PackedVector2Array([
+			sp + Vector2(0, -r), sp + Vector2(r, 0), sp + Vector2(0, r), sp + Vector2(-r, 0), sp + Vector2(0, -r)
+		]), col, 1.6)
+		if font != null:
+			_chip_overlay.draw_string(font, sp + Vector2(12, 4), "%.0fm" % dist, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+
+
+func _draw_radar() -> void:
+	if _hero_ref == null or not _radar.visible:
+		return
+	var ctr: Vector2 = _radar.size * 0.5
+	var rad: float = minf(ctr.x, ctr.y) - 4.0
+	var max_range: float = 36.0
+	_radar.draw_circle(ctr, rad, Color(0.06, 0.075, 0.085, 0.72))
+	_radar.draw_arc(ctr, rad, 0.0, TAU, 36, Color(0.28, 0.82, 0.98, 0.45), 1.5)
+	_radar.draw_arc(ctr, rad * 0.5, 0.0, TAU, 28, Color(0.28, 0.82, 0.98, 0.20), 1.0)
+	_radar.draw_line(ctr + Vector2(-rad, 0), ctr + Vector2(rad, 0), Color(0.28, 0.82, 0.98, 0.16), 1.0)
+	_radar.draw_line(ctr + Vector2(0, -rad), ctr + Vector2(0, rad), Color(0.28, 0.82, 0.98, 0.16), 1.0)
+
+	var hpos: Vector3 = _hero_ref.global_position
+	var hyaw: float = _hero_ref.rotation.y
+	var rot_c: float = cos(-hyaw)
+	var rot_s: float = sin(-hyaw)
+
+	for node in get_tree().get_nodes_in_group("force_pushable"):
+		var n := node as Node3D
+		if n == null:
+			continue
+		var rel: Vector3 = n.global_position - hpos
+		var dx: float = rel.x * rot_c - rel.z * rot_s
+		var dz: float = rel.x * rot_s + rel.z * rot_c
+		var p2 := Vector2(dx, dz) / max_range * rad
+		if p2.length() > rad - 5.0:
+			p2 = p2.normalized() * (rad - 5.0)
+		var is_enemy: bool = (n is CollisionObject3D) and (((n as CollisionObject3D).collision_layer & (1 << 3)) != 0)
+		_radar.draw_circle(ctr + p2, 3.2 if is_enemy else 2.2, Color(0.95, 0.34, 0.24) if is_enemy else Color(0.86, 0.82, 0.72, 0.75))
+
+	# Player chevron at center pointing forward (-Z = up on radar)
+	_radar.draw_colored_polygon(PackedVector2Array([ctr + Vector2(0, -6), ctr + Vector2(4, 4), ctr + Vector2(-4, 4)]), COL_ACCENT)
+
+
 func _show_toast(text: String) -> void:
 	_toast_label.text = text
 	_toast_label.modulate.a = 1.0
@@ -625,6 +770,8 @@ func _on_damage_dealt(world_pos: Vector3, amount: int, is_crit: bool, _src: Stri
 
 func _process(delta: float) -> void:
 	_fps_label.text = "%d fps" % Engine.get_frames_per_second()
+	if _pulse_reveal_timer > 0.0:
+		_pulse_reveal_timer = maxf(0.0, _pulse_reveal_timer - delta)
 	# Contextual jetpack fuel gauge: fade in only when below 99%
 	var target_a: float = 1.0 if _fuel_ratio_current < 0.99 else 0.0
 	_fuel_bar.modulate.a = move_toward(_fuel_bar.modulate.a, target_a, delta * 3.8)
@@ -635,3 +782,12 @@ func _process(delta: float) -> void:
 		if _toast_timer < 0.4:
 			_toast_label.modulate.a = clampf(_toast_timer / 0.4, 0.0, 1.0)
 	_crosshair.queue_redraw()
+	if _chip_overlay != null and (_hud_chips.has("threat_tracker") or _pulse_reveal_timer > 0.0):
+		_chip_overlay.queue_redraw()
+	if _radar != null and _radar.visible:
+		_radar.queue_redraw()
+	if _range_lbl != null and _range_lbl.visible and _hero_ref != null:
+		var aim_p: Vector3 = _hero_ref.get_aim_point(120.0)
+		var cam: Camera3D = _hero_ref.get_active_camera()
+		var dist: float = cam.global_position.distance_to(aim_p) if cam != null else 0.0
+		_range_lbl.text = "%.1f m" % dist

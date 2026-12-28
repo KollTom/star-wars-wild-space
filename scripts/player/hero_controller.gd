@@ -55,6 +55,21 @@ var _revive_target_peer: int = -1
 var _revive_progress: float = 0.0
 var _last_revive_visible: bool = false
 var _last_sent_pos: Vector3 = Vector3.ZERO
+var _guard_break_timer: float = 0.0
+var _base_max_hp: float = 120.0
+var _custom_helmet_mesh: MeshInstance3D
+var _custom_armor_mesh: MeshInstance3D
+var _custom_weapon_mesh: MeshInstance3D
+var _custom_dps_mult: float = 1.0
+var _custom_fire_rate_mult: float = 1.0
+var _custom_crit_bonus: float = 0.0
+var _bacta_cooldown: float = 0.0
+var _pulse_cooldown: float = 0.0
+var _cloak_timer: float = 0.0
+var _cloak_cooldown: float = 0.0
+var equipped_hud_chips: PackedStringArray = PackedStringArray()
+var equipped_gadgets: PackedStringArray = PackedStringArray()
+var studio_open: bool = false
 
 var _yaw: float = 0.0
 var _pitch: float = -0.14
@@ -109,6 +124,7 @@ func _ready() -> void:
 
 	_build_rig()
 	GameEvents.request_shake.connect(add_trauma)
+	GameEvents.blueprint_equipped.connect(_on_blueprint_equipped)
 	_emit_ui_state()
 
 
@@ -400,6 +416,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera_mode()
+	elif studio_open:
+		return
+	elif event.is_action_pressed("gadget_pulse"):
+		trigger_sensor_pulse()
+	elif event.is_action_pressed("gadget_cloak"):
+		trigger_thermal_cloak()
 	elif is_downed:
 		if event.is_action_pressed("saber_ignite"):
 			respawn_at_start()
@@ -608,7 +630,14 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 	if is_perfect:
 		stamina = minf(max_stamina, stamina + 12.0)
 	else:
-		spend_stamina(10.0)
+		var block_cost: float = 7.0 if equipped_gadgets.has("buckler") else 16.0
+		spend_stamina(block_cost)
+		if stamina <= 0.0:
+			is_blocking = false
+			_guard_break_timer = 0.55
+			if fp_rig != null:
+				fp_rig.set_blocking(false)
+			GameEvents.toast_message.emit("Guard broken")
 	if HolonetNet.is_online_coop():
 		HolonetNet.send_combat_event(clip, hit_pos, target_dir)
 
@@ -624,13 +653,13 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 func fire_blaster() -> void:
 	if _blaster_cooldown > 0.0:
 		return
-	_blaster_cooldown = 0.20 * _blaster_cd_mult
+	_blaster_cooldown = (0.20 * _blaster_cd_mult) / maxf(0.4, _custom_fire_rate_mult)
 	var cam: Camera3D = get_active_camera()
 	var origin: Vector3 = (cam.global_position if cam != null else global_position + Vector3(0, 1.45, 0)) + (-cam.global_basis.z if cam != null else -global_basis.z) * 0.65
 	var dir: Vector3 = (get_aim_point(100.0) - origin).normalized()
 	var bolt := BlasterBolt.new()
 	get_tree().current_scene.add_child(bolt)
-	bolt.setup(origin, dir, false, 24.0, self, 46.0)
+	bolt.setup(origin, dir, false, 24.0 * _custom_dps_mult, self, 46.0)
 	if animator != null:
 		animator.play_action_oneshot(&"blaster_fire_recoil", false, 0.02, 0.10)
 	if fp_rig != null:
@@ -747,6 +776,22 @@ func _physics_process(delta: float) -> void:
 		head_pivot.rotation.x = _pitch
 
 	# Timers
+	if _guard_break_timer > 0.0:
+		_guard_break_timer = maxf(0.0, _guard_break_timer - delta)
+	if _bacta_cooldown > 0.0:
+		_bacta_cooldown = maxf(0.0, _bacta_cooldown - delta)
+	if _pulse_cooldown > 0.0:
+		_pulse_cooldown = maxf(0.0, _pulse_cooldown - delta)
+	if _cloak_cooldown > 0.0:
+		_cloak_cooldown = maxf(0.0, _cloak_cooldown - delta)
+	if _cloak_timer > 0.0:
+		_cloak_timer = maxf(0.0, _cloak_timer - delta)
+		if _cloak_timer <= 0.0 and model_root != null:
+			model_root.visible = true
+	if equipped_gadgets.has("bacta") and _bacta_cooldown <= 0.0 and health != null and not is_downed and health.hp < health.max_hp * 0.30:
+		_bacta_cooldown = 18.0
+		health.heal(35.0)
+		GameEvents.toast_message.emit("Bacta auto-injector triggered")
 	if _deflect_window_timer > 0.0:
 		_deflect_window_timer = maxf(0.0, _deflect_window_timer - delta)
 	if _blaster_cooldown > 0.0:
@@ -777,12 +822,12 @@ func _physics_process(delta: float) -> void:
 		_tick_coop_sync(delta)
 		return
 
-	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input_vec: Vector2 = Vector2.ZERO if studio_open else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var wish_dir: Vector3 = (global_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
-	var want_crouch: bool = Input.is_action_pressed("crouch")
+	var want_crouch: bool = false if studio_open else Input.is_action_pressed("crouch")
 	if _sprint_exhausted and stamina >= 16.0:
 		_sprint_exhausted = false
-	var want_sprint: bool = Input.is_action_pressed("sprint") and not is_blocking and not is_crouching and not _sprint_exhausted and input_vec.length_squared() > 0.04 and stamina > 0.5
+	var want_sprint: bool = (not studio_open) and Input.is_action_pressed("sprint") and not is_blocking and not is_crouching and not _sprint_exhausted and input_vec.length_squared() > 0.04 and stamina > 0.5
 	is_sprinting = want_sprint and is_on_floor() and not is_rolling and not is_sliding
 
 	# Crouch / Sprint-Slide
@@ -886,6 +931,127 @@ func _physics_process(delta: float) -> void:
 			AudioDirector.play_sfx("footstep_sand", -8.0, 0.12)
 
 	_update_locomotion_anim(h_speed, want_sprint)
+
+
+func _on_blueprint_equipped(cat: String, bp_dict: Dictionary, _stats: Dictionary) -> void:
+	equip_custom_blueprint(bp_dict)
+
+
+func equip_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
+	var bp := VoxelBlueprintData.from_dict(bp_dict)
+	var mres: Dictionary = VoxelPlateMesher.build_mesh(bp)
+	var stats: Dictionary = CoreGraphSolver.solve(bp)
+	var mesh: ArrayMesh = mres["mesh"]
+	var cat: String = bp.category
+
+	if model_root == null:
+		return stats
+	var skels := model_root.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty():
+		return stats
+	var skel := skels[0] as Skeleton3D
+
+	match cat:
+		"helmet":
+			if _custom_helmet_mesh != null:
+				_custom_helmet_mesh.queue_free()
+			var att := skel.get_node_or_null("HelmetSocket") as BoneAttachment3D
+			if att == null:
+				att = BoneAttachment3D.new()
+				att.name = "HelmetSocket"
+				att.bone_name = "Head"
+				skel.add_child(att)
+			_custom_helmet_mesh = MeshInstance3D.new()
+			_custom_helmet_mesh.mesh = mesh
+			_custom_helmet_mesh.position = Vector3(0.0, 0.14, 0.02)
+			_custom_helmet_mesh.layers = 1 << 2
+			att.add_child(_custom_helmet_mesh)
+			equipped_hud_chips = stats["hud_chips"]
+			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
+			GameEvents.toast_message.emit("Equipped helmet '%s'" % bp.name)
+
+		"armor":
+			if _custom_armor_mesh != null:
+				_custom_armor_mesh.queue_free()
+			var att_a := skel.get_node_or_null("ArmorSocket") as BoneAttachment3D
+			if att_a == null:
+				att_a = BoneAttachment3D.new()
+				att_a.name = "ArmorSocket"
+				att_a.bone_name = "Chest"
+				skel.add_child(att_a)
+			_custom_armor_mesh = MeshInstance3D.new()
+			_custom_armor_mesh.mesh = mesh
+			_custom_armor_mesh.position = Vector3(0.0, 0.08, 0.0)
+			_custom_armor_mesh.layers = 1 << 2
+			att_a.add_child(_custom_armor_mesh)
+			equipped_gadgets = stats["armor_gadgets"]
+			var bonus: float = float(stats["armor_hp_bonus"])
+			if health != null:
+				health.max_hp = _base_max_hp + bonus
+				health.hp = minf(health.max_hp, health.hp + bonus)
+				health.health_changed.emit(health.hp, health.max_hp)
+			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
+			GameEvents.toast_message.emit("Equipped armor '%s' (+%.0f HP)" % [bp.name, bonus])
+
+		"weapon":
+			if _custom_weapon_mesh != null:
+				_custom_weapon_mesh.queue_free()
+			var att_w := skel.get_node_or_null("WeaponSocketAttachment") as BoneAttachment3D
+			if att_w != null:
+				_custom_weapon_mesh = MeshInstance3D.new()
+				_custom_weapon_mesh.mesh = mesh
+				_custom_weapon_mesh.layers = 1 << 2
+				att_w.add_child(_custom_weapon_mesh)
+			_custom_dps_mult = clampf(maxf(20.0, float(stats["dps"])) / 34.0, 0.7, 3.0)
+			_custom_fire_rate_mult = clampf(float(stats["fire_rate"]), 0.6, 2.5)
+			_custom_crit_bonus = float(stats["crit_bonus"])
+			if str(stats["weapon_kind"]) == "blaster":
+				switch_weapon(WeaponMode.BLASTER)
+			else:
+				switch_weapon(WeaponMode.LIGHTSABER)
+			GameEvents.toast_message.emit("Equipped weapon '%s'" % bp.name)
+		_:
+			GameEvents.toast_message.emit("Fabricated '%s' saved to blueprint locker" % bp.name)
+
+	return stats
+
+
+func trigger_sensor_pulse() -> void:
+	if not equipped_gadgets.has("sensor_pulse") or _pulse_cooldown > 0.0:
+		return
+	_pulse_cooldown = 4.0
+	AudioDirector.play_sfx("force_push", -4.0, 0.08, 1.45)
+	GameEvents.sensor_pulse_triggered.emit(global_position, 36.0)
+	GameEvents.toast_message.emit("Sensor pulse active")
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.85
+	torus.outer_radius = 1.0
+	var rm := StandardMaterial3D.new()
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.albedo_color = Color(0.28, 0.88, 1.0, 0.75)
+	rm.emission_enabled = true
+	rm.emission = Color(0.24, 0.84, 1.0)
+	rm.emission_energy_multiplier = 3.0
+	torus.material = rm
+	ring.mesh = torus
+	get_tree().current_scene.add_child(ring)
+	ring.global_position = global_position + Vector3(0, 0.6, 0)
+	var tw := ring.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(26.0, 1.0, 26.0), 0.72).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(rm, "albedo_color:a", 0.0, 0.72)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+func trigger_thermal_cloak() -> void:
+	if not equipped_gadgets.has("cloak") or _cloak_cooldown > 0.0:
+		return
+	_cloak_cooldown = 10.0
+	_cloak_timer = 4.5
+	if model_root != null:
+		model_root.visible = false
+	GameEvents.toast_message.emit("Thermal cloak engaged")
 
 
 func _tick_coop_revive(delta: float) -> void:
