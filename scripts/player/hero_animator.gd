@@ -61,6 +61,8 @@ var _blend_tree: AnimationNodeBlendTree
 var _current_loco_state: StringName = &"idle_unarmed"
 var _override_timer: float = 0.0
 var _initialized: bool = false
+var _filter_match_count: int = 0
+var _skel_rel_path: String = ""
 
 
 func setup(model_root: Node3D) -> bool:
@@ -90,7 +92,9 @@ func setup(model_root: Node3D) -> bool:
 		"idle_unarmed", "run_unarmed", "sprint",
 		"crouch_idle", "crouch_walk",
 		"jump_start", "fall", "double_jump_flip", "dodge_roll", "jetpack_hover",
-		"saber_idle_hold", "saber_run_hold", "saber_block_idle", "blaster_idle_aim",
+		"saber_idle_hold", "saber_run_hold", "saber_block_idle",
+		"saber_swing_1", "saber_swing_2", "saber_swing_3",
+		"blaster_idle_aim",
 	]:
 		if anim_player.has_animation(clip):
 			var node := AnimationNodeAnimation.new()
@@ -106,14 +110,19 @@ func setup(model_root: Node3D) -> bool:
 	_action_anim_node.animation = &"saber_swing_1"
 
 	_oneshot_node = AnimationNodeOneShot.new()
-	_oneshot_node.fadein_time = 0.05
+	_oneshot_node.fadein_time = 0.03
 	_oneshot_node.fadeout_time = 0.14
 	_oneshot_node.mix_mode = AnimationNodeOneShot.MIX_MODE_BLEND
 	_oneshot_node.filter_enabled = true
+
+	# CRITICAL: Filter paths MUST be relative to anim_tree.root_node (model_root),
+	# NOT relative to anim_tree itself! Using model_root.get_path_to(skeleton) produces
+	# "HeroArmature/Skeleton3D" which matches the actual glTF animation track paths.
+	_skel_rel_path = str(model_root.get_path_to(skeleton))
 	for bone_name in UPPER_BODY_BONES:
 		var bone_idx: int = skeleton.find_bone(bone_name)
 		if bone_idx != -1:
-			var bpath := NodePath(str(anim_tree.get_path_to(skeleton)) + ":" + bone_name)
+			var bpath := NodePath(_skel_rel_path + ":" + bone_name)
 			_oneshot_node.set_filter_path(bpath, true)
 
 	_blend_tree = AnimationNodeBlendTree.new()
@@ -131,8 +140,30 @@ func setup(model_root: Node3D) -> bool:
 	playback = anim_tree.get("parameters/LocoSM/playback") as AnimationNodeStateMachinePlayback
 	if playback != null:
 		playback.start(&"idle_unarmed")
+
+	_filter_match_count = _count_matching_filter_tracks("saber_swing_1")
 	_initialized = true
 	return true
+
+
+func _count_matching_filter_tracks(clip_name: String) -> int:
+	if anim_player == null or _oneshot_node == null or not anim_player.has_animation(clip_name):
+		return 0
+	var anim: Animation = anim_player.get_animation(clip_name)
+	var matches: int = 0
+	for i in anim.get_track_count():
+		var tp: NodePath = anim.track_get_path(i)
+		if _oneshot_node.is_path_filtered(tp):
+			matches += 1
+	return matches
+
+
+func get_filter_match_count() -> int:
+	return _filter_match_count
+
+
+func get_skeleton_rel_path() -> String:
+	return _skel_rel_path
 
 
 func _process(delta: float) -> void:
@@ -159,7 +190,7 @@ func play_fullbody_override(clip_name: StringName, duration: float) -> void:
 	playback.start(clip_name)
 
 
-func play_action_oneshot(clip_name: StringName, full_body: bool = false, fade_in: float = 0.04, fade_out: float = 0.14) -> void:
+func play_action_oneshot(clip_name: StringName, full_body: bool = false, fade_in: float = 0.03, fade_out: float = 0.14) -> void:
 	if not _initialized or anim_tree == null or not anim_player.has_animation(clip_name):
 		return
 	if full_body:
@@ -170,7 +201,6 @@ func play_action_oneshot(clip_name: StringName, full_body: bool = false, fade_in
 	_action_anim_node.animation = clip_name
 	_oneshot_node.fadein_time = fade_in
 	_oneshot_node.fadeout_time = fade_out
-	anim_tree.set("parameters/ActionShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
 	anim_tree.set("parameters/ActionShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 
 

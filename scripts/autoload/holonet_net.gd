@@ -1,0 +1,416 @@
+extends Node
+
+# Autoload: HolonetNet
+# Authoritative AAA-style central gateway for Star Wars: Wild Space.
+#   - Dedicated server mode (--server): listens on ENet UDP port 7777, owns AccountStore & RoomManager.
+#   - Client mode: auto-connects to ServerConfig.get_host():get_port(), authenticates, picks/creates a
+#     Locked Hero, and creates/joins isolated 2-8 player Co-op Galaxy rooms via 6-char invite codes.
+#   - Offline Solo mode: OfflineMultiplayerPeer + local user://offline_save.json (100% parity).
+
+signal login_completed(result: Dictionary)
+signal heroes_updated(heroes: Array, err: String)
+signal room_entered(room_info: Dictionary)
+signal room_error(message: String)
+signal peer_joined_room(peer_id: int, hero_data: Dictionary)
+signal peer_left_room(peer_id: int)
+signal peer_state_received(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float)
+signal peer_combat_received(peer_id: int, action_name: StringName, origin: Vector3, dir: Vector3)
+signal local_revived()
+signal voice_packet_received(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3)
+signal connection_status_changed(status_text: String, is_connected: bool)
+
+var is_server_mode: bool = false
+var is_offline_solo: bool = true
+var is_connecting: bool = false
+var active_account: Dictionary = {}
+var active_hero: Dictionary = {}
+var current_room_code: String = ""
+var current_room_peers: Dictionary[int, Dictionary] = {}
+
+# Server-only authoritative state
+var _server_store: AccountStore
+var _room_mgr: RoomManager
+var _peer_sessions: Dictionary[int, Dictionary] = {}  # peer_id -> {username, display_name, hero}
+
+# Offline solo store
+var _offline_store: AccountStore
+
+
+func _ready() -> void:
+	_offline_store = AccountStore.new("user://offline_save.json")
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+func is_online_coop() -> bool:
+	return not is_offline_solo and not is_server_mode and current_room_code != "" and multiplayer.has_multiplayer_peer() and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer)
+
+
+func get_offline_store() -> AccountStore:
+	return _offline_store
+
+
+func start_dedicated_server(port: int = ServerConfig.SERVER_PORT, db_path: String = "user://holonet_db.json") -> Error:
+	is_server_mode = true
+	is_offline_solo = false
+	_server_store = AccountStore.new(db_path)
+	_room_mgr = RoomManager.new()
+	var peer := ENetMultiplayerPeer.new()
+	var err: Error = peer.create_server(port, 64, 2)
+	if err != OK:
+		push_error("[HolonetServer] failed to bind port %d: %s" % [port, error_string(err)])
+		return err
+	multiplayer.multiplayer_peer = peer
+	print("[HolonetServer] listening on UDP %d (protocol v%d)" % [port, ServerConfig.PROTOCOL_VERSION])
+	return OK
+
+
+func connect_to_server(host: String = "", port: int = 0) -> Error:
+	var target_host: String = host if host != "" else ServerConfig.get_host()
+	var target_port: int = port if port > 0 else ServerConfig.get_port()
+	is_server_mode = false
+	is_offline_solo = false
+	is_connecting = true
+	var peer := ENetMultiplayerPeer.new()
+	var err: Error = peer.create_client(target_host, target_port, 2)
+	if err != OK:
+		is_connecting = false
+		connection_status_changed.emit("Unable to reach %s:%d" % [target_host, target_port], false)
+		return err
+	multiplayer.multiplayer_peer = peer
+	connection_status_changed.emit("Connecting to %s:%d..." % [target_host, target_port], false)
+	return OK
+
+
+func start_offline_solo(hero_data: Dictionary) -> void:
+	disconnect_session()
+	is_offline_solo = true
+	is_server_mode = false
+	active_hero = hero_data.duplicate(true)
+	current_room_code = ""
+	current_room_peers.clear()
+	GameEvents.session_info_changed.emit("Offline", "", 1)
+
+
+func disconnect_session() -> void:
+	is_connecting = false
+	current_room_code = ""
+	current_room_peers.clear()
+	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	connection_status_changed.emit("Offline", false)
+
+
+# =========================================================================
+# Client Intent Helpers
+# =========================================================================
+func request_login(username: String, password: String) -> void:
+	if is_offline_solo:
+		return
+	rpc_login.rpc_id(1, username, password, ServerConfig.PROTOCOL_VERSION)
+
+
+func request_create_hero(hero_name: String, archetype: String, kyber_id: String) -> void:
+	if is_offline_solo:
+		var uname: String = str(active_account.get("username", "offline_local"))
+		var res: Dictionary = _offline_store.create_locked_hero(uname, hero_name, archetype, kyber_id)
+		if bool(res["ok"]):
+			heroes_updated.emit(res["heroes"], "")
+		else:
+			heroes_updated.emit(_offline_store.get_heroes(uname), str(res["error"]))
+		return
+	rpc_create_hero.rpc_id(1, hero_name, archetype, kyber_id)
+
+
+func request_create_room(hero_id: String) -> void:
+	rpc_create_room.rpc_id(1, hero_id)
+
+
+func request_join_room(invite_code: String, hero_id: String) -> void:
+	rpc_join_room.rpc_id(1, invite_code, hero_id)
+
+
+func send_state_snapshot(pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float) -> void:
+	if not is_online_coop():
+		return
+	rpc_sync_state.rpc_id(1, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp)
+
+
+func send_combat_event(action_name: StringName, origin: Vector3, dir: Vector3) -> void:
+	if not is_online_coop():
+		return
+	rpc_combat_event.rpc_id(1, action_name, origin, dir)
+
+
+func request_revive_peer(target_peer_id: int) -> void:
+	if not is_online_coop():
+		return
+	rpc_revive_peer.rpc_id(1, target_peer_id)
+
+
+func send_voice_packet(pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3) -> void:
+	if not is_online_coop():
+		return
+	rpc_voice_packet.rpc_id(1, pcm_bytes, spatial_mode, world_pos)
+
+
+# =========================================================================
+# Connection Signals
+# =========================================================================
+func _on_peer_connected(id: int) -> void:
+	if is_server_mode:
+		print("[HolonetServer] peer_connected id=%d" % id)
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if is_server_mode:
+		print("[HolonetServer] peer_disconnected id=%d" % id)
+		var leave_info: Dictionary = _room_mgr.leave_room(id)
+		if bool(leave_info["was_in_room"]):
+			var remaining: PackedInt32Array = leave_info["remaining_peers"]
+			for pid in remaining:
+				rpc_peer_despawned.rpc_id(pid, id)
+		_peer_sessions.erase(id)
+	else:
+		if current_room_peers.has(id):
+			current_room_peers.erase(id)
+			peer_left_room.emit(id)
+			_emit_session_hud()
+
+
+func _on_connected_to_server() -> void:
+	is_connecting = false
+	print("[HolonetClient] connected_to_server id=%d" % multiplayer.get_unique_id())
+	connection_status_changed.emit("Connected to Holonet", true)
+
+
+func _on_connection_failed() -> void:
+	is_connecting = false
+	print("[HolonetClient] connection_failed")
+	connection_status_changed.emit("Connection failed", false)
+
+
+func _on_server_disconnected() -> void:
+	is_connecting = false
+	current_room_code = ""
+	current_room_peers.clear()
+	print("[HolonetClient] server_disconnected")
+	connection_status_changed.emit("Server disconnected", false)
+
+
+func _emit_session_hud() -> void:
+	var mode_lbl: String = "Co-op" if is_online_coop() else "Offline"
+	GameEvents.session_info_changed.emit(mode_lbl, current_room_code, current_room_peers.size() + 1)
+
+
+# =========================================================================
+# Authoritative RPCs (identical signatures on client and server!)
+# =========================================================================
+@rpc("any_peer", "reliable")
+func rpc_login(username: String, password: String, proto_ver: int) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if proto_ver != ServerConfig.PROTOCOL_VERSION:
+		rpc_login_result.rpc_id(sender, {"ok": false, "error": "Protocol version mismatch"})
+		return
+	var res: Dictionary = _server_store.authenticate(username, password)
+	if bool(res["ok"]):
+		_peer_sessions[sender] = {
+			"username": str(res["username"]),
+			"display_name": str(res["display_name"]),
+			"hero": {},
+		}
+		print("[HolonetServer] authenticated peer=%d user=%s" % [sender, res["username"]])
+	rpc_login_result.rpc_id(sender, res)
+
+
+@rpc("any_peer", "reliable")
+func rpc_login_result(payload: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	if bool(payload.get("ok", false)):
+		active_account = payload
+		print("[HolonetClient] authenticated user=%s heroes=%d" % [payload.get("username", ""), (payload.get("heroes", []) as Array).size()])
+	login_completed.emit(payload)
+
+
+@rpc("any_peer", "reliable")
+func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if not _peer_sessions.has(sender):
+		rpc_heroes_updated.rpc_id(sender, [], "Sign in first")
+		return
+	var uname: String = str(_peer_sessions[sender]["username"])
+	var res: Dictionary = _server_store.create_locked_hero(uname, hero_name, archetype, kyber_id)
+	if bool(res["ok"]):
+		rpc_heroes_updated.rpc_id(sender, res["heroes"], "")
+	else:
+		rpc_heroes_updated.rpc_id(sender, _server_store.get_heroes(uname), str(res["error"]))
+
+
+@rpc("any_peer", "reliable")
+func rpc_heroes_updated(heroes: Array, err: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	if active_account.has("username"):
+		active_account["heroes"] = heroes
+	heroes_updated.emit(heroes, err)
+
+
+func _find_hero_for_peer(sender: int, hero_id: String) -> Dictionary:
+	if not _peer_sessions.has(sender):
+		return {}
+	var uname: String = str(_peer_sessions[sender]["username"])
+	var heroes: Array = _server_store.get_heroes(uname)
+	for h in heroes:
+		if str((h as Dictionary).get("hero_id", "")) == hero_id:
+			return h
+	return {}
+
+
+@rpc("any_peer", "reliable")
+func rpc_create_room(hero_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var hero: Dictionary = _find_hero_for_peer(sender, hero_id)
+	if hero.is_empty():
+		rpc_room_error.rpc_id(sender, "Select a valid hero first")
+		return
+	_peer_sessions[sender]["hero"] = hero
+	var res: Dictionary = _room_mgr.create_room(sender, str(_peer_sessions[sender]["username"]), hero)
+	print("[HolonetServer] room_created code=%s host=%d" % [res["code"], sender])
+	rpc_room_entered.rpc_id(sender, res["room"])
+
+
+@rpc("any_peer", "reliable")
+func rpc_join_room(invite_code: String, hero_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var hero: Dictionary = _find_hero_for_peer(sender, hero_id)
+	if hero.is_empty():
+		rpc_room_error.rpc_id(sender, "Select a valid hero first")
+		return
+	_peer_sessions[sender]["hero"] = hero
+	var res: Dictionary = _room_mgr.join_room(invite_code, sender, str(_peer_sessions[sender]["username"]), hero)
+	if not bool(res["ok"]):
+		rpc_room_error.rpc_id(sender, str(res["error"]))
+		return
+	var room_info: Dictionary = res["room"]
+	print("[HolonetServer] room_joined code=%s peer=%d" % [res["code"], sender])
+	rpc_room_entered.rpc_id(sender, room_info)
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_peer_spawned.rpc_id(pid, sender, hero)
+
+
+@rpc("any_peer", "reliable")
+func rpc_room_error(message: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	room_error.emit(message)
+
+
+@rpc("any_peer", "reliable")
+func rpc_room_entered(room_info: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	current_room_code = str(room_info.get("code", ""))
+	current_room_peers.clear()
+	var my_id: int = multiplayer.get_unique_id()
+	for entry in (room_info.get("peers", []) as Array):
+		var pid: int = int(entry["peer_id"])
+		var hdata: Dictionary = entry["hero"]
+		if pid == my_id:
+			active_hero = hdata.duplicate(true)
+		else:
+			current_room_peers[pid] = hdata.duplicate(true)
+	print("[HolonetClient] room_entered code=%s peers=%d" % [current_room_code, current_room_peers.size() + 1])
+	_emit_session_hud()
+	room_entered.emit(room_info)
+
+
+@rpc("any_peer", "reliable")
+func rpc_peer_spawned(peer_id: int, hero_data: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	current_room_peers[peer_id] = hero_data.duplicate(true)
+	_emit_session_hud()
+	peer_joined_room.emit(peer_id, hero_data)
+
+
+@rpc("any_peer", "reliable")
+func rpc_peer_despawned(peer_id: int) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	current_room_peers.erase(peer_id)
+	_emit_session_hud()
+	peer_left_room.emit(peer_id)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_sync_state(pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_relay_state.rpc_id(pid, sender, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_relay_state(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	peer_state_received.emit(peer_id, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp)
+
+
+@rpc("any_peer", "reliable")
+func rpc_combat_event(action_name: StringName, origin: Vector3, dir: Vector3) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_relay_combat.rpc_id(pid, sender, action_name, origin, dir)
+
+
+@rpc("any_peer", "reliable")
+func rpc_relay_combat(peer_id: int, action_name: StringName, origin: Vector3, dir: Vector3) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	peer_combat_received.emit(peer_id, action_name, origin, dir)
+
+
+@rpc("any_peer", "reliable")
+func rpc_revive_peer(target_peer_id: int) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		var room_peers: PackedInt32Array = _room_mgr.get_room_peers(sender, true)
+		if room_peers.has(target_peer_id):
+			rpc_peer_revived.rpc_id(target_peer_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_peer_revived() -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	local_revived.emit()
+
+
+@rpc("any_peer", "call_remote", "unreliable", 1)
+func rpc_voice_packet(pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_relay_voice.rpc_id(pid, sender, pcm_bytes, spatial_mode, world_pos)
+
+
+@rpc("any_peer", "call_remote", "unreliable", 1)
+func rpc_relay_voice(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	voice_packet_received.emit(peer_id, pcm_bytes, spatial_mode, world_pos)

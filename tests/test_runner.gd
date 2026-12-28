@@ -1,9 +1,8 @@
 extends SceneTree
 
-# Comprehensive headless test runner for Star Wars: Wild Space (Milestones 0 & 1).
-# Exits 0 on all pass, 1 on any failure (always counts failures manually!).
-# Note: loads gameplay scripts dynamically inside test methods so Godot's --script
-# bootstrap order always has [autoload] singletons (GameEvents, AudioDirector, HitStopManager) ready.
+# Comprehensive headless test runner for Star Wars: Wild Space (M0, M1 Fixes & M2 Holonet).
+# Exits 0 on all pass, 1 on any failure. Dynamically loads scripts after frame 1 so
+# [autoload] singletons (GameEvents, AudioDirector, HitStopManager, HolonetNet) are ready.
 
 var passed: int = 0
 var failed: int = 0
@@ -35,10 +34,12 @@ func run_all() -> void:
 	await process_frame
 	for t: String in [
 		"test_server_config",
-		"test_hero_animations_and_tree",
-		"test_hero_combat_and_deflect",
+		"test_hero_animations_and_filter_fix",
+		"test_hero_combat_deflect_and_stamina",
 		"test_overlapping_hitstop_restores",
 		"test_hero_camera_and_roll",
+		"test_account_store_locked_heroes",
+		"test_room_manager_isolation",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -55,7 +56,7 @@ func test_server_config() -> bool:
 	return true
 
 
-func test_hero_animations_and_tree() -> bool:
+func test_hero_animations_and_filter_fix() -> bool:
 	var ps := load("res://scenes/player/hero.tscn") as PackedScene
 	assert_true(ps != null, "hero.tscn loads")
 	var hero := ps.instantiate() as CharacterBody3D
@@ -63,36 +64,50 @@ func test_hero_animations_and_tree() -> bool:
 	await process_frame
 
 	var animator: Node = hero.get("animator")
-	var saber_3p: Node = hero.get("saber_3p")
+	var saber_3p: Node3D = hero.get("saber_3p")
 	assert_true(animator != null, "hero animator created")
 	assert_true(bool(animator.call("has_all_required_clips")), "all 23 required hero + saber clips exist")
+	assert_eq(animator.call("get_skeleton_rel_path"), "HeroArmature/Skeleton3D", "filter skeleton path matches glTF root")
+	var match_cnt: int = int(animator.call("get_filter_match_count"))
+	assert_true(match_cnt >= 10, "upper-body bone filter matches >=10 real glTF tracks (got %d)" % match_cnt)
+
 	var at := animator.get("anim_tree") as AnimationTree
 	assert_true(at != null and at.active, "AnimationTree active")
 	assert_true(saber_3p != null, "3P lightsaber mounted on WeaponSocket.R")
 	assert_true(bool(saber_3p.get("ignited")), "lightsaber ignited on spawn")
 
+	# Verify saber_swing_1 ACTUALLY moves the lightsaber tip across frames!
+	var tip_marker: Marker3D = saber_3p.get("tip_marker")
 	animator.call("update_locomotion", &"saber_idle_hold")
-	assert_eq(animator.call("get_current_state"), &"saber_idle_hold", "saber_idle_hold reachable")
-	animator.call("update_locomotion", &"saber_run_hold")
-	assert_eq(animator.call("get_current_state"), &"saber_run_hold", "saber_run_hold reachable")
-	animator.call("update_locomotion", &"saber_block_idle")
-	assert_eq(animator.call("get_current_state"), &"saber_block_idle", "saber_block_idle reachable")
-	animator.call("play_action_oneshot", &"saber_swing_1")
-	animator.call("play_action_oneshot", &"saber_deflect_high_left")
-	animator.call("play_action_oneshot", &"saber_deflect_high_right")
-	animator.call("play_action_oneshot", &"saber_deflect_low")
+	for _i in 3:
+		await physics_frame
+	var tip_before: Vector3 = tip_marker.global_position
+	animator.call("play_action_oneshot", &"saber_swing_1", false, 0.01, 0.05)
+	for _i in 10:
+		await physics_frame
+	var tip_during: Vector3 = tip_marker.global_position
+	var moved: float = tip_before.distance_to(tip_during)
+	assert_true(moved > 0.25, "saber_swing_1 moves right-hand lightsaber tip meaningfully (delta=%.3fm)" % moved)
 
 	hero.queue_free()
 	await process_frame
 	return true
 
 
-func test_hero_combat_and_deflect() -> bool:
+func test_hero_combat_deflect_and_stamina() -> bool:
 	var ps := load("res://scenes/player/hero.tscn") as PackedScene
 	var hero := ps.instantiate() as CharacterBody3D
 	root.add_child(hero)
 	await physics_frame
 
+	# Stamina consumption checks: swing drains stamina, perfect deflect refunds stamina!
+	var st_start: float = float(hero.get("stamina"))
+	hero.call("queue_saber_attack")
+	var st_after_swing: float = float(hero.get("stamina"))
+	assert_true(st_after_swing < st_start, "saber swing drains stamina")
+
+	hero.call("spend_stamina", 30.0)
+	var st_before_deflect: float = float(hero.get("stamina"))
 	hero.call("_start_block")
 	var bolt_script := load("res://scripts/combat/blaster_bolt.gd") as GDScript
 	var bolt: Node3D = bolt_script.new()
@@ -106,20 +121,24 @@ func test_hero_combat_and_deflect() -> bool:
 	var vel: Vector3 = bolt.get("velocity")
 	assert_true(vel.z < 0.0, "deflected bolt reverses toward aim forward (-Z)")
 	assert_true(float(bolt.get("damage")) > 20.0, "perfect deflect boosts bolt damage")
+	assert_true(float(hero.get("stamina")) > st_before_deflect, "perfect deflect refunds stamina")
 
 	var hsm := root.get_node_or_null("HitStopManager")
 	if hsm != null:
 		hsm.call("reset_immediately")
 
 	hero.call("_end_block")
-	hero.call("queue_saber_attack")
-	assert_eq(hero.get("_combo_step"), 1, "combo step 1")
 	hero.set("_attack_timer", 0.0)
 	hero.call("queue_saber_attack")
 	assert_eq(hero.get("_combo_step"), 2, "combo step 2")
 	hero.set("_attack_timer", 0.0)
 	hero.call("queue_saber_attack")
 	assert_eq(hero.get("_combo_step"), 3, "combo step 3 heavy cleave")
+
+	# Sprint stamina exhaustion check
+	hero.call("spend_stamina", 200.0)
+	assert_eq(float(hero.get("stamina")), 0.0, "stamina clamps at 0")
+	assert_true(bool(hero.get("_sprint_exhausted")), "0 stamina sets sprint exhausted flag")
 
 	bolt.queue_free()
 	hero.queue_free()
@@ -158,4 +177,62 @@ func test_hero_camera_and_roll() -> bool:
 	assert_true(bool((hero.get("health") as Node).get("invulnerable")), "dodge roll grants i-frames")
 	hero.queue_free()
 	await process_frame
+	return true
+
+
+func test_account_store_locked_heroes() -> bool:
+	var path: String = "user://test_holonet_tmp.json"
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var cls := load("res://scripts/server/account_store.gd") as GDScript
+	var store: RefCounted = cls.new(path)
+
+	var a1: Dictionary = store.call("authenticate", "Rev", "pass123")
+	assert_true(bool(a1["ok"]), "new account created")
+	var a_bad: Dictionary = store.call("authenticate", "Rev", "wrong")
+	assert_eq(bool(a_bad["ok"]), false, "wrong password rejected")
+
+	for i in 6:
+		var ch: Dictionary = store.call("create_locked_hero", "Rev", "Hero%d" % i, "Force Exile", "cobalt")
+		assert_true(bool(ch["ok"]), "hero slot %d created" % i)
+	var extra: Dictionary = store.call("create_locked_hero", "Rev", "Hero7", "Ace Drifter", "amber")
+	assert_eq(bool(extra["ok"]), false, "7th hero slot rejected (max 6)")
+
+	var heroes: Array = store.call("get_heroes", "Rev")
+	var h0: Dictionary = heroes[0]
+	var hid: String = str(h0["hero_id"])
+	assert_true(bool(h0["archetype_locked"]), "hero archetype flagged locked")
+	store.call("save_hero_progress", "Rev", hid, {"credits": 900, "archetype": "Ace Drifter"})
+	var after: Dictionary = (store.call("get_heroes", "Rev") as Array)[0]
+	assert_eq(int(after["credits"]), 900, "credits saved")
+	assert_eq(str(after["archetype"]), "Force Exile", "locked archetype cannot be mutated")
+
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	return true
+
+
+func test_room_manager_isolation() -> bool:
+	var cls := load("res://scripts/server/room_manager.gd") as GDScript
+	var mgr: RefCounted = cls.new()
+
+	var r1: Dictionary = mgr.call("create_room", 10, "host_a", {"name": "A"})
+	assert_true(bool(r1["ok"]), "room 1 created")
+	var code1: String = str(r1["code"])
+	var r2: Dictionary = mgr.call("create_room", 20, "host_b", {"name": "B"})
+	assert_true(bool(r2["ok"]), "room 2 created")
+	assert_eq(int(mgr.call("get_room_count")), 2, "two isolated rooms exist")
+
+	var bad_j: Dictionary = mgr.call("join_room", "BAD-000", 30, "c", {"name": "C"})
+	assert_eq(bool(bad_j["ok"]), false, "unknown invite code rejected")
+	var ok_j: Dictionary = mgr.call("join_room", code1, 30, "c", {"name": "C"})
+	assert_true(bool(ok_j["ok"]), "peer joins room 1 by code")
+	var p10: PackedInt32Array = mgr.call("get_room_peers", 10, true)
+	assert_eq(p10.size(), 1, "host sees 1 other peer in room 1")
+	assert_eq(p10[0], 30, "isolated room peer is peer 30, not room 2 host")
+
+	mgr.call("leave_room", 10)
+	mgr.call("leave_room", 30)
+	assert_eq(int(mgr.call("get_room_count")), 1, "empty room 1 cleaned up")
+	mgr.call("leave_room", 20)
+	assert_eq(int(mgr.call("get_room_count")), 0, "all rooms cleaned up")
 	return true

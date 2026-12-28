@@ -40,8 +40,26 @@ jobs:
       - name: Check Mos Vespera 3D scene
         run: godot --headless --path . --script res://tests/check_3d_scene.gd -- res://scenes/worlds/kessara/mos_vespera.tscn
 
-      - name: Run headless test suite
+      - name: Check multi-res UI layout & focus
+        run: godot --headless --path . --script res://tests/test_ui_layout.gd
+
+      - name: Run headless unit & combat test suite
         timeout-minutes: 5
         run: |
           godot --headless --path . --script res://tests/test_runner.gd > test.log 2> test.err
           cat test.log test.err
+
+      - name: 2-instance Holonet multiplayer smoke test
+        timeout-minutes: 2
+        run: |
+          timeout 18 godot --headless --path . -- --server --port 7788 > server.log 2>&1 &
+          SRV_PID=$!
+          sleep 2
+          timeout 15 godot --headless --path . -- --join 127.0.0.1 --port 7788 --smoke-test > client.log 2>&1
+          CLI_EXIT=$?
+          kill $SRV_PID 2>/dev/null || true
+          wait $SRV_PID 2>/dev/null || true
+          cat server.log client.log
+          test $CLI_EXIT -eq 0
+          ! grep -nE "^ *(SCRIPT ERROR|ERROR):" server.log client.log
+          grep -q "smoke_test_complete" client.log

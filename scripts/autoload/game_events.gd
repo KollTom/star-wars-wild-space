@@ -10,3 +10,5 @@ signal player_weapon_changed(weapon_name: String, saber_ignited: bool, is_blocki
 signal camera_mode_changed(is_first_person: bool)
 signal toast_message(text: String)
 signal request_shake(trauma: float)
+signal revive_prompt_changed(visible: bool, ally_name: String, progress: float)
+signal session_info_changed(mode_label: String, room_code: String, peer_count: int)

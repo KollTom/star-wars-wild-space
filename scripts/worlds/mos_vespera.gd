@@ -7,12 +7,15 @@ extends Node3D
 
 const NPC_SCENE := preload("res://scenes/npcs/frontier_npc.tscn")
 const HERO_SCENE := preload("res://scenes/player/hero.tscn")
+const REMOTE_HERO_SCENE := preload("res://scenes/player/remote_hero.tscn")
 const HUD_SCENE := preload("res://scenes/ui/hud.tscn")
 
 var _cantina_music: AudioStreamPlayer3D
 var _hero: HeroController
 var _stylized_shader: Shader
 var _holo_shader: Shader
+var _remote_heroes: Dictionary[int, RemoteHero] = {}
+var _comms_voice: CommsVoice
 
 
 func _ready() -> void:
@@ -25,6 +28,7 @@ func _ready() -> void:
 	_place_cantina_holos()
 	_spawn_npcs_and_enemies()
 	_spawn_player_and_hud()
+	_wire_coop_networking()
 
 	AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
 
@@ -354,8 +358,62 @@ func _spawn_player_and_hud() -> void:
 	_hero.add_to_group("player")
 	_hero.position = Vector3(0.0, 0.15, 7.5)
 	add_child(_hero)
+	if not HolonetNet.active_hero.is_empty():
+		_hero.apply_hero_profile(HolonetNet.active_hero)
+
+	_comms_voice = CommsVoice.new()
+	_comms_voice.name = "CommsVoice"
+	add_child(_comms_voice)
 
 	var hud := HUD_SCENE.instantiate() as WildSpaceHUD
 	hud.name = "HUD"
 	add_child(hud)
 	hud.set_hero(_hero)
+	if HolonetNet.is_online_coop():
+		GameEvents.session_info_changed.emit("Co-op", HolonetNet.current_room_code, HolonetNet.current_room_peers.size() + 1)
+	else:
+		GameEvents.session_info_changed.emit("Offline", "", 1)
+
+
+func _wire_coop_networking() -> void:
+	HolonetNet.peer_joined_room.connect(_on_peer_joined_room)
+	HolonetNet.peer_left_room.connect(_on_peer_left_room)
+	HolonetNet.peer_state_received.connect(_on_peer_state_received)
+	HolonetNet.peer_combat_received.connect(_on_peer_combat_received)
+	HolonetNet.local_revived.connect(_on_local_revived)
+	# Spawn any squadmates already inside the room when we entered
+	for pid in HolonetNet.current_room_peers.keys():
+		_on_peer_joined_room(int(pid), HolonetNet.current_room_peers[pid])
+
+
+func _on_peer_joined_room(peer_id: int, hero_data: Dictionary) -> void:
+	if _remote_heroes.has(peer_id):
+		return
+	var rh := REMOTE_HERO_SCENE.instantiate() as RemoteHero
+	rh.name = "RemoteHero_%d" % peer_id
+	rh.position = Vector3(1.8, 0.15, 7.5)
+	add_child(rh)
+	rh.setup(peer_id, hero_data)
+	_remote_heroes[peer_id] = rh
+
+
+func _on_peer_left_room(peer_id: int) -> void:
+	if _remote_heroes.has(peer_id):
+		var rh: RemoteHero = _remote_heroes[peer_id]
+		_remote_heroes.erase(peer_id)
+		rh.queue_free()
+
+
+func _on_peer_state_received(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float) -> void:
+	if _remote_heroes.has(peer_id):
+		_remote_heroes[peer_id].apply_net_state(pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp)
+
+
+func _on_peer_combat_received(peer_id: int, action_name: StringName, _origin: Vector3, _dir: Vector3) -> void:
+	if _remote_heroes.has(peer_id):
+		_remote_heroes[peer_id].play_remote_combat(action_name)
+
+
+func _on_local_revived() -> void:
+	if _hero != null:
+		_hero.revive_from_downed()

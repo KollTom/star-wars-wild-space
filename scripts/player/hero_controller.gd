@@ -40,8 +40,21 @@ var double_jump_available: bool = true
 
 var stamina: float = 100.0
 var max_stamina: float = 100.0
+var stamina_regen_rate: float = 22.0
 var jetpack_fuel: float = 100.0
 var max_jetpack_fuel: float = 100.0
+var is_downed: bool = false
+var downed_timer: float = 0.0
+var is_sprinting: bool = false
+var _sprint_exhausted: bool = false
+var _stamina_regen_delay: float = 0.0
+var _force_push_bonus: float = 1.0
+var _blaster_cd_mult: float = 1.0
+var _sync_timer: float = 0.0
+var _revive_target_peer: int = -1
+var _revive_progress: float = 0.0
+var _last_revive_visible: bool = false
+var _last_sent_pos: Vector3 = Vector3.ZERO
 
 var _yaw: float = 0.0
 var _pitch: float = -0.14
@@ -269,20 +282,111 @@ func _apply_camera_mode() -> void:
 		fp_rig.visible = is_first_person
 
 
+func apply_hero_profile(hero_data: Dictionary) -> void:
+	if hero_data.is_empty():
+		return
+	var arch: String = str(hero_data.get("archetype", "Force Exile"))
+	var kyber_id: String = str(hero_data.get("kyber_id", "cobalt"))
+	var kcol: Color = AccountStore.get_kyber_color(kyber_id)
+
+	max_stamina = 100.0
+	stamina_regen_rate = 22.0
+	max_jetpack_fuel = 100.0
+	_force_push_bonus = 1.0
+	_blaster_cd_mult = 1.0
+	if health != null:
+		health.max_hp = 120.0
+
+	match arch:
+		"Force Exile":
+			max_stamina = 115.0
+			_force_push_bonus = 1.25
+		"Slicer / Engineer":
+			stamina_regen_rate = 30.0
+		"Frontier Hunter":
+			if health != null:
+				health.max_hp = 140.0
+			_blaster_cd_mult = 0.78
+		"Ace Drifter":
+			max_jetpack_fuel = 125.0
+
+	stamina = max_stamina
+	jetpack_fuel = max_jetpack_fuel
+	if health != null:
+		health.reset()
+	_apply_saber_color(kcol)
+	_emit_ui_state()
+
+
+func _apply_saber_color(col: Color) -> void:
+	if saber_3p != null:
+		saber_3p.blade_color = col
+		if saber_3p.blade_mat != null:
+			saber_3p.blade_mat.set_shader_parameter("blade_color", Vector3(col.r, col.g, col.b))
+		if saber_3p.glow_light != null:
+			saber_3p.glow_light.light_color = col
+		if saber_3p.trail != null:
+			saber_3p.trail.set_color(col)
+		if saber_3p.blade_halo != null and saber_3p.blade_halo.material_override is StandardMaterial3D:
+			var hm := saber_3p.blade_halo.material_override as StandardMaterial3D
+			hm.albedo_color = Color(col.r, col.g, col.b, 0.42)
+			hm.emission = col
+	if fp_rig != null and fp_rig.saber != null:
+		fp_rig.saber.blade_color = col
+		if fp_rig.saber.blade_mat != null:
+			fp_rig.saber.blade_mat.set_shader_parameter("blade_color", Vector3(col.r, col.g, col.b))
+		if fp_rig.saber.glow_light != null:
+			fp_rig.saber.glow_light.light_color = col
+		if fp_rig.saber.blade_halo != null and fp_rig.saber.blade_halo.material_override is StandardMaterial3D:
+			var fhm := fp_rig.saber.blade_halo.material_override as StandardMaterial3D
+			fhm.albedo_color = Color(col.r, col.g, col.b, 0.42)
+			fhm.emission = col
+
+
+func spend_stamina(amount: float) -> void:
+	stamina = maxf(0.0, stamina - amount)
+	_stamina_regen_delay = 0.55
+	if stamina <= 0.0:
+		_sprint_exhausted = true
+
+
 func respawn_at_start() -> void:
 	global_position = _spawn_pos
 	velocity = Vector3.ZERO
+	is_downed = false
+	downed_timer = 0.0
+	_sprint_exhausted = false
 	health.reset()
 	stamina = max_stamina
 	jetpack_fuel = max_jetpack_fuel
 	GameEvents.toast_message.emit("Returned to Mos Vespera Plaza")
 
 
+func revive_from_downed() -> void:
+	if not is_downed:
+		return
+	is_downed = false
+	downed_timer = 0.0
+	health.is_dead = false
+	health.hp = maxf(health.max_hp * 0.5, 40.0)
+	health.health_changed.emit(health.hp, health.max_hp)
+	GameEvents.toast_message.emit("Revived by squadmate")
+
+
 func _on_died() -> void:
-	GameEvents.toast_message.emit("Defeated! Respawning at plaza...")
-	get_tree().create_timer(1.6).timeout.connect(func() -> void:
-		if is_instance_valid(self):
-			respawn_at_start())
+	if is_downed:
+		return
+	is_downed = true
+	downed_timer = 18.0 if HolonetNet.is_online_coop() else 2.2
+	is_blocking = false
+	is_rolling = false
+	is_sprinting = false
+	if animator != null:
+		animator.update_locomotion(&"crouch_idle")
+	if HolonetNet.is_online_coop():
+		GameEvents.toast_message.emit("Downed — Hold R to extract or wait for revive")
+	else:
+		GameEvents.toast_message.emit("Downed — returning to plaza")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -296,6 +400,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera_mode()
+	elif is_downed:
+		if event.is_action_pressed("saber_ignite"):
+			respawn_at_start()
+		return
 	elif event.is_action_pressed("weapon_saber"):
 		switch_weapon(WeaponMode.LIGHTSABER)
 	elif event.is_action_pressed("weapon_blaster"):
@@ -399,13 +507,18 @@ func _execute_saber_swing() -> void:
 
 	_attack_timer = dur
 	_attack_active_end = dur - active_dur
+	spend_stamina(14.0 if is_heavy else 8.0)
 	if saber_3p != null:
 		saber_3p.begin_swing(dmg, is_heavy)
 	if animator != null:
-		animator.play_action_oneshot(clip, is_heavy, 0.03, 0.14)
+		var h_spd: float = Vector2(velocity.x, velocity.z).length()
+		var use_fullbody: bool = is_heavy or (is_on_floor() and h_spd < 1.6)
+		animator.play_action_oneshot(clip, use_fullbody, 0.03, 0.14)
 	if fp_rig != null:
 		fp_rig.play_swing(_combo_step)
 	AudioDirector.play_sfx(sfx, -1.5, 0.05)
+	if HolonetNet.is_online_coop():
+		HolonetNet.send_combat_event(clip, global_position, -global_basis.z)
 
 	# Forward combat lunge for snappy Clone Wars swordplay feel
 	var lunge_dir: Vector3 = -global_basis.z
@@ -492,20 +605,26 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 		fp_rig.play_deflect(deflect_dir)
 	if saber_3p != null:
 		saber_3p.trigger_deflect_flash(hit_pos, is_perfect)
+	if is_perfect:
+		stamina = minf(max_stamina, stamina + 12.0)
+	else:
+		spend_stamina(10.0)
+	if HolonetNet.is_online_coop():
+		HolonetNet.send_combat_event(clip, hit_pos, target_dir)
 
 	AudioDirector.play_sfx("saber_deflect_perfect" if is_perfect else "saber_deflect_block", 0.0, 0.06)
 	HitStopManager.hit_stop(0.052 if is_perfect else 0.028)
 	add_trauma(0.45 if is_perfect else 0.22)
 	GameEvents.saber_deflect.emit(hit_pos, is_perfect, deflect_dir)
 	if is_perfect:
-		GameEvents.toast_message.emit("PERFECT DEFLECT!")
+		GameEvents.toast_message.emit("Perfect deflect")
 	return true
 
 
 func fire_blaster() -> void:
 	if _blaster_cooldown > 0.0:
 		return
-	_blaster_cooldown = 0.20
+	_blaster_cooldown = 0.20 * _blaster_cd_mult
 	var cam: Camera3D = get_active_camera()
 	var origin: Vector3 = (cam.global_position if cam != null else global_position + Vector3(0, 1.45, 0)) + (-cam.global_basis.z if cam != null else -global_basis.z) * 0.65
 	var dir: Vector3 = (get_aim_point(100.0) - origin).normalized()
@@ -524,11 +643,13 @@ func trigger_force_push() -> void:
 	if _force_cooldown > 0.0 or stamina < 20.0:
 		return
 	_force_cooldown = 1.15
-	stamina = maxf(0.0, stamina - 20.0)
+	spend_stamina(20.0)
 	if animator != null:
 		animator.play_action_oneshot(&"force_push", false, 0.04, 0.16)
 	AudioDirector.play_sfx("force_push", 0.0, 0.04)
 	add_trauma(0.32)
+	if HolonetNet.is_online_coop():
+		HolonetNet.send_combat_event(&"force_push", global_position + Vector3(0, 1.1, 0), -global_basis.z)
 
 	var fwd: Vector3 = -global_basis.z
 	var origin: Vector3 = global_position + Vector3(0, 1.1, 0)
@@ -543,12 +664,12 @@ func trigger_force_push() -> void:
 		var dir: Vector3 = diff / dist
 		if fwd.dot(dir) < 0.48:
 			continue
-		var push_vec: Vector3 = (dir + Vector3(0, 0.30, 0)).normalized() * (14.5 * (1.0 - dist / 14.0))
+		var push_vec: Vector3 = (dir + Vector3(0, 0.30, 0)).normalized() * (14.5 * _force_push_bonus * (1.0 - dist / 14.0))
 		if target.has_method("apply_combat_knockback"):
 			target.call("apply_combat_knockback", push_vec)
 		var hc := target.get_node_or_null("HealthComponent") as HealthComponent
 		if hc != null:
-			hc.take_damage(18.0, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
+			hc.take_damage(18.0 * _force_push_bonus, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
 
 	# Quick Force ripple visual ring
 	var ring := MeshInstance3D.new()
@@ -576,9 +697,9 @@ func trigger_force_push() -> void:
 
 
 func try_dodge_roll() -> bool:
-	if is_rolling or stamina < 22.0:
+	if is_rolling or is_downed or stamina < 22.0:
 		return false
-	stamina = maxf(0.0, stamina - 22.0)
+	spend_stamina(22.0)
 	is_rolling = true
 	_roll_timer = 0.40
 	health.invulnerable = true
@@ -644,15 +765,31 @@ func _physics_process(delta: float) -> void:
 			_queued_attack = false
 			_execute_saber_swing()
 
+	if is_downed:
+		downed_timer -= delta
+		velocity.x = move_toward(velocity.x, 0.0, 16.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 16.0 * delta)
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		move_and_slide()
+		if downed_timer <= 0.0:
+			respawn_at_start()
+		_tick_coop_sync(delta)
+		return
+
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var wish_dir: Vector3 = (global_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
-	var want_sprint: bool = Input.is_action_pressed("sprint") and not is_blocking and not is_crouching
 	var want_crouch: bool = Input.is_action_pressed("crouch")
+	if _sprint_exhausted and stamina >= 16.0:
+		_sprint_exhausted = false
+	var want_sprint: bool = Input.is_action_pressed("sprint") and not is_blocking and not is_crouching and not _sprint_exhausted and input_vec.length_squared() > 0.04 and stamina > 0.5
+	is_sprinting = want_sprint and is_on_floor() and not is_rolling and not is_sliding
 
 	# Crouch / Sprint-Slide
-	if want_crouch and not is_crouching and is_on_floor() and velocity.length() > 7.2 and not is_rolling:
+	if want_crouch and not is_crouching and is_on_floor() and velocity.length() > 7.2 and not is_rolling and stamina >= 12.0:
 		is_sliding = true
 		_slide_timer = 0.45
+		spend_stamina(12.0)
 	is_crouching = want_crouch and not is_rolling
 
 	if is_grappling:
@@ -715,11 +852,17 @@ func _physics_process(delta: float) -> void:
 				is_jetpacking = false
 				velocity.y -= GRAVITY * delta
 
-	# Stamina regeneration
-	if not is_rolling and not is_blocking:
-		stamina = minf(max_stamina, stamina + 24.0 * delta)
+	# Stamina drain (sprinting) & delayed regeneration
+	if _stamina_regen_delay > 0.0:
+		_stamina_regen_delay = maxf(0.0, _stamina_regen_delay - delta)
+	if is_sprinting:
+		spend_stamina(18.0 * delta)
+	elif not is_rolling and not is_blocking and _stamina_regen_delay <= 0.0:
+		stamina = minf(max_stamina, stamina + stamina_regen_rate * delta)
 
 	move_and_slide()
+	_tick_coop_revive(delta)
+	_tick_coop_sync(delta)
 
 	# Prevent falling out of canyon world
 	if global_position.y < -28.0:
@@ -743,6 +886,55 @@ func _physics_process(delta: float) -> void:
 			AudioDirector.play_sfx("footstep_sand", -8.0, 0.12)
 
 	_update_locomotion_anim(h_speed, want_sprint)
+
+
+func _tick_coop_revive(delta: float) -> void:
+	if not HolonetNet.is_online_coop():
+		if _last_revive_visible:
+			_last_revive_visible = false
+			GameEvents.revive_prompt_changed.emit(false, "", 0.0)
+		return
+	var found_peer: int = -1
+	var found_name: String = ""
+	for node in get_tree().get_nodes_in_group("remote_heroes"):
+		var rh := node as Node3D
+		if rh == null or not bool(rh.get("is_downed")):
+			continue
+		if rh.global_position.distance_to(global_position) <= 3.6:
+			found_peer = int(rh.get("peer_id"))
+			found_name = str(rh.get("display_name"))
+			break
+	if found_peer == -1:
+		_revive_target_peer = -1
+		_revive_progress = 0.0
+		if _last_revive_visible:
+			_last_revive_visible = false
+			GameEvents.revive_prompt_changed.emit(false, "", 0.0)
+		return
+	_last_revive_visible = true
+	if Input.is_action_pressed("interact"):
+		if _revive_target_peer != found_peer:
+			_revive_target_peer = found_peer
+			_revive_progress = 0.0
+		_revive_progress = minf(1.0, _revive_progress + delta / 3.0)
+		if _revive_progress >= 1.0:
+			HolonetNet.request_revive_peer(found_peer)
+			_revive_progress = 0.0
+	else:
+		_revive_progress = maxf(0.0, _revive_progress - delta * 1.8)
+	GameEvents.revive_prompt_changed.emit(true, found_name, _revive_progress)
+
+
+func _tick_coop_sync(delta: float) -> void:
+	if not HolonetNet.is_online_coop():
+		return
+	_sync_timer += delta
+	if _sync_timer < 0.05:
+		return
+	_sync_timer = 0.0
+	var loco: StringName = animator.get_current_state() if animator != null else &"idle_unarmed"
+	var ignited: bool = saber_3p != null and saber_3p.ignited
+	HolonetNet.send_state_snapshot(global_position, _yaw, _pitch, loco, int(weapon_mode), ignited, is_blocking, is_downed, health.hp)
 
 
 func _update_grapple_beam() -> void:

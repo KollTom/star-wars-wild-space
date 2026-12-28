@@ -1,0 +1,90 @@
+extends SceneTree
+
+# Headless multi-resolution layout & gamepad-focus gate for HUD and Main Menu.
+# Tests 1280x720, 1920x1080, and 2560x1080 (actual canvas_items+expand viewport sizes).
+
+const SIZES: Array[Vector2i] = [
+	Vector2i(1280, 720),
+	Vector2i(1707, 720),
+	Vector2i(1280, 960),
+]
+
+
+func _initialize() -> void:
+	await process_frame
+	var failed: int = 0
+	failed += await _check_hud()
+	failed += await _check_main_menu()
+	print("UI layout checks failed: %d" % failed)
+	quit(1 if failed > 0 else 0)
+
+
+func _check_hud() -> int:
+	var fails: int = 0
+	var ps := load("res://scenes/ui/hud.tscn") as PackedScene
+	if ps == null:
+		push_error("FAIL hud.tscn missing")
+		return 1
+	for sz in SIZES:
+		var vp := SubViewport.new()
+		vp.size = sz
+		root.add_child(vp)
+		var hud: CanvasLayer = ps.instantiate()
+		vp.add_child(hud)
+		await process_frame
+		await process_frame
+
+		var drawer := hud.find_child("ControlsDrawer", true, false) as Control
+		if drawer == null or drawer.visible:
+			fails += 1
+			push_error("FAIL HUD ControlsDrawer should be hidden by default at %s" % sz)
+
+		var screen := Rect2(Vector2.ZERO, Vector2(sz)).grow(1.0)
+		for node in hud.find_children("*", "Control", true, false):
+			var c := node as Control
+			if not c.is_visible_in_tree():
+				continue
+			if c.name == "HUDRoot" or c.name == "PopupLayer" or c.name == "SafeMargin" or c.name == "Crosshair":
+				continue
+			var gr: Rect2 = c.get_global_rect()
+			if gr.size.x < 1.0 or gr.size.y < 1.0:
+				continue
+			if not screen.encloses(gr):
+				fails += 1
+				push_error("FAIL HUD %s off-screen at %s: %s" % [c.name, sz, gr])
+		vp.free()
+	return fails
+
+
+func _check_main_menu() -> int:
+	var fails: int = 0
+	var ps := load("res://scenes/ui/main_menu.tscn") as PackedScene
+	if ps == null:
+		push_error("FAIL main_menu.tscn missing")
+		return 1
+	for sz in SIZES:
+		var vp := SubViewport.new()
+		vp.size = sz
+		root.add_child(vp)
+		var menu := ps.instantiate() as Control
+		vp.add_child(menu)
+		await process_frame
+		await process_frame
+
+		if vp.gui_get_focus_owner() == null:
+			fails += 1
+			push_error("FAIL MainMenu has no focused control at %s" % sz)
+
+		var screen := Rect2(Vector2.ZERO, Vector2(sz)).grow(1.0)
+		for node in menu.find_children("*", "Control", true, false):
+			var c := node as Control
+			if not c.is_visible_in_tree():
+				continue
+			var gr: Rect2 = c.get_global_rect()
+			if gr.size.x < 1.0 or gr.size.y < 1.0:
+				continue
+			if not screen.encloses(gr):
+				fails += 1
+				push_error("FAIL MainMenu %s off-screen at %s: %s" % [c.name, sz, gr])
+		vp.free()
+	return fails

@@ -1,0 +1,211 @@
+class_name AccountStore
+extends RefCounted
+
+# Persistent JSON store (atomic write via .tmp + rename) for Star Wars: Wild Space.
+# Server uses user://holonet_db.json; Offline Solo uses user://offline_save.json.
+# Enforces salted SHA-256 passwords, max 6 hero slots per account, and permanently
+# locked hero Origin Archetypes.
+
+const MAX_HERO_SLOTS: int = 6
+const VALID_ARCHETYPES: PackedStringArray = [
+	"Force Exile",
+	"Slicer / Engineer",
+	"Frontier Hunter",
+	"Ace Drifter",
+]
+const KYBER_COLORS: Dictionary[String, Color] = {
+	"cobalt": Color(0.10, 0.60, 1.0),
+	"viridian": Color(0.22, 0.88, 0.44),
+	"amber": Color(0.95, 0.64, 0.20),
+	"ivory": Color(0.90, 0.94, 0.98),
+}
+
+var db_path: String
+var _data: Dictionary = {"version": 1, "accounts": {}}
+
+
+func _init(path: String = "user://holonet_db.json") -> void:
+	db_path = path
+	load_db()
+
+
+func load_db() -> void:
+	if not FileAccess.file_exists(db_path):
+		_data = {"version": 1, "accounts": {}}
+		return
+	var raw: String = FileAccess.get_file_as_string(db_path)
+	var parsed: Variant = JSON.parse_string(raw)
+	if parsed is Dictionary:
+		var d: Dictionary = parsed
+		if not d.has("accounts") or not (d["accounts"] is Dictionary):
+			d["accounts"] = {}
+		_data = d
+	else:
+		_data = {"version": 1, "accounts": {}}
+
+
+func save_db() -> bool:
+	var tmp_path: String = db_path + ".tmp"
+	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
+	if f == null:
+		push_error("AccountStore: failed to open '%s' for writing" % tmp_path)
+		return false
+	f.store_string(JSON.stringify(_data, "\t"))
+	f.close()
+	var abs_tmp: String = ProjectSettings.globalize_path(tmp_path)
+	var abs_dst: String = ProjectSettings.globalize_path(db_path)
+	if FileAccess.file_exists(db_path):
+		DirAccess.remove_absolute(abs_dst)
+	var err: Error = DirAccess.rename_absolute(abs_tmp, abs_dst)
+	if err != OK:
+		push_error("AccountStore: atomic rename failed (%s)" % error_string(err))
+		return false
+	return true
+
+
+static func _hash_password(salt: String, password: String) -> String:
+	return (salt + ":" + password + ":wildspace_v1").sha256_text()
+
+
+static func _make_salt() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var bytes := PackedByteArray()
+	for _i in 16:
+		bytes.append(rng.randi_range(0, 255))
+	return bytes.hex_encode()
+
+
+static func get_kyber_color(kyber_id: String) -> Color:
+	if KYBER_COLORS.has(kyber_id):
+		return KYBER_COLORS[kyber_id]
+	return KYBER_COLORS["cobalt"]
+
+
+func authenticate(username: String, password: String) -> Dictionary:
+	var clean_user: String = username.strip_edges().to_lower()
+	if clean_user.length() < 2 or clean_user.length() > 24:
+		return {"ok": false, "error": "Callsign must be 2–24 characters"}
+	if password.length() < 3:
+		return {"ok": false, "error": "Passkey must be at least 3 characters"}
+
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		var salt: String = _make_salt()
+		var acc_id: String = "acc_" + clean_user + "_" + str(Time.get_unix_time_from_system())
+		accounts[clean_user] = {
+			"account_id": acc_id,
+			"username": clean_user,
+			"display_name": username.strip_edges(),
+			"salt": salt,
+			"pass_hash": _hash_password(salt, password),
+			"created_at": int(Time.get_unix_time_from_system()),
+			"heroes": [],
+		}
+		save_db()
+		var created: Dictionary = accounts[clean_user]
+		return {
+			"ok": true,
+			"created": true,
+			"account_id": created["account_id"],
+			"username": created["username"],
+			"display_name": created["display_name"],
+			"heroes": created["heroes"].duplicate(true),
+			"error": "",
+		}
+
+	var acc: Dictionary = accounts[clean_user]
+	var expected: String = str(acc.get("pass_hash", ""))
+	var actual: String = _hash_password(str(acc.get("salt", "")), password)
+	if expected != actual:
+		return {"ok": false, "error": "Incorrect passkey for this callsign"}
+	return {
+		"ok": true,
+		"created": false,
+		"account_id": str(acc["account_id"]),
+		"username": str(acc["username"]),
+		"display_name": str(acc.get("display_name", clean_user)),
+		"heroes": (acc.get("heroes", []) as Array).duplicate(true),
+		"error": "",
+	}
+
+
+func get_heroes(username: String) -> Array:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return []
+	var acc: Dictionary = accounts[clean_user]
+	return (acc.get("heroes", []) as Array).duplicate(true)
+
+
+func create_locked_hero(username: String, hero_name: String, archetype: String, kyber_id: String = "cobalt") -> Dictionary:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return {"ok": false, "error": "Account not found"}
+	var clean_name: String = hero_name.strip_edges()
+	if clean_name.length() < 2 or clean_name.length() > 24:
+		return {"ok": false, "error": "Hero name must be 2–24 characters"}
+	if not VALID_ARCHETYPES.has(archetype):
+		return {"ok": false, "error": "Invalid origin archetype"}
+	var clean_kyber: String = kyber_id if KYBER_COLORS.has(kyber_id) else "cobalt"
+
+	var acc: Dictionary = accounts[clean_user]
+	var heroes: Array = acc.get("heroes", [])
+	if heroes.size() >= MAX_HERO_SLOTS:
+		return {"ok": false, "error": "All %d hero slots are filled" % MAX_HERO_SLOTS}
+
+	var hero_id: String = "hero_%d_%d" % [int(Time.get_unix_time_from_system()), heroes.size() + 1]
+	var starter_items: Array[String] = ["medkit_x2", "commlink_mk1"]
+	match archetype:
+		"Force Exile":
+			starter_items.append("training_lightsaber")
+		"Slicer / Engineer":
+			starter_items.append("slicer_spike")
+		"Frontier Hunter":
+			starter_items.append("visor_mk1")
+		"Ace Drifter":
+			starter_items.append("light_shuttle_pass")
+
+	var hero := {
+		"hero_id": hero_id,
+		"name": clean_name,
+		"archetype": archetype,
+		"archetype_locked": true,
+		"kyber_id": clean_kyber,
+		"credits": 250,
+		"planet": "Kessara",
+		"inventory": starter_items,
+		"created_at": int(Time.get_unix_time_from_system()),
+	}
+	heroes.append(hero)
+	acc["heroes"] = heroes
+	save_db()
+	return {"ok": true, "hero": hero.duplicate(true), "heroes": heroes.duplicate(true), "error": ""}
+
+
+func save_hero_progress(username: String, hero_id: String, delta: Dictionary) -> bool:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return false
+	var acc: Dictionary = accounts[clean_user]
+	var heroes: Array = acc.get("heroes", [])
+	for i in heroes.size():
+		var h: Dictionary = heroes[i]
+		if str(h.get("hero_id", "")) == hero_id:
+			# NEVER mutate locked archetype or hero_id!
+			if delta.has("credits"):
+				h["credits"] = maxi(0, int(delta["credits"]))
+			if delta.has("planet"):
+				h["planet"] = str(delta["planet"])
+			if delta.has("inventory") and delta["inventory"] is Array:
+				h["inventory"] = (delta["inventory"] as Array).duplicate(true)
+			if delta.has("kyber_id") and KYBER_COLORS.has(str(delta["kyber_id"])):
+				h["kyber_id"] = str(delta["kyber_id"])
+			heroes[i] = h
+			acc["heroes"] = heroes
+			save_db()
+			return true
+	return false
