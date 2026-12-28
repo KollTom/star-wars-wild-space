@@ -65,6 +65,13 @@ var _sheet_attr_rows: Dictionary = {}
 var _sheet_derived_lbl: Label
 var _sheet_res_lbl: Label
 var _sheet_close_btn: Button
+var _sheet_tab_stats_btn: Button
+var _sheet_tab_inv_btn: Button
+var _sheet_stats_box: VBoxContainer
+var _sheet_inv_box: VBoxContainer
+var _sheet_equipped_box: VBoxContainer
+var _sheet_bag_box: VBoxContainer
+var _sheet_active_tab: int = 0  # 0 stats, 1 inventory
 var _hero_ref: HeroController
 var _active_room_code: String = ""
 var _fuel_ratio_current: float = 1.0
@@ -89,6 +96,7 @@ func _ready() -> void:
 	GameEvents.sensor_pulse_triggered.connect(_on_sensor_pulse)
 	GameEvents.hero_xp_changed.connect(_on_xp_changed)
 	GameEvents.resources_changed.connect(_on_resources_changed)
+	GameEvents.inventory_changed.connect(_on_inventory_changed)
 
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -547,10 +555,6 @@ func _build_ui() -> void:
 	_pause_resume_btn.pressed.connect(_on_resume)
 	pv.add_child(_pause_resume_btn)
 
-	var cam_btn := _make_menu_btn("Toggle 1P / 3P camera")
-	cam_btn.pressed.connect(_on_toggle_cam)
-	pv.add_child(cam_btn)
-
 	var settings_btn := _make_menu_btn("Settings")
 	settings_btn.pressed.connect(func() -> void:
 		_pause_panel.visible = false
@@ -558,10 +562,6 @@ func _build_ui() -> void:
 		_pause_settings.visible = true
 		_pause_settings.grab_initial_focus())
 	pv.add_child(settings_btn)
-
-	var respawn_btn := _make_menu_btn("Return to Mos Vespera plaza")
-	respawn_btn.pressed.connect(_on_respawn)
-	pv.add_child(respawn_btn)
 
 	var menu_btn := _make_menu_btn("Main menu")
 	menu_btn.pressed.connect(_on_main_menu)
@@ -615,16 +615,34 @@ func _build_character_sheet() -> void:
 	head.add_child(_sheet_title_lbl)
 
 	_sheet_close_btn = Button.new()
-	_sheet_close_btn.text = "Close [Tab]"
+	_sheet_close_btn.text = "Close"
 	_sheet_close_btn.pressed.connect(func() -> void: _set_sheet_open(false))
 	head.add_child(_sheet_close_btn)
 
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 6)
+	sv.add_child(tab_row)
+	_sheet_tab_stats_btn = Button.new()
+	_sheet_tab_stats_btn.text = "Hero & Stats [Tab]"
+	_sheet_tab_stats_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_tab_stats_btn.pressed.connect(func() -> void: _set_sheet_tab(0))
+	tab_row.add_child(_sheet_tab_stats_btn)
+	_sheet_tab_inv_btn = Button.new()
+	_sheet_tab_inv_btn.text = "Inventory [I]"
+	_sheet_tab_inv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_tab_inv_btn.pressed.connect(func() -> void: _set_sheet_tab(1))
+	tab_row.add_child(_sheet_tab_inv_btn)
+
+	_sheet_stats_box = VBoxContainer.new()
+	_sheet_stats_box.add_theme_constant_override("separation", 8)
+	sv.add_child(_sheet_stats_box)
+
 	_sheet_xp_bar = _make_slim_bar(COL_ACCENT, 420.0, 6.0, 120.0)
 	_sheet_xp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sv.add_child(_sheet_xp_bar)
+	_sheet_stats_box.add_child(_sheet_xp_bar)
 
 	var xp_row := HBoxContainer.new()
-	sv.add_child(xp_row)
+	_sheet_stats_box.add_child(xp_row)
 	_sheet_xp_lbl = Label.new()
 	_sheet_xp_lbl.text = "XP 0 / 120"
 	_sheet_xp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -639,7 +657,7 @@ func _build_character_sheet() -> void:
 
 	var attr_box := VBoxContainer.new()
 	attr_box.add_theme_constant_override("separation", 5)
-	sv.add_child(attr_box)
+	_sheet_stats_box.add_child(attr_box)
 	for ak in HeroStats.ATTR_KEYS:
 		var ak_cap: String = str(ak)
 		var row := HBoxContainer.new()
@@ -674,19 +692,52 @@ func _build_character_sheet() -> void:
 	_sheet_derived_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sheet_derived_lbl.add_theme_font_size_override("font_size", 11)
 	_sheet_derived_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
-	sv.add_child(_sheet_derived_lbl)
+	_sheet_stats_box.add_child(_sheet_derived_lbl)
 
 	var res_head := Label.new()
 	res_head.text = "Materials & credits"
 	res_head.add_theme_font_size_override("font_size", 12)
 	res_head.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	sv.add_child(res_head)
+	_sheet_stats_box.add_child(res_head)
 
 	_sheet_res_lbl = Label.new()
 	_sheet_res_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sheet_res_lbl.add_theme_font_size_override("font_size", 11)
 	_sheet_res_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
-	sv.add_child(_sheet_res_lbl)
+	_sheet_stats_box.add_child(_sheet_res_lbl)
+
+	# ---- INVENTORY TAB (Equipped Slots + Backpack + Drop to Friends) ----
+	_sheet_inv_box = VBoxContainer.new()
+	_sheet_inv_box.name = "InventoryTabBox"
+	_sheet_inv_box.visible = false
+	_sheet_inv_box.add_theme_constant_override("separation", 8)
+	sv.add_child(_sheet_inv_box)
+
+	var eq_head := Label.new()
+	eq_head.text = "Equipped gear"
+	eq_head.add_theme_font_size_override("font_size", 12)
+	eq_head.add_theme_color_override("font_color", COL_ACCENT)
+	_sheet_inv_box.add_child(eq_head)
+
+	_sheet_equipped_box = VBoxContainer.new()
+	_sheet_equipped_box.add_theme_constant_override("separation", 5)
+	_sheet_inv_box.add_child(_sheet_equipped_box)
+
+	var bag_head := Label.new()
+	bag_head.text = "Backpack (drop gear to share with friends)"
+	bag_head.add_theme_font_size_override("font_size", 12)
+	bag_head.add_theme_color_override("font_color", COL_ACCENT)
+	_sheet_inv_box.add_child(bag_head)
+
+	var bag_scroll := ScrollContainer.new()
+	bag_scroll.custom_minimum_size = Vector2(0, 170)
+	bag_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_sheet_inv_box.add_child(bag_scroll)
+
+	_sheet_bag_box = VBoxContainer.new()
+	_sheet_bag_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_bag_box.add_theme_constant_override("separation", 5)
+	bag_scroll.add_child(_sheet_bag_box)
 
 
 func _draw_crosshair() -> void:
@@ -707,12 +758,26 @@ func _draw_crosshair() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
 	if event.is_action_pressed("toggle_hints"):
 		_controls_drawer.visible = not _controls_drawer.visible
 	elif event.is_action_pressed("character_sheet") and not _paused:
-		if _hero_ref != null and _hero_ref.studio_open:
+		if _hero_ref != null and _hero_ref.studio_open and not _sheet_open:
 			return
-		_set_sheet_open(not _sheet_open)
+		if _sheet_open and _sheet_active_tab == 0:
+			_set_sheet_open(false)
+		else:
+			_set_sheet_tab(0)
+			_set_sheet_open(true)
+	elif event.is_action_pressed("inventory") and not _paused:
+		if _hero_ref != null and _hero_ref.studio_open and not _sheet_open:
+			return
+		if _sheet_open and _sheet_active_tab == 1:
+			_set_sheet_open(false)
+		else:
+			_set_sheet_tab(1)
+			_set_sheet_open(true)
 	elif event.is_action_pressed("pause_menu"):
 		if _sheet_open:
 			_set_sheet_open(false)
@@ -723,6 +788,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				_pause_resume_btn.grab_focus()
 		else:
 			_set_paused(not _paused)
+
+
+func _set_sheet_tab(tab_idx: int) -> void:
+	_sheet_active_tab = tab_idx
+	if _sheet_stats_box != null:
+		_sheet_stats_box.visible = (tab_idx == 0)
+	if _sheet_inv_box != null:
+		_sheet_inv_box.visible = (tab_idx == 1)
+	if _sheet_open:
+		_refresh_character_sheet()
+
+
+func _on_inventory_changed() -> void:
+	if _sheet_open:
+		_refresh_inventory_panel()
 
 
 func _set_sheet_open(open: bool) -> void:
@@ -769,6 +849,91 @@ func _refresh_character_sheet() -> void:
 		int(st.resources.get("beskar", 0)),
 		int(st.resources.get("kyber", 0)),
 	]
+	_refresh_inventory_panel()
+
+
+func _refresh_inventory_panel() -> void:
+	if _hero_ref == null or _hero_ref.stats == null or _sheet_equipped_box == null or _sheet_bag_box == null:
+		return
+	for ch in _sheet_equipped_box.get_children():
+		ch.queue_free()
+	for ch in _sheet_bag_box.get_children():
+		ch.queue_free()
+
+	for slot in ["weapon", "helmet", "armor"]:
+		var rec: Dictionary = _hero_ref.stats.equipped_gear.get(slot, {})
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_sheet_equipped_box.add_child(row)
+
+		var slbl := Label.new()
+		slbl.text = slot.capitalize()
+		slbl.custom_minimum_size = Vector2(62, 0)
+		slbl.add_theme_font_size_override("font_size", 11)
+		slbl.add_theme_color_override("font_color", COL_INK_MUTED)
+		row.add_child(slbl)
+
+		var nlbl := Label.new()
+		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nlbl.add_theme_font_size_override("font_size", 12)
+		if rec.is_empty():
+			nlbl.text = "Standard issue"
+			nlbl.add_theme_color_override("font_color", COL_INK_SUBTLE)
+			row.add_child(nlbl)
+		else:
+			nlbl.text = "%s (%s)" % [str(rec.get("name", "Gear")), str(rec.get("stats_summary", ""))]
+			nlbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+			row.add_child(nlbl)
+			var slot_cap: String = slot
+			var ubtn := Button.new()
+			ubtn.text = "Unequip"
+			ubtn.custom_minimum_size = Vector2(68, 24)
+			ubtn.pressed.connect(func() -> void:
+				_hero_ref.unequip_gear_slot(slot_cap)
+				_refresh_inventory_panel())
+			row.add_child(ubtn)
+			var dbtn := Button.new()
+			dbtn.text = "Drop"
+			dbtn.custom_minimum_size = Vector2(52, 24)
+			dbtn.pressed.connect(func() -> void:
+				_hero_ref.drop_gear_item(slot_cap, true)
+				_refresh_inventory_panel())
+			row.add_child(dbtn)
+
+	var inv: Array[Dictionary] = _hero_ref.stats.gear_inventory
+	if inv.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "No spare custom gear yet — fabricate items in Studio [B] or pick up dropped gear [E]."
+		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_l.add_theme_font_size_override("font_size", 11)
+		empty_l.add_theme_color_override("font_color", COL_INK_SUBTLE)
+		_sheet_bag_box.add_child(empty_l)
+	else:
+		for item in inv:
+			var iid: String = str(item.get("item_id", ""))
+			var brow := HBoxContainer.new()
+			brow.add_theme_constant_override("separation", 6)
+			_sheet_bag_box.add_child(brow)
+			var ilbl := Label.new()
+			ilbl.text = "%s · %s" % [str(item.get("name", "Item")), str(item.get("stats_summary", str(item.get("category", "")).capitalize()))]
+			ilbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			ilbl.add_theme_font_size_override("font_size", 11)
+			ilbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+			brow.add_child(ilbl)
+			var eq_btn := Button.new()
+			eq_btn.text = "Equip"
+			eq_btn.custom_minimum_size = Vector2(56, 24)
+			eq_btn.pressed.connect(func() -> void:
+				_hero_ref.equip_inventory_item(iid)
+				_refresh_inventory_panel())
+			brow.add_child(eq_btn)
+			var dr_btn := Button.new()
+			dr_btn.text = "Drop"
+			dr_btn.custom_minimum_size = Vector2(52, 24)
+			dr_btn.pressed.connect(func() -> void:
+				_hero_ref.drop_gear_item(iid, false)
+				_refresh_inventory_panel())
+			brow.add_child(dr_btn)
 
 
 func _on_xp_changed(level: int, _xp: int, _xp_next: int, unspent: int) -> void:
@@ -805,18 +970,6 @@ func _on_copy_invite() -> void:
 	if _active_room_code != "":
 		DisplayServer.clipboard_set(_active_room_code)
 		_show_toast("Copied invite code %s" % _active_room_code)
-
-
-func _on_toggle_cam() -> void:
-	if _hero_ref != null:
-		_hero_ref.toggle_camera_mode()
-	_set_paused(false)
-
-
-func _on_respawn() -> void:
-	if _hero_ref != null:
-		_hero_ref.respawn_at_start()
-	_set_paused(false)
 
 
 func _on_main_menu() -> void:
@@ -911,11 +1064,14 @@ func _on_sensor_pulse(_origin: Vector3, _radius: float) -> void:
 
 
 func _draw_chip_overlay() -> void:
-	if not _hud_chips.has("threat_tracker") and _pulse_reveal_timer <= 0.0:
+	var has_xray: bool = _hud_chips.has("thermal_xray") or _pulse_reveal_timer > 0.0
+	var has_optical: bool = _hud_chips.has("threat_tracker")
+	if not has_optical and not has_xray:
 		return
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	var space: PhysicsDirectSpaceState3D = cam.get_world_3d().direct_space_state if cam.get_world_3d() != null else null
 	var font: Font = ThemeDB.fallback_font
 	for node in get_tree().get_nodes_in_group("force_pushable"):
 		var npc := node as Node3D
@@ -927,14 +1083,28 @@ func _draw_chip_overlay() -> void:
 		var dist: float = cam.global_position.distance_to(target_pos)
 		if dist > 48.0:
 			continue
+		var occluded: bool = false
+		if space != null:
+			var q := PhysicsRayQueryParameters3D.create(cam.global_position, target_pos)
+			q.collision_mask = 1 << 0
+			var hit: Dictionary = space.intersect_ray(q)
+			occluded = not hit.is_empty()
+		if occluded and not has_xray:
+			continue
 		var sp: Vector2 = cam.unproject_position(target_pos)
-		var col := Color(0.95, 0.36, 0.24, 0.90) if _hud_chips.has("threat_tracker") else Color(0.28, 0.88, 1.0, 0.85)
+		var col := Color(0.28, 0.90, 1.0, 0.90) if occluded else Color(0.95, 0.36, 0.24, 0.90)
 		var r: float = 9.0
 		_chip_overlay.draw_polyline(PackedVector2Array([
 			sp + Vector2(0, -r), sp + Vector2(r, 0), sp + Vector2(0, r), sp + Vector2(-r, 0), sp + Vector2(0, -r)
 		]), col, 1.6)
+		if occluded:
+			var ro: float = 13.0
+			_chip_overlay.draw_polyline(PackedVector2Array([
+				sp + Vector2(0, -ro), sp + Vector2(ro, 0), sp + Vector2(0, ro), sp + Vector2(-ro, 0), sp + Vector2(0, -ro)
+			]), Color(col.r, col.g, col.b, 0.45), 1.1)
 		if font != null:
-			_chip_overlay.draw_string(font, sp + Vector2(12, 4), "%.0fm" % dist, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+			var tag: String = ("WALL · %.0fm" % dist) if occluded else ("%.0fm" % dist)
+			_chip_overlay.draw_string(font, sp + Vector2(14, 4), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 
 
 func _draw_radar() -> void:
@@ -1015,7 +1185,7 @@ func _process(delta: float) -> void:
 		if _toast_timer < 0.4:
 			_toast_label.modulate.a = clampf(_toast_timer / 0.4, 0.0, 1.0)
 	_crosshair.queue_redraw()
-	if _chip_overlay != null and (_hud_chips.has("threat_tracker") or _pulse_reveal_timer > 0.0):
+	if _chip_overlay != null and (_hud_chips.has("threat_tracker") or _hud_chips.has("thermal_xray") or _pulse_reveal_timer > 0.0):
 		_chip_overlay.queue_redraw()
 	if _radar != null and _radar.visible:
 		_radar.queue_redraw()

@@ -59,6 +59,11 @@ func run_all() -> void:
 		"test_flight_hud_pause_and_galaxy_map",
 		"test_fp_saber_quaternion_kata_and_trail",
 		"test_seamless_ship_lifecycle_and_clean_menu",
+		"test_escape_menu_visibility_and_clean_ground_pause",
+		"test_slide_anti_spam_combat_and_climb_mantle",
+		"test_ship_sensitivity_cruise_and_crash_physics",
+		"test_studio_real_design_discovery_and_smith_guide",
+		"test_inventory_equip_unequip_and_world_drop_pickup",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -273,7 +278,7 @@ func test_voxel_blueprint_data_and_templates() -> bool:
 	assert_eq((bp.get("voxels") as Dictionary).size(), 2, "redo restores symmetric pair")
 
 	var tpls: Array = cls.call("get_template_ids")
-	assert_eq(tpls.size(), 6, "6 starter templates defined")
+	assert_eq(tpls.size(), 7, "7 starter templates defined (incl. L1 frontier_pistol)")
 	for tinfo in tpls:
 		var tid: String = str((tinfo as Dictionary)["id"])
 		var tbp: RefCounted = cls.call("create_template", tid)
@@ -742,5 +747,233 @@ func test_seamless_ship_lifecycle_and_clean_menu() -> bool:
 
 	fhud.queue_free()
 	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_escape_menu_visibility_and_clean_ground_pause() -> bool:
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate() as CanvasLayer
+	var fhud := (load("res://scenes/flight/flight_hud.tscn") as PackedScene).instantiate() as CanvasLayer
+	fhud.visible = false
+	root.add_child(hud)
+	root.add_child(fhud)
+	await process_frame
+
+	# Hidden FlightHUD MUST NOT intercept Escape while on foot!
+	var esc := InputEventAction.new()
+	esc.action = "pause_menu"
+	esc.pressed = true
+	fhud.call("_unhandled_input", esc)
+	assert_eq(paused, false, "hidden FlightHUD ignores Escape when on foot")
+	assert_eq(bool((fhud.get("_pause_backdrop") as Control).visible), false, "hidden FlightHUD pause menu stays hidden")
+
+	# Visible Ground HUD opens cleanly and has NO camera/return-to prototype buttons!
+	hud.call("_unhandled_input", esc)
+	assert_eq(paused, true, "visible Ground HUD opens pause menu on Escape")
+	assert_true(bool((hud.get("_pause_backdrop") as Control).visible), "Ground pause backdrop visible")
+	var btns: Array = (hud.get("_pause_panel") as Control).find_children("*", "Button", true, false)
+	var labels: Array[String] = []
+	for b in btns:
+		labels.append((b as Button).text.to_lower())
+	assert_eq(labels.any(func(s: String) -> bool: return s.contains("camera") or s.contains("1p") or s.contains("return to")), false, "Ground pause menu has no camera or return-to buttons")
+	hud.call("_set_paused", false)
+	assert_eq(paused, false, "Ground resume unpauses cleanly")
+
+	fhud.queue_free()
+	hud.queue_free()
+	await process_frame
+	return true
+
+
+func test_slide_anti_spam_combat_and_climb_mantle() -> bool:
+	var floor_body := StaticBody3D.new()
+	floor_body.collision_layer = 1
+	var fcs := CollisionShape3D.new()
+	var fbox := BoxShape3D.new()
+	fbox.size = Vector3(30.0, 1.0, 30.0)
+	fcs.shape = fbox
+	fcs.position = Vector3(0.0, -0.5, 0.0)
+	floor_body.add_child(fcs)
+	root.add_child(floor_body)
+
+	var wall_body := StaticBody3D.new()
+	wall_body.collision_layer = 1
+	var wcs := CollisionShape3D.new()
+	var wbox := BoxShape3D.new()
+	wbox.size = Vector3(4.0, 2.0, 1.0)
+	wcs.shape = wbox
+	wcs.position = Vector3(0.0, 1.0, -1.1)
+	wall_body.add_child(wcs)
+	root.add_child(wall_body)
+
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	hero.position = Vector3(0.0, 0.1, 0.0)
+	root.add_child(hero)
+	await physics_frame
+	await physics_frame
+
+	# Slide burst, stamina cost, combat mitigation & anti-spam cooldown!
+	var st_before: float = float(hero.get("stamina"))
+	var did_slide: bool = bool(hero.call("try_slide", Vector3(0.0, 0.0, -1.0)))
+	assert_true(did_slide, "try_slide executes cleanly")
+	assert_true(bool(hero.get("is_sliding")), "hero enters sliding state")
+	assert_true(float(hero.get("stamina")) < st_before, "slide consumes stamina")
+	assert_true((hero.get("velocity") as Vector3).length() >= 12.5, "slide launches at high burst speed")
+	assert_true(float((hero.get("health") as Node).get("damage_mult")) < 0.9, "slide grants damage reduction")
+	assert_true(float(hero.get("_slide_strike_timer")) > 0.1, "slide activates Slide Strike crit bonus")
+
+	hero.call("_end_slide")
+	assert_eq(bool(hero.call("try_slide", Vector3(0.0, 0.0, -1.0))), false, "anti-spam cooldown blocks immediate second slide")
+
+	# Ledge mantle vaults onto 2.0m wall ahead!
+	hero.global_position = Vector3(0.0, 0.35, -0.05)
+	hero.set("_yaw", 0.0)
+	hero.set("stamina", 100.0)
+	await physics_frame
+	var mantled: bool = bool(hero.call("try_ledge_mantle"))
+	assert_true(mantled, "try_ledge_mantle detects and vaults 2.0m wall")
+	assert_true(bool(hero.get("is_mantling")), "hero enters mantling arc")
+	assert_true((hero.get("_mantle_end") as Vector3).y > 1.9, "mantle target lands on top of wall ledge")
+
+	hero.queue_free()
+	wall_body.queue_free()
+	floor_body.queue_free()
+	await process_frame
+	return true
+
+
+func test_ship_sensitivity_cruise_and_crash_physics() -> bool:
+	var gs := root.get_node_or_null("GameSettings")
+	gs.call("reset_defaults")
+	assert_true(float(gs.get("flight_sensitivity")) < 0.8, "default flight sensitivity lowered from 1.0")
+
+	var ship_cls := load("res://scripts/flight/six_dof_ship.gd") as GDScript
+	assert_true(float(ship_cls.get("BASE_YAW_SENS")) < float(ship_cls.get("BASE_PITCH_SENS")), "horizontal yaw sensitivity balanced lower than pitch")
+
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	ship.call("load_ship_spec", cat.call("get_spec", "yt1300"))
+	ship.global_position = Vector3(0.0, 120.0, 0.0)
+	ship.set("is_landed", false)
+	ship.call("enter_pilot_seat")
+	ship.set("velocity", Vector3(0.0, 0.0, -40.0))
+
+	# Exiting airborne walkable freighter enters autopilot cruise & returns safe cabin pos!
+	var ex: Dictionary = ship.call("exit_pilot_seat")
+	assert_true(bool(ex["ok"]), "walkable ship allows exiting pilot seat mid-flight")
+	assert_true(bool(ship.get("cruise_active")), "exiting pilot seat activates autopilot cruise")
+	var cv: Vector3 = ship.get("cruise_velocity")
+	assert_true(cv.z < -30.0, "cruise preserves forward velocity vector")
+	var local_ex: Vector3 = ship.to_local(ex["exit_pos"])
+	assert_true(absf(local_ex.x) < 3.5 and absf(local_ex.z) < 5.0 and local_ex.y >= 0.25, "exit position stays inside sealed cabin")
+
+	# Crash physics deals shield/hull damage & bounces velocity!
+	var shd_before: float = float(ship.get("shields"))
+	var hull_before: float = float(ship.get("hull"))
+	var dmg: float = float(ship.call("apply_crash_impact", Vector3(0, 0, 1), ship.global_position, 42.0, Vector3(0, 0, -42.0)))
+	assert_true(dmg > 40.0, "high-speed crash computes substantial impact damage")
+	assert_true(float(ship.get("shields")) < shd_before or float(ship.get("hull")) < hull_before, "crash absorbs shields / damages hull")
+	assert_true((ship.get("velocity") as Vector3).z > 0.0, "crash bounces ship velocity off collision normal")
+
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_studio_real_design_discovery_and_smith_guide() -> bool:
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var solver := load("res://scripts/sculptor/core_graph_solver.gd") as GDScript
+	var tt := load("res://scripts/rpg/studio_tech_tree.gd") as GDScript
+
+	# Incomplete weapon missing grip_trigger fails design_valid!
+	var bad_w: RefCounted = bp_cls.new("weapon", "No Grip")
+	bad_w.call("box_fill", Vector3i(5, 5, 4), Vector3i(5, 11, 4), 0, 1, 0, false)
+	bad_w.call("set_voxel", Vector3i(5, 6, 4), 0, 1, 0, "power_cell", false, false)
+	bad_w.call("set_voxel", Vector3i(5, 11, 4), 0, 1, 0, "blaster_emitter", false, false)
+	bad_w.call("add_wire", Vector3i(5, 6, 4), Vector3i(5, 11, 4), "power", false)
+	var bw_res: Dictionary = solver.call("solve", bad_w, 3)
+	assert_eq(bool(bw_res["design_valid"]), false, "weapon without grip_trigger fails design_valid")
+
+	# Complete L1 pistol passes design_valid, high INT + cooling boosts quality!
+	var pistol: RefCounted = bp_cls.call("create_template", "frontier_pistol")
+	var p_res: Dictionary = solver.call("solve", pistol, 3)
+	assert_true(bool(p_res["design_valid"]), "frontier_pistol passes required parts checklist")
+	pistol.call("set_voxel", Vector3i(7, 9, 5), 0, 1, 0, "cooling_fin", false, false)
+	var p_hi: Dictionary = solver.call("solve", pistol, 8)
+	assert_eq(str(p_hi["quality_rating"]), "Masterwork", "high INT + headroom + cooling achieves Masterwork")
+	assert_true(float(p_hi["dps"]) > float(p_res["dps"]), "Masterwork quality boosts DPS")
+
+	# Thermal X-Ray helmet chip adds thermal_xray capability (add second power cell to stay within power budget!)
+	var helm: RefCounted = bp_cls.call("create_template", "tracker_helmet")
+	helm.call("set_voxel", Vector3i(6, 3, 7), 0, 1, 0, "power_cell", false, false)
+	helm.call("set_voxel", Vector3i(6, 4, 8), 0, 9, 0, "chip_thermal_xray", false, false)
+	helm.call("add_wire", Vector3i(6, 3, 7), Vector3i(6, 4, 8), "power", false)
+	var h_res: Dictionary = solver.call("solve", helm, 5)
+	assert_true((h_res["hud_chips"] as PackedStringArray).has("thermal_xray"), "chip_thermal_xray enables through-walls thermal_xray")
+
+	# Discovery gating: Beskar material (idx 0) locked without "beskar" even at high Eng Lvl!
+	var disc_none := PackedStringArray(["durasteel", "circuits"])
+	var disc_beskar := PackedStringArray(["durasteel", "circuits", "beskar"])
+	var lk: Dictionary = tt.call("check_unlock", "material", 0, 18, disc_none, false)
+	assert_eq(bool(lk["ok"]), false, "Beskar locked until discovered")
+	assert_eq(str(lk["missing_material"]), "beskar", "reports missing discovery material beskar")
+	assert_true(bool((tt.call("check_unlock", "material", 0, 18, disc_beskar, false) as Dictionary)["ok"]), "Beskar unlocks once discovered")
+	assert_true(bool((tt.call("check_unlock", "material", 0, 1, disc_none, true) as Dictionary)["ok"]), "sandbox bypasses discovery lock")
+
+	# SmithGuideDialog milestone tracking & advancing
+	var gd_cls := load("res://scripts/studio/smith_guide_dialog.gd") as GDScript
+	var gd := gd_cls.new() as Control
+	root.add_child(gd)
+	await process_frame
+	assert_true(bool(gd.call("open_unseen", 1, PackedStringArray())), "SmithGuideDialog opens intro on first visit")
+	assert_eq(str(gd.call("get_current_stage_id")), "intro", "starts on intro stage")
+	assert_true(bool(gd.call("advance_dialog")), "advances to next dialog line")
+	gd.queue_free()
+	await process_frame
+	return true
+
+
+func test_inventory_equip_unequip_and_world_drop_pickup() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var base_hp: float = float((hero.get("health") as Node).get("max_hp"))
+
+	var armor1: RefCounted = bp_cls.call("create_template", "exo_armor")
+	hero.call("equip_custom_blueprint", armor1.call("to_dict"), true)
+	var hp_with_armor: float = float((hero.get("health") as Node).get("max_hp"))
+	assert_true(hp_with_armor > base_hp, "equipping custom armor increases max_hp")
+
+	# Equipping a second armor moves first into backpack
+	var armor2: RefCounted = bp_cls.call("create_template", "exo_armor")
+	armor2.set("name", "Second Exo-Rig")
+	hero.call("equip_custom_blueprint", armor2.call("to_dict"), true)
+	var inv: Array = (hero.get("stats") as RefCounted).get("gear_inventory")
+	assert_eq(inv.size(), 1, "swapping armor moves old item into backpack")
+
+	# Unequip restores exact base HP & returns item to bag
+	assert_true(bool(hero.call("unequip_gear_slot", "armor")), "unequip armor succeeds")
+	assert_true(absf(float((hero.get("health") as Node).get("max_hp")) - base_hp) < 0.01, "unequipping armor restores exact base HP")
+	assert_eq(((hero.get("stats") as RefCounted).get("gear_inventory") as Array).size(), 2, "unequipped item returned to backpack")
+
+	# Drop from backpack removes it & RoomManager enforces authoritative single-claim
+	var drop_id: String = str(((inv[0] as Dictionary)["item_id"]))
+	var dropped_data: Dictionary = (inv[0] as Dictionary).duplicate(true)
+	assert_true(bool(hero.call("drop_gear_item", drop_id, false)), "drop gear item succeeds")
+	assert_eq(((hero.get("stats") as RefCounted).get("gear_inventory") as Array).size(), 1, "dropped item removed from backpack")
+
+	var rm := (load("res://scripts/server/room_manager.gd") as GDScript).new() as RefCounted
+	var r: Dictionary = rm.call("create_room", 1, "a", {"name": "A"})
+	rm.call("join_room", str(r["code"]), 2, "b", {"name": "B"})
+	var d_reg: Dictionary = rm.call("register_world_drop", 1, dropped_data, Vector3(1, 0, 1))
+	assert_true(bool(d_reg["ok"]), "server registers world drop")
+	var pid: String = str(d_reg["pickup_id"])
+	assert_true(bool((rm.call("claim_world_drop", 2, pid) as Dictionary)["ok"]), "friend claims dropped item")
+	assert_eq(bool((rm.call("claim_world_drop", 1, pid) as Dictionary)["ok"]), false, "duplicate pickup rejected (single-claim)")
+
+	hero.queue_free()
 	await process_frame
 	return true

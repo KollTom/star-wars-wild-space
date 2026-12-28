@@ -8,6 +8,7 @@ signal health_changed(current: float, maximum: float)
 
 @export var max_hp: float = 100.0
 var hp: float = 100.0
+var damage_mult: float = 1.0
 var invulnerable: bool = false
 var is_dead: bool = false
 
@@ -25,8 +26,9 @@ func reset() -> void:
 func take_damage(amount: float, is_crit: bool = false, hit_pos: Vector3 = Vector3.ZERO, source_tag: String = "") -> bool:
 	if is_dead or invulnerable or amount <= 0.0:
 		return false
-	hp = maxf(0.0, hp - amount)
-	var dmg_int: int = maxi(1, int(round(amount)))
+	var eff: float = amount * maxf(0.0, damage_mult)
+	hp = maxf(0.0, hp - eff)
+	var dmg_int: int = maxi(1, int(round(eff)))
 	damaged.emit(dmg_int, is_crit, hit_pos, source_tag)
 	health_changed.emit(hp, max_hp)
 	GameEvents.damage_dealt.emit(hit_pos, dmg_int, is_crit, source_tag)

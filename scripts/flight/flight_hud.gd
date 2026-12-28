@@ -488,6 +488,8 @@ func _build_pause_menu() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
 	if event.is_action_pressed("pause_menu"):
 		if _map_open:
 			_set_map_open(false)

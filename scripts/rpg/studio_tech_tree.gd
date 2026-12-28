@@ -46,6 +46,16 @@ const MATERIAL_GATES: Dictionary = {
 	"9": 16,  # Plasma Trim
 }
 
+const TEMPLATE_GATES: Dictionary = {
+	"frontier_pistol": 1,
+	"beskar_carbine": 3,
+	"tracker_helmet": 3,
+	"exo_armor": 5,
+	"beskar_fabricator": 8,
+	"crossguard_saber": 12,
+	"viper_fighter": 16,
+}
+
 const CORE_GATES: Dictionary = {
 	# Lvl 1 starter cores
 	"power_cell": 1,
@@ -58,12 +68,13 @@ const CORE_GATES: Dictionary = {
 	"optic_scope": 3,
 	"cooling_fin": 3,
 	"visor_glass": 3,
+	"chip_threat_tracker": 3,
 	"chip_rangefinder": 3,
 	"slicer_processor": 3,
 	"ship_beacon": 3,
 
 	# Lvl 5 armor & tactical HUD
-	"chip_threat_tracker": 5,
+	"stun_capacitor": 5,
 	"chip_minimap": 5,
 	"armor_plate_matrix": 5,
 	"gadget_grapple": 5,
@@ -72,6 +83,8 @@ const CORE_GATES: Dictionary = {
 	# Lvl 8 advanced combat & fabrication
 	"power_pack": 8,
 	"plasma_coil": 8,
+	"overcharge_module": 8,
+	"chip_thermal_xray": 8,
 	"chip_weakspot": 8,
 	"gadget_jetpack": 8,
 	"gadget_buckler": 8,
@@ -91,6 +104,7 @@ const CORE_GATES: Dictionary = {
 	"pilot_seat": 16,
 	"sublight_thruster": 16,
 	"laser_hardpoint": 16,
+	"turret_ring": 16,
 	"shield_generator": 16,
 	"sfoil_actuator": 16,
 	"hyperdrive_core": 16,
@@ -110,8 +124,39 @@ static func required_level(kind: String, id: Variant) -> int:
 			return int(CORE_GATES.get(key, 1))
 		"tool":
 			return int(TOOL_GATES.get(key, 1))
+		"template":
+			return int(TEMPLATE_GATES.get(key, 1))
 		_:
 			return 1
+
+
+static func required_discoveries(kind: String, id: Variant) -> PackedStringArray:
+	var key: String = str(id)
+	var out := PackedStringArray()
+	if kind == "material" or kind == "mat":
+		var idx: int = int(id)
+		if idx >= 0 and idx < VoxelBlueprintData.MATERIALS.size():
+			var alloy: String = str(VoxelBlueprintData.MATERIALS[idx].get("alloy", "durasteel"))
+			if alloy == "beskar" or alloy == "kyber":
+				out.append(alloy)
+	elif kind == "core" and VoxelBlueprintData.CORE_CATALOG.has(key):
+		var cost: Dictionary = VoxelBlueprintData.CORE_CATALOG[key].get("cost", {})
+		for rk in ["beskar", "kyber", "tibanna"]:
+			if int(cost.get(rk, 0)) > 0:
+				out.append(rk)
+	return out
+
+
+static func check_unlock(kind: String, id: Variant, effective_eng_level: int, discovered: PackedStringArray, sandbox: bool = false) -> Dictionary:
+	var req_lvl: int = required_level(kind, id)
+	if sandbox:
+		return {"ok": true, "req_level": req_lvl, "missing_material": "", "reason": ""}
+	if effective_eng_level < req_lvl:
+		return {"ok": false, "req_level": req_lvl, "missing_material": "", "reason": "Requires Eng Lvl %d" % req_lvl}
+	for mat_id in required_discoveries(kind, id):
+		if not discovered.has(mat_id):
+			return {"ok": false, "req_level": req_lvl, "missing_material": mat_id, "reason": "Discover %s first" % mat_id.capitalize()}
+	return {"ok": true, "req_level": req_lvl, "missing_material": "", "reason": ""}
 
 
 static func is_unlocked(kind: String, id: Variant, effective_eng_level: int, sandbox: bool = false) -> bool:

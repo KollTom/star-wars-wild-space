@@ -210,7 +210,7 @@ static func from_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
 	var firepower: float = float(solved.get("ship_firepower", 45))
 	var vcount: int = int(solved.get("voxel_count", 20))
 	var turrets: Array = []
-	if firepower >= 90.0 or vcount >= 120:
+	if bool(solved.get("has_turret_ring", false)) or firepower >= 90.0 or vcount >= 120:
 		turrets.append({"label": "Dorsal Custom Turret", "pos": Vector3(0.0, 1.65, 0.0), "dir": 1})
 	return {
 		"id": "custom:" + bp.blueprint_id,

@@ -7,7 +7,7 @@ signal settings_changed()
 
 const DEFAULT_PATH: String = "user://settings.cfg"
 
-var flight_sensitivity: float = 1.0
+var flight_sensitivity: float = 0.65
 var flight_invert_y: bool = false
 var flight_auto_bank: bool = true
 var ground_sensitivity: float = 1.0
@@ -23,7 +23,7 @@ func _ready() -> void:
 
 
 func reset_defaults() -> void:
-	flight_sensitivity = 1.0
+	flight_sensitivity = 0.65
 	flight_invert_y = false
 	flight_auto_bank = true
 	ground_sensitivity = 1.0
@@ -46,7 +46,7 @@ func apply_audio() -> void:
 
 func save_settings(path: String = DEFAULT_PATH) -> Error:
 	var cfg := ConfigFile.new()
-	cfg.set_value("flight", "sensitivity", clampf(flight_sensitivity, 0.25, 3.0))
+	cfg.set_value("flight", "sensitivity", clampf(flight_sensitivity, 0.20, 3.0))
 	cfg.set_value("flight", "invert_y", flight_invert_y)
 	cfg.set_value("flight", "auto_bank", flight_auto_bank)
 	cfg.set_value("ground", "sensitivity", clampf(ground_sensitivity, 0.25, 3.0))
@@ -61,7 +61,7 @@ func load_settings(path: String = DEFAULT_PATH) -> bool:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		return false
-	flight_sensitivity = clampf(float(cfg.get_value("flight", "sensitivity", 1.0)), 0.25, 3.0)
+	flight_sensitivity = clampf(float(cfg.get_value("flight", "sensitivity", 0.65)), 0.20, 3.0)
 	flight_invert_y = bool(cfg.get_value("flight", "invert_y", false))
 	flight_auto_bank = bool(cfg.get_value("flight", "auto_bank", true))
 	ground_sensitivity = clampf(float(cfg.get_value("ground", "sensitivity", 1.0)), 0.25, 3.0)

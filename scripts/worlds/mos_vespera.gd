@@ -39,7 +39,10 @@ var _studio: BlueprintStudio
 var _workbench: FabricationWorkbench
 var _selected_ship_id: String = "yt1300"
 var _ship_station_near: String = ""
+var _near_pickup_node: WorldItemPickup
+var _hero_aboard_ship: bool = false
 var _player_mode: String = "foot"  # "foot" | "pilot" | "turret"
+var _world_pickups: Dictionary[String, WorldItemPickup] = {}
 var _active_turret_idx: int = -1
 var _current_system_planet: String = "kessara"
 var _jumping: bool = false
@@ -82,6 +85,7 @@ func _ready() -> void:
 	_place_workbench_and_studio()
 	_setup_shipyard_pad()
 	_wire_coop_networking()
+	GameEvents.item_drop_requested.connect(_on_local_item_drop_requested)
 
 	AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
 
@@ -672,6 +676,7 @@ func _setup_shipyard_pad() -> void:
 	# Spawn LIVE seamless SixDofShip on the pad!
 	_active_ship = SHIP_SCENE.instantiate() as SixDofShip
 	_active_ship.name = "ActivePlayerShip"
+	_active_ship.ship_destroyed.connect(_on_ship_destroyed)
 	add_child(_active_ship)
 	_flight_hud.bind_ship(_active_ship)
 	_spawn_active_ship(_selected_ship_id)
@@ -704,19 +709,57 @@ func _spawn_active_ship(ship_id: String) -> void:
 	_active_ship.global_position = Vector3(PAD_SHIP_POS.x, PAD_SHIP_POS.y + _active_ship.bottom_offset + 0.02, PAD_SHIP_POS.z)
 
 
+func _on_ship_destroyed() -> void:
+	GameEvents.toast_message.emit("Ship destroyed — recovered at Mos Vespera Shipyard")
+	get_tree().create_timer(1.6).timeout.connect(func() -> void:
+		if not is_instance_valid(self):
+			return
+		if _player_mode != "foot":
+			if _player_mode == "turret" and _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
+				_active_ship.turrets[_active_turret_idx].set_active(false)
+			_player_mode = "foot"
+			_active_turret_idx = -1
+			_hero.visible = true
+			_hero.set_physics_process(true)
+			_hero.studio_open = false
+			_hero.sync_camera_preference()
+			_flight_hud.visible = false
+			_flight_hud.set_camera_override(null)
+			_hud.visible = true
+		_current_system_planet = "kessara"
+		_surface_group.visible = true
+		_distant_planet_mesh.visible = false
+		_distant_planet_atmo.visible = false
+		_hero_aboard_ship = false
+		_spawn_active_ship(_selected_ship_id)
+		_hero.global_position = Vector3(17.5, 0.25, 10.5)
+		_hero.velocity = Vector3.ZERO
+		if not DisplayServer.get_name().begins_with("headless"):
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+
+
 func _cycle_pad_ship() -> void:
 	if _active_ship == null or not _active_ship.is_landed or _active_ship.global_position.distance_to(PAD_SHIP_POS) > 20.0:
 		GameEvents.toast_message.emit("Dock ship at Mos Vespera pad to swap vessels")
 		return
-	_selected_ship_id = ShipCatalog.get_next_ship_id(_selected_ship_id)
+	var cycle_ids: Array[String] = []
+	for sid in ShipCatalog.ORDER:
+		cycle_ids.append(str(sid))
+	if HolonetNet != null:
+		for bp_var in HolonetNet.get_blueprints():
+			var d: Dictionary = bp_var
+			if str(d.get("category", "")) == "ship":
+				cycle_ids.append("custom:" + str(d.get("blueprint_id", "")))
+	var cur_idx: int = cycle_ids.find(_selected_ship_id)
+	_selected_ship_id = cycle_ids[(cur_idx + 1) % cycle_ids.size()] if not cycle_ids.is_empty() else "yt1300"
 	if _hero != null:
 		_hero.equipped_ship_id = _selected_ship_id
 		_hero.commit_hero_progress()
 	if HolonetNet != null:
 		HolonetNet.active_hero["equipped_ship"] = _selected_ship_id
 	_spawn_active_ship(_selected_ship_id)
-	var spec: Dictionary = ShipCatalog.get_spec(_selected_ship_id)
-	GameEvents.toast_message.emit("Docked ship: %s (%s)" % [str(spec["name"]), str(spec["class_label"])])
+	var spec: Dictionary = _active_ship.ship_spec
+	GameEvents.toast_message.emit("Docked ship: %s (%s)" % [str(spec.get("name", "Ship")), str(spec.get("class_label", "Vessel"))])
 
 
 func _enter_pilot_mode() -> void:
@@ -755,13 +798,16 @@ func _exit_seat_to_foot() -> void:
 		if _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
 			_active_ship.turrets[_active_turret_idx].set_active(false)
 		_active_turret_idx = -1
-		_hero.global_position = _active_ship.global_transform * Vector3(0.0, 0.35, 0.0)
+		_hero.global_position = _active_ship.global_transform * Vector3(0.0, 0.48, -1.2)
+		_hero_aboard_ship = bool(_active_ship.ship_spec.get("walkable", false))
 	elif _player_mode == "pilot":
 		var res: Dictionary = _active_ship.exit_pilot_seat()
 		if not bool(res["ok"]):
 			GameEvents.toast_message.emit(str(res["reason"]))
 			return
 		_hero.global_position = res["exit_pos"]
+		_hero.velocity = Vector3.ZERO
+		_hero_aboard_ship = bool(_active_ship.ship_spec.get("walkable", false))
 	_player_mode = "foot"
 	_hero.visible = true
 	_hero.set_physics_process(true)
@@ -800,6 +846,28 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 	get_tree().create_timer(2.25).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			_jumping = false)
+
+
+func _physics_process(_delta: float) -> void:
+	if _hero == null or _active_ship == null or _player_mode != "foot":
+		return
+	var is_walkable: bool = bool(_active_ship.ship_spec.get("walkable", false))
+	if not is_walkable:
+		_hero_aboard_ship = false
+		return
+	if _hero_aboard_ship and _active_ship.last_frame_delta.length_squared() > 0.000001:
+		_hero.global_position += _active_ship.last_frame_delta
+	var loc: Vector3 = _active_ship.to_local(_hero.global_position)
+	var inside_box: bool = absf(loc.x) < 4.1 and loc.y > -0.35 and loc.y < 3.4 and loc.z > -5.9 and loc.z < 5.8
+	if _active_ship.is_landed:
+		_hero_aboard_ship = inside_box
+	elif _hero_aboard_ship:
+		# Keep hero safely inside sealed cruising ship cabin so they can walk around mid-flight!
+		var clamped := Vector3(clampf(loc.x, -3.45, 3.45), clampf(loc.y, 0.24, 2.2), clampf(loc.z, -5.1, 5.1))
+		if clamped != loc:
+			_hero.global_position = _active_ship.global_transform * clamped
+			if _hero.velocity.y < 0.0 and loc.y <= 0.28:
+				_hero.velocity.y = 0.0
 
 
 func _process(_delta: float) -> void:
@@ -846,8 +914,18 @@ func _process(_delta: float) -> void:
 	var prompt: String = ""
 	var is_walkable: bool = bool(_active_ship.ship_spec.get("walkable", false))
 	var loc_h: Vector3 = _active_ship.to_local(_hero.global_position)
+	_near_pickup_node = null
+	for pnode in get_tree().get_nodes_in_group("world_pickups"):
+		var wp := pnode as WorldItemPickup
+		if wp != null and _hero.global_position.distance_to(wp.global_position) <= 2.6:
+			_near_pickup_node = wp
+			next_near = "pickup"
+			prompt = "Pick up %s" % str(wp.item_data.get("name", "Gear"))
+			break
 
-	if _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.0 and _active_ship.is_landed:
+	if next_near != "":
+		pass
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.0 and _active_ship.is_landed:
 		next_near = "terminal"
 		prompt = "Cycle ship (%s)" % str(_active_ship.ship_spec.get("name", "Ship"))
 	elif is_walkable:
@@ -884,6 +962,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_open_studio(false)
 	elif event.is_action_pressed("interact") and _ship_station_near != "":
 		match _ship_station_near:
+			"pickup":
+				if _near_pickup_node != null and is_instance_valid(_near_pickup_node):
+					if HolonetNet != null and HolonetNet.is_online_coop():
+						HolonetNet.claim_world_item(_near_pickup_node.pickup_id)
+					else:
+						var it: Dictionary = _near_pickup_node.item_data.duplicate(true)
+						var pid_rm: String = _near_pickup_node.pickup_id
+						_hero.add_item_to_inventory(it)
+						GameEvents.toast_message.emit("Picked up '%s'" % str(it.get("name", "Gear")))
+						_remove_world_pickup(pid_rm)
+						_near_pickup_node = null
 			"terminal":
 				_cycle_pad_ship()
 			"pilot":
@@ -918,6 +1007,41 @@ func _on_studio_closed() -> void:
 func _on_studio_fabricate(bp_dict: Dictionary, _stats: Dictionary) -> void:
 	if _workbench != null:
 		_workbench.play_fabricate_fx(bp_dict)
+	if str(bp_dict.get("category", "")) == "ship" and _active_ship != null:
+		var custom_id: String = "custom:" + str(bp_dict.get("blueprint_id", ""))
+		_selected_ship_id = custom_id
+		if _hero != null:
+			_hero.equipped_ship_id = custom_id
+			_hero.commit_hero_progress()
+		if HolonetNet != null:
+			HolonetNet.active_hero["equipped_ship"] = custom_id
+		_spawn_active_ship(custom_id)
+		GameEvents.toast_message.emit("Ship '%s' deployed to Shipyard Pad (east plaza)!" % str(bp_dict.get("name", "Custom Ship")))
+
+
+func _on_local_item_drop_requested(item_data: Dictionary, world_pos: Vector3) -> void:
+	if HolonetNet != null and HolonetNet.is_online_coop():
+		HolonetNet.drop_world_item(item_data, world_pos)
+	else:
+		var local_pid: String = "local_drop_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)]
+		_spawn_world_pickup(local_pid, item_data, world_pos)
+
+
+func _spawn_world_pickup(pickup_id: String, item_data: Dictionary, world_pos: Vector3) -> void:
+	if _world_pickups.has(pickup_id):
+		return
+	var wp := WorldItemPickup.new()
+	add_child(wp)
+	wp.setup(pickup_id, item_data, world_pos)
+	_world_pickups[pickup_id] = wp
+
+
+func _remove_world_pickup(pickup_id: String) -> void:
+	if _world_pickups.has(pickup_id):
+		var wp: WorldItemPickup = _world_pickups[pickup_id]
+		_world_pickups.erase(pickup_id)
+		if is_instance_valid(wp):
+			wp.queue_free()
 
 
 func _wire_coop_networking() -> void:
@@ -926,6 +1050,12 @@ func _wire_coop_networking() -> void:
 	HolonetNet.peer_state_received.connect(_on_peer_state_received)
 	HolonetNet.peer_combat_received.connect(_on_peer_combat_received)
 	HolonetNet.local_revived.connect(_on_local_revived)
+	HolonetNet.world_item_spawned.connect(_spawn_world_pickup)
+	HolonetNet.world_item_claimed.connect(func(pickup_id: String, claimer_peer_id: int, item_data: Dictionary) -> void:
+		_remove_world_pickup(pickup_id)
+		if multiplayer.has_multiplayer_peer() and claimer_peer_id == multiplayer.get_unique_id() and _hero != null:
+			_hero.add_item_to_inventory(item_data)
+			GameEvents.toast_message.emit("Picked up '%s'" % str(item_data.get("name", "Gear"))))
 	for pid in HolonetNet.current_room_peers.keys():
 		_on_peer_joined_room(int(pid), HolonetNet.current_room_peers[pid])
 

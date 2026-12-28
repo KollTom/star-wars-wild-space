@@ -79,6 +79,7 @@ func setup(model_root: Node3D) -> bool:
 			if lib.has_animation(clip_name):
 				var anim: Animation = lib.get_animation(clip_name)
 				anim.loop_mode = Animation.LOOP_LINEAR
+	_stabilize_locomotion_tracks()
 
 	# Build AnimationTree graph:
 	# [LocoSM] -> [ActionShot (OneShot, upper-body filtered)] -> [Output]
@@ -222,3 +223,46 @@ func _find_first(root: Node, type_name: String) -> Node:
 		return root
 	var found: Array = root.find_children("*", type_name, true, false)
 	return found[0] if not found.is_empty() else null
+
+
+func _stabilize_locomotion_tracks() -> void:
+	if anim_player == null:
+		return
+	var damp_clips: PackedStringArray = ["run_unarmed", "sprint", "saber_run_hold"]
+	var fix_clips: PackedStringArray = ["run_unarmed", "sprint", "saber_run_hold", "crouch_walk"]
+	var left_arm_bones: PackedStringArray = ["Shoulder.L", "UpperArm.L", "Forearm.L", "Hand.L"]
+	for lib_name in anim_player.get_animation_library_list():
+		var lib: AnimationLibrary = anim_player.get_animation_library(lib_name)
+		for clip_name in fix_clips:
+			if not lib.has_animation(clip_name):
+				continue
+			var src_anim: Animation = lib.get_animation(clip_name)
+			var anim: Animation = src_anim.duplicate() as Animation
+			if anim == null:
+				continue
+			var do_damp: bool = damp_clips.has(clip_name)
+			for t in anim.get_track_count():
+				if anim.track_get_type(t) != Animation.TYPE_ROTATION_3D:
+					continue
+				var key_count: int = anim.track_get_key_count(t)
+				if key_count <= 1:
+					continue
+				var tp: String = str(anim.track_get_path(t))
+				var is_left_arm: bool = false
+				if do_damp:
+					for bn in left_arm_bones:
+						if tp.ends_with(":" + bn):
+							is_left_arm = true
+							break
+				var prev_q: Quaternion = anim.track_get_key_value(t, 0) as Quaternion
+				var q0: Quaternion = prev_q
+				for k in range(1, key_count):
+					var q: Quaternion = anim.track_get_key_value(t, k) as Quaternion
+					if prev_q.dot(q) < 0.0:
+						q = -q
+					if is_left_arm:
+						q = q.slerp(q0, 0.82).normalized()
+					anim.track_set_key_value(t, k, q)
+					prev_q = q
+			lib.remove_animation(clip_name)
+			lib.add_animation(clip_name, anim)

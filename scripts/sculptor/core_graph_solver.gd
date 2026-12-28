@@ -11,7 +11,7 @@ const NEIGHBORS: Array[Vector3i] = [
 ]
 
 
-static func solve(bp: VoxelBlueprintData) -> Dictionary:
+static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 	var voxel_count: int = bp.voxels.size()
 	var mass_kg: float = 0.0
 	var com_acc := Vector3.ZERO
@@ -101,10 +101,18 @@ static func solve(bp: VoxelBlueprintData) -> Dictionary:
 	var armor_hp_bonus: float = minf(80.0, armor_score * 0.45)
 	var hud_chips := PackedStringArray()
 	var armor_gadgets := PackedStringArray()
+	var weapon_mods := PackedStringArray()
 	var machine_tier: int = 0
 	var ship_thrust: int = 0
 	var ship_firepower: int = 0
+	var has_turret_ring: bool = false
 	var unpowered_count: int = 0
+	var installed_cores: Dictionary = {}
+	var powered_cores: Dictionary = {}
+
+	for p in core_positions:
+		var cid_chk: String = str((bp.voxels[p] as Dictionary)["core"])
+		installed_cores[cid_chk] = true
 
 	for p in core_positions:
 		var cid: String = str((bp.voxels[p] as Dictionary)["core"])
@@ -114,6 +122,7 @@ static func solve(bp: VoxelBlueprintData) -> Dictionary:
 		if needs_power and not is_powered:
 			unpowered_count += 1
 			continue
+		powered_cores[cid] = true
 		match cid:
 			"blaster_emitter":
 				if weapon_kind != "lightsaber":
@@ -125,9 +134,18 @@ static func solve(bp: VoxelBlueprintData) -> Dictionary:
 			"plasma_coil":
 				dps += 14.0
 				fire_rate += 0.16
+			"stun_capacitor":
+				if not weapon_mods.has("stun"): weapon_mods.append("stun")
+			"overcharge_module":
+				if not weapon_mods.has("overcharge"): weapon_mods.append("overcharge")
+				dps += 10.0
+				crit_bonus += 0.10
 			"optic_scope":
 				crit_bonus += 0.18
 			"chip_threat_tracker":
+				if not hud_chips.has("threat_tracker"): hud_chips.append("threat_tracker")
+			"chip_thermal_xray":
+				if not hud_chips.has("thermal_xray"): hud_chips.append("thermal_xray")
 				if not hud_chips.has("threat_tracker"): hud_chips.append("threat_tracker")
 			"chip_minimap":
 				if not hud_chips.has("minimap"): hud_chips.append("minimap")
@@ -162,9 +180,66 @@ static func solve(bp: VoxelBlueprintData) -> Dictionary:
 				ship_thrust += 100
 			"laser_hardpoint":
 				ship_firepower += 45
+			"turret_ring":
+				has_turret_ring = true
 
 	if unpowered_count > 0:
 		warnings.append("%d core(s) not wired to power" % unpowered_count)
+
+	# Category-specific required parts checklist (real engineering design!)
+	var checklist: Array[Dictionary] = []
+	var has_power_src: bool = not power_sources.is_empty()
+	match bp.category:
+		"weapon":
+			checklist.append({"label": "Grip & trigger", "ok": installed_cores.has("grip_trigger"), "required": true})
+			checklist.append({"label": "Power cell", "ok": installed_cores.has("power_cell") or installed_cores.has("reactor_core"), "required": true})
+			checklist.append({"label": "Powered emitter / Kyber", "ok": powered_cores.has("blaster_emitter") or powered_cores.has("kyber_chamber"), "required": true})
+			checklist.append({"label": "Structure (>= 6 voxels)", "ok": voxel_count >= 6, "required": true})
+		"helmet":
+			checklist.append({"label": "Visor glass", "ok": installed_cores.has("visor_glass"), "required": true})
+			checklist.append({"label": "Shell (>= 12 voxels)", "ok": voxel_count >= 12, "required": true})
+			checklist.append({"label": "Power for HUD chips", "ok": (power_draw == 0) or (has_power_src and power_ok), "required": true})
+		"armor":
+			checklist.append({"label": "Plate matrix", "ok": installed_cores.has("armor_plate_matrix"), "required": true})
+			checklist.append({"label": "Cuirass (>= 14 voxels)", "ok": voxel_count >= 14, "required": true})
+			checklist.append({"label": "Power for gadgets", "ok": (power_draw == 0) or (has_power_src and power_ok), "required": true})
+		"device":
+			checklist.append({"label": "Power cell", "ok": has_power_src, "required": true})
+			checklist.append({"label": "Powered core / screen", "ok": powered_cores.has("holo_screen") or powered_cores.has("voice_transceiver") or powered_cores.has("slicer_processor") or powered_cores.has("ship_beacon"), "required": true})
+			checklist.append({"label": "Casing (>= 4 voxels)", "ok": voxel_count >= 4, "required": true})
+		"machine":
+			checklist.append({"label": "Power / Reactor", "ok": has_power_src and power_ok, "required": true})
+			checklist.append({"label": "Fab nozzle", "ok": powered_cores.has("fabricator_nozzle"), "required": true})
+			checklist.append({"label": "Gantry strut", "ok": installed_cores.has("gantry_strut"), "required": true})
+			checklist.append({"label": "Frame (>= 12 voxels)", "ok": voxel_count >= 12, "required": true})
+		"ship":
+			checklist.append({"label": "Pilot seat", "ok": installed_cores.has("pilot_seat"), "required": true})
+			checklist.append({"label": "Sublight thruster", "ok": powered_cores.has("sublight_thruster"), "required": true})
+			checklist.append({"label": "Powered reactor / cell", "ok": has_power_src and power_ok, "required": true})
+			checklist.append({"label": "Hull (>= 24 voxels)", "ok": voxel_count >= 24, "required": true})
+
+	var design_valid: bool = true
+	for item in checklist:
+		if bool(item["required"]) and not bool(item["ok"]):
+			design_valid = false
+			warnings.append("Missing required part: %s" % str(item["label"]))
+
+	# Engineering quality bonus driven by power headroom, cooling & INT
+	var quality_rating: String = "Incomplete"
+	var quality_mult: float = 1.0
+	if design_valid:
+		var headroom: int = power_gen - power_draw
+		if int_stat >= 6 and headroom >= 15 and cooling >= 20:
+			quality_rating = "Masterwork"
+			quality_mult = 1.18
+		elif headroom >= 10 or cooling >= 15 or int_stat >= 6:
+			quality_rating = "Refined"
+			quality_mult = 1.08
+		else:
+			quality_rating = "Standard"
+			quality_mult = 1.0
+	dps *= quality_mult
+	armor_hp_bonus *= quality_mult
 
 	var com: Vector3 = (com_acc / maxf(0.01, mass_kg)) if voxel_count > 0 else Vector3.ZERO
 	return {
@@ -176,8 +251,13 @@ static func solve(bp: VoxelBlueprintData) -> Dictionary:
 		"power_ok": power_ok,
 		"cooling": cooling,
 		"warnings": warnings,
+		"checklist": checklist,
+		"design_valid": design_valid,
+		"quality_rating": quality_rating,
+		"quality_mult": quality_mult,
 		"recipe": recipe,
 		"weapon_kind": weapon_kind,
+		"weapon_mods": weapon_mods,
 		"dps": snappedf(dps, 1.0),
 		"fire_rate": snappedf(fire_rate, 0.05),
 		"crit_bonus": snappedf(crit_bonus, 0.01),
@@ -187,4 +267,5 @@ static func solve(bp: VoxelBlueprintData) -> Dictionary:
 		"machine_tier": machine_tier,
 		"ship_thrust": ship_thrust,
 		"ship_firepower": ship_firepower,
+		"has_turret_ring": has_turret_ring,
 	}

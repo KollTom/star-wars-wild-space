@@ -50,6 +50,10 @@ var _recipe_lbl: Label
 var _warn_lbl: Label
 var _tri_lbl: Label
 var _mode_lbl: Label
+var _checklist_lbl: Label
+var _quality_lbl: Label
+var _smith_guide: SmithGuideDialog
+var _guide_backdrop: ColorRect
 var _fab_btn: Button
 var _sandbox_chk: CheckBox
 var _saved_blueprints: Array = []
@@ -89,17 +93,32 @@ func _effective_eng_level() -> int:
 	return 1
 
 
+func _discovered_materials() -> PackedStringArray:
+	if _hero_ref != null and _hero_ref.stats != null:
+		return _hero_ref.stats.discovered_materials
+	return PackedStringArray(["durasteel", "circuits", "tibanna"])
+
+
+func _hero_int_stat() -> int:
+	if _hero_ref != null and _hero_ref.stats != null:
+		return _hero_ref.stats.get_attr("int")
+	return 3
+
+
 func open_mode(workbench_mode: bool) -> void:
 	is_workbench_mode = workbench_mode
 	if _mode_lbl != null:
 		_mode_lbl.text = "Fabrication workbench" if workbench_mode else "Datapad studio"
 	if _fab_btn != null:
-		_fab_btn.text = "Fabricate & equip" if workbench_mode else "Test equip (sandbox)"
+		_fab_btn.text = "Fabricate & equip" if workbench_mode else "Test equip"
 	_refresh_tech_locks()
 	_refresh_saved_list()
 	visible = true
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _smith_guide != null and _hero_ref != null and _hero_ref.stats != null:
+		if _smith_guide.open_unseen(_effective_eng_level(), _hero_ref.stats.seen_studio_guides):
+			_guide_backdrop.visible = true
 
 
 func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxFlat:
@@ -169,7 +188,7 @@ func _build_ui() -> void:
 	top.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 12, 6))
 	outer.add_child(top)
 	var trow := HBoxContainer.new()
-	trow.add_theme_constant_override("separation", 8)
+	trow.add_theme_constant_override("separation", 6)
 	top.add_child(trow)
 
 	_mode_lbl = Label.new()
@@ -180,7 +199,7 @@ func _build_ui() -> void:
 
 	_name_edit = LineEdit.new()
 	_name_edit.text = blueprint.name
-	_name_edit.custom_minimum_size = Vector2(180, 28)
+	_name_edit.custom_minimum_size = Vector2(146, 28)
 	_name_edit.add_theme_font_size_override("font_size", 12)
 	_name_edit.add_theme_color_override("font_color", COL_INK)
 	_name_edit.add_theme_stylebox_override("normal", _make_style(Color(0.055, 0.052, 0.048), COL_HAIRLINE, 5, 8, 4))
@@ -188,7 +207,7 @@ func _build_ui() -> void:
 	trow.add_child(_name_edit)
 
 	_cat_opt = OptionButton.new()
-	_cat_opt.custom_minimum_size = Vector2(94, 28)
+	_cat_opt.custom_minimum_size = Vector2(82, 28)
 	_cat_opt.add_theme_font_size_override("font_size", 11)
 	for cat_id in VoxelBlueprintData.CATEGORY_ORDER:
 		_cat_opt.add_item(str(VoxelBlueprintData.CATEGORY_SPECS[cat_id]["label"]))
@@ -198,17 +217,19 @@ func _build_ui() -> void:
 	trow.add_child(_cat_opt)
 
 	_template_opt = OptionButton.new()
-	_template_opt.custom_minimum_size = Vector2(170, 28)
+	_template_opt.custom_minimum_size = Vector2(142, 28)
+	_template_opt.clip_text = true
 	_template_opt.add_theme_font_size_override("font_size", 11)
 	for tpl in VoxelBlueprintData.get_template_ids():
 		_template_opt.add_item(str(tpl["label"]))
 		_template_opt.set_item_metadata(_template_opt.item_count - 1, str(tpl["id"]))
-	_template_opt.select(2)
+	_template_opt.select(3)
 	_template_opt.item_selected.connect(_on_load_template)
 	trow.add_child(_template_opt)
 
 	_saved_opt = OptionButton.new()
-	_saved_opt.custom_minimum_size = Vector2(128, 28)
+	_saved_opt.custom_minimum_size = Vector2(104, 28)
+	_saved_opt.clip_text = true
 	_saved_opt.add_theme_font_size_override("font_size", 11)
 	_saved_opt.item_selected.connect(_on_load_saved)
 	trow.add_child(_saved_opt)
@@ -217,11 +238,18 @@ func _build_ui() -> void:
 	top_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	trow.add_child(top_sp)
 
+	var guide_btn := _make_btn("Guide [?]")
+	guide_btn.pressed.connect(func() -> void:
+		if _smith_guide != null:
+			_smith_guide.open_full_manual(_effective_eng_level())
+			_guide_backdrop.visible = true)
+	trow.add_child(guide_btn)
+
 	var save_btn := _make_btn("Save")
 	save_btn.pressed.connect(_on_save_blueprint)
 	trow.add_child(save_btn)
 
-	_fab_btn = _make_btn("Test equip (sandbox)", true)
+	_fab_btn = _make_btn("Test equip", true)
 	_fab_btn.pressed.connect(_on_fabricate_equip)
 	trow.add_child(_fab_btn)
 
@@ -432,6 +460,18 @@ func _build_ui() -> void:
 	_tri_lbl.add_theme_color_override("font_color", COL_MUTED)
 	rv.add_child(_tri_lbl)
 
+	rv.add_child(_make_section_label("Design checklist"))
+	_checklist_lbl = Label.new()
+	_checklist_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_checklist_lbl.add_theme_font_size_override("font_size", 11)
+	_checklist_lbl.add_theme_color_override("font_color", COL_INK)
+	rv.add_child(_checklist_lbl)
+
+	_quality_lbl = Label.new()
+	_quality_lbl.add_theme_font_size_override("font_size", 11)
+	_quality_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	rv.add_child(_quality_lbl)
+
 	rv.add_child(_make_section_label("Engineering specs"))
 	_stats_lbl = Label.new()
 	_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -467,7 +507,36 @@ func _build_ui() -> void:
 	_set_tool(0)
 	_set_shape(0)
 	_set_material(0)
+
+	# Forge-Smith Vek Marr Guide Dialog overlay (hidden by default; auto-opens on unseen milestones!)
+	_guide_backdrop = ColorRect.new()
+	_guide_backdrop.name = "SmithGuideBackdrop"
+	_guide_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_guide_backdrop.color = Color(0.03, 0.028, 0.026, 0.62)
+	_guide_backdrop.visible = false
+	_root.add_child(_guide_backdrop)
+	var gcenter := CenterContainer.new()
+	gcenter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_guide_backdrop.add_child(gcenter)
+	_smith_guide = SmithGuideDialog.new()
+	_smith_guide.name = "SmithGuideDialog"
+	_smith_guide.closed.connect(_on_smith_guide_closed)
+	gcenter.add_child(_smith_guide)
+
 	close_btn.grab_focus()
+
+
+func _on_smith_guide_closed(seen_stage_ids: PackedStringArray) -> void:
+	if _guide_backdrop != null:
+		_guide_backdrop.visible = false
+	if _hero_ref != null and _hero_ref.stats != null:
+		var added: bool = false
+		for sid in seen_stage_ids:
+			if not _hero_ref.stats.seen_studio_guides.has(sid):
+				_hero_ref.stats.seen_studio_guides.append(sid)
+				added = true
+		if added:
+			_hero_ref.commit_hero_progress()
 
 
 func _build_3d_preview(parent_v: VBoxContainer) -> void:
@@ -596,8 +665,9 @@ func _set_shape(sidx: int) -> void:
 
 
 func _set_material(midx: int) -> void:
-	if not StudioTechTree.is_unlocked("material", midx, _effective_eng_level(), sandbox_free_materials):
-		GameEvents.toast_message.emit("Material unlocks at Eng Lvl %d" % StudioTechTree.required_level("material", midx))
+	var chk: Dictionary = StudioTechTree.check_unlock("material", midx, _effective_eng_level(), _discovered_materials(), sandbox_free_materials)
+	if not bool(chk["ok"]):
+		GameEvents.toast_message.emit(str(chk["reason"]))
 		return
 	_canvas.active_mat = midx
 	for i in _mat_buttons.size():
@@ -608,12 +678,20 @@ func _set_material(midx: int) -> void:
 
 func _refresh_tech_locks() -> void:
 	var eng: int = _effective_eng_level()
+	var disc: PackedStringArray = _discovered_materials()
 	if _cat_opt != null:
 		for i in _cat_opt.item_count:
 			var cid: String = str(_cat_opt.get_item_metadata(i))
 			var base_lbl: String = str(VoxelBlueprintData.CATEGORY_SPECS[cid]["label"])
 			var ok: bool = StudioTechTree.is_unlocked("category", cid, eng, sandbox_free_materials)
 			_cat_opt.set_item_text(i, base_lbl if ok else "%s [Lvl %d]" % [base_lbl, StudioTechTree.required_level("category", cid)])
+	if _template_opt != null:
+		var tpls: Array[Dictionary] = VoxelBlueprintData.get_template_ids()
+		for i in mini(_template_opt.item_count, tpls.size()):
+			var tid: String = str(tpls[i]["id"])
+			var tlbl: String = str(tpls[i]["label"])
+			var tchk: Dictionary = StudioTechTree.check_unlock("template", tid, eng, disc, sandbox_free_materials)
+			_template_opt.set_item_text(i, tlbl if bool(tchk["ok"]) else "%s [L%d]" % [tlbl, int(tchk["req_level"])])
 	for i in _shape_buttons.size():
 		var base_s: String = VoxelBlueprintData.SHAPE_NAMES[i]
 		var ok_s: bool = StudioTechTree.is_unlocked("shape", i, eng, sandbox_free_materials)
@@ -621,8 +699,9 @@ func _refresh_tech_locks() -> void:
 		_shape_buttons[i].modulate.a = 1.0 if ok_s else 0.55
 	for i in _mat_buttons.size():
 		var minfo: Dictionary = VoxelBlueprintData.MATERIALS[i]
-		var ok_m: bool = StudioTechTree.is_unlocked("material", i, eng, sandbox_free_materials)
-		_mat_buttons[i].tooltip_text = str(minfo["name"]) if ok_m else "%s (Eng Lvl %d)" % [str(minfo["name"]), StudioTechTree.required_level("material", i)]
+		var mchk: Dictionary = StudioTechTree.check_unlock("material", i, eng, disc, sandbox_free_materials)
+		var ok_m: bool = bool(mchk["ok"])
+		_mat_buttons[i].tooltip_text = str(minfo["name"]) if ok_m else "%s (%s)" % [str(minfo["name"]), str(mchk["reason"])]
 		_mat_buttons[i].modulate.a = 1.0 if ok_m else 0.40
 	var tool_keys: Array[String] = ["paint", "box_fill", "wire", "dropper"]
 	var tool_labels: Array[String] = ["Paint", "Box fill", "Wire", "Dropper"]
@@ -637,8 +716,14 @@ func _refresh_tech_locks() -> void:
 		if ck == "":
 			continue
 		var cinfo: Dictionary = VoxelBlueprintData.CORE_CATALOG[ck]
-		var ok_c: bool = StudioTechTree.is_unlocked("core", ck, eng, sandbox_free_materials)
-		_core_buttons[ck].text = ("[%s] %s" % [str(cinfo["short"]), str(cinfo["label"])]) if ok_c else "[L%d] %s" % [StudioTechTree.required_level("core", ck), str(cinfo["label"])]
+		var cchk: Dictionary = StudioTechTree.check_unlock("core", ck, eng, disc, sandbox_free_materials)
+		var ok_c: bool = bool(cchk["ok"])
+		if ok_c:
+			_core_buttons[ck].text = "[%s] %s" % [str(cinfo["short"]), str(cinfo["label"])]
+		elif str(cchk["missing_material"]) != "":
+			_core_buttons[ck].text = "[Find %s] %s" % [str(cchk["missing_material"]).capitalize(), str(cinfo["label"])]
+		else:
+			_core_buttons[ck].text = "[L%d] %s" % [int(cchk["req_level"]), str(cinfo["label"])]
 		_core_buttons[ck].modulate.a = 1.0 if ok_c else 0.55
 
 
@@ -692,9 +777,11 @@ func _refresh_category_cores() -> void:
 
 
 func _select_core(core_id: String) -> void:
-	if core_id != "" and not StudioTechTree.is_unlocked("core", core_id, _effective_eng_level(), sandbox_free_materials):
-		GameEvents.toast_message.emit("Core unlocks at Eng Lvl %d" % StudioTechTree.required_level("core", core_id))
-		return
+	if core_id != "":
+		var cchk: Dictionary = StudioTechTree.check_unlock("core", core_id, _effective_eng_level(), _discovered_materials(), sandbox_free_materials)
+		if not bool(cchk["ok"]):
+			GameEvents.toast_message.emit(str(cchk["reason"]))
+			return
 	_canvas.active_core = core_id
 	for k in _core_buttons.keys():
 		var active: bool = (k == core_id)
@@ -718,6 +805,10 @@ func _on_category_selected(idx: int) -> void:
 
 func _on_load_template(idx: int) -> void:
 	var tid: String = str(_template_opt.get_item_metadata(idx))
+	var tchk: Dictionary = StudioTechTree.check_unlock("template", tid, _effective_eng_level(), _discovered_materials(), sandbox_free_materials)
+	if not bool(tchk["ok"]):
+		GameEvents.toast_message.emit(str(tchk["reason"]))
+		return
 	blueprint = VoxelBlueprintData.create_template(tid)
 	_name_edit.text = blueprint.name
 	for i in _cat_opt.item_count:
@@ -775,7 +866,18 @@ func _refresh_canvas_and_preview() -> void:
 		saved_pct = maxi(0, int(round((1.0 - float(actual) / float(naive)) * 100.0)))
 	_tri_lbl.text = "Mesh: %d tris (-%d%% vs naive) · %d surf" % [actual, saved_pct, int(mres["surface_count"])]
 
-	_last_stats = CoreGraphSolver.solve(blueprint)
+	_last_stats = CoreGraphSolver.solve(blueprint, _hero_int_stat())
+	if _checklist_lbl != null:
+		var cl_lines: PackedStringArray = []
+		for item in (_last_stats.get("checklist", []) as Array):
+			var mark: String = "[OK]" if bool(item["ok"]) else "[MISSING]"
+			cl_lines.append("%s %s" % [mark, str(item["label"])])
+		_checklist_lbl.text = "\n".join(cl_lines) if not cl_lines.is_empty() else "Ready"
+	if _quality_lbl != null:
+		var q_str: String = str(_last_stats.get("quality_rating", "Standard"))
+		var q_mult: float = float(_last_stats.get("quality_mult", 1.0))
+		_quality_lbl.text = "Quality: %s (x%.2f)" % [q_str, q_mult]
+		_quality_lbl.add_theme_color_override("font_color", COL_WARN if q_str == "Incomplete" else COL_ACCENT)
 	var lines: PackedStringArray = [
 		"Mass: %.1f kg   Voxels: %d" % [float(_last_stats["mass_kg"]), int(_last_stats["voxel_count"])],
 		"Power: %d W gen / %d W draw" % [int(_last_stats["power_gen"]), int(_last_stats["power_draw"])],
@@ -826,6 +928,10 @@ func _on_fabricate_equip() -> void:
 		var eng: int = _effective_eng_level()
 		if not StudioTechTree.is_unlocked("category", blueprint.category, eng, false):
 			GameEvents.toast_message.emit("Requires Eng Lvl %d" % StudioTechTree.required_level("category", blueprint.category))
+			return
+		if not bool(_last_stats.get("design_valid", true)):
+			var warns_arr: PackedStringArray = _last_stats.get("warnings", PackedStringArray())
+			GameEvents.toast_message.emit(warns_arr[0] if not warns_arr.is_empty() else "Design incomplete — check checklist")
 			return
 		var cost: Dictionary = _hero_ref.stats.scaled_recipe(_last_stats["recipe"])
 		if not _hero_ref.stats.consume_resources(cost):

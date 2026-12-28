@@ -74,3 +74,11 @@ Unlocks compare against `effective_eng_level` (`level + floor(max(0, INT - 3) / 
 - **Rank 2:** Force Double Jump unlocked cleanly through shrine trial.
 - **Rank 3:** Precision Deflect window widened & Force Dash.
 - **Rank 4:** Heavy Guard mastery & Saber Throw.
+
+## 6. Real-Game Ship Fabrication Drydock Queue (Planned)
+
+For the full survival/progression loop (outside sandbox testing), custom starships designed in the Studio will assemble over real time at the **Shipyard Pad** or onboard **Fabrication Workbench** rather than appearing instantaneously:
+
+- **Assembly Timer:** Small interceptors `~45s`, corvettes `~90s`, freighters `~180s`, driven by a live diegetic holographic construction scaffold above the pad.
+- **Moderate Material Costs:** Sized so a couple of salvage runs / outpost raids comfortably fund a ship (`Durasteel`, `Circuits`, `Tibanna`, plus optional `Beskar`/`Kyber` for high-tier parts) without tedious grinding.
+- **INT & Machine-Tier Speedup:** Higher `INT` and an upgraded fabricated `Machine` bay cut drydock build times by up to `-45%`.

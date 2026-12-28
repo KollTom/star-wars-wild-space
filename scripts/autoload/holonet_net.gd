@@ -23,6 +23,8 @@ signal ship_crew_updated(crew: Dictionary)
 signal ship_state_received(pos: Vector3, rot: Quaternion, vel: Vector3, throttle: float, sfoils: bool)
 signal turret_aim_received(peer_id: int, seat_idx: int, yaw: float, pitch: float)
 signal turret_fire_received(peer_id: int, seat_idx: int, origin: Vector3, dir: Vector3)
+signal world_item_spawned(pickup_id: String, item_data: Dictionary, world_pos: Vector3)
+signal world_item_claimed(pickup_id: String, claimer_peer_id: int, item_data: Dictionary)
 
 var is_server_mode: bool = false
 var is_offline_solo: bool = true
@@ -230,6 +232,18 @@ func send_turret_fire(seat_idx: int, origin: Vector3, dir: Vector3) -> void:
 	if not is_online_coop():
 		return
 	rpc_turret_fire.rpc_id(1, seat_idx, origin, dir)
+
+
+func drop_world_item(item_data: Dictionary, world_pos: Vector3) -> void:
+	if not is_online_coop():
+		return
+	rpc_drop_world_item.rpc_id(1, item_data, world_pos)
+
+
+func claim_world_item(pickup_id: String) -> void:
+	if not is_online_coop():
+		return
+	rpc_claim_world_item.rpc_id(1, pickup_id)
 
 
 # =========================================================================
@@ -597,3 +611,42 @@ func rpc_turret_fire_relay(peer_id: int, seat_idx: int, origin: Vector3, dir: Ve
 	if multiplayer.get_remote_sender_id() != 1:
 		return
 	turret_fire_received.emit(peer_id, seat_idx, origin, dir)
+
+
+@rpc("any_peer", "reliable")
+func rpc_drop_world_item(item_data: Dictionary, world_pos: Vector3) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.register_world_drop(sender, item_data, world_pos)
+	if not bool(res["ok"]):
+		return
+	var pid_str: String = str(res["pickup_id"])
+	for pid in _room_mgr.get_room_peers(sender, false):
+		rpc_world_item_spawned.rpc_id(pid, pid_str, res["item_data"], world_pos)
+
+
+@rpc("any_peer", "reliable")
+func rpc_world_item_spawned(pickup_id: String, item_data: Dictionary, world_pos: Vector3) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	world_item_spawned.emit(pickup_id, item_data, world_pos)
+
+
+@rpc("any_peer", "reliable")
+func rpc_claim_world_item(pickup_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.claim_world_drop(sender, pickup_id)
+	if not bool(res["ok"]):
+		return
+	for pid in _room_mgr.get_room_peers(sender, false):
+		rpc_world_item_claimed.rpc_id(pid, pickup_id, sender, res["item_data"])
+
+
+@rpc("any_peer", "reliable")
+func rpc_world_item_claimed(pickup_id: String, claimer_peer_id: int, item_data: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	world_item_claimed.emit(pickup_id, claimer_peer_id, item_data)

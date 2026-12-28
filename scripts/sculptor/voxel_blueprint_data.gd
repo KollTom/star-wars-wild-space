@@ -60,10 +60,13 @@ const CORE_CATALOG: Dictionary = {
 	"kyber_chamber":       {"label": "Kyber chamber",    "short": "KY", "cats": ["weapon"],                                                 "gen": 0,   "draw": 20, "cool": 0,  "mass": 0.5, "color": Color(0.24, 0.82, 1.00), "cost": {"kyber": 1, "beskar": 1, "circuits": 1}},
 	"plasma_coil":         {"label": "Plasma coil",      "short": "PC", "cats": ["weapon"],                                                 "gen": 0,   "draw": 12, "cool": 0,  "mass": 0.4, "color": Color(0.98, 0.58, 0.22), "cost": {"tibanna": 1, "circuits": 1}},
 	"optic_scope":         {"label": "Optic scope",      "short": "OP", "cats": ["weapon"],                                                 "gen": 0,   "draw": 4,  "cool": 0,  "mass": 0.3, "color": Color(0.45, 0.92, 0.65), "cost": {"circuits": 1}},
+	"stun_capacitor":      {"label": "Stun capacitor",   "short": "ST", "cats": ["weapon"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.3, "color": Color(0.42, 0.78, 1.00), "cost": {"circuits": 2, "tibanna": 1}},
+	"overcharge_module":   {"label": "Overcharge mod",   "short": "OC", "cats": ["weapon"],                                                 "gen": 0,   "draw": 14, "cool": 0,  "mass": 0.4, "color": Color(1.00, 0.44, 0.24), "cost": {"circuits": 2, "tibanna": 2}},
 	"grip_trigger":        {"label": "Grip & trigger",   "short": "GR", "cats": ["weapon"],                                                 "gen": 0,   "draw": 0,  "cool": 0,  "mass": 0.3, "color": Color(0.68, 0.54, 0.40), "cost": {"durasteel": 1}},
 
 	"visor_glass":         {"label": "Visor glass",      "short": "VG", "cats": ["helmet"],                                                 "gen": 0,   "draw": 0,  "cool": 0,  "mass": 0.2, "color": Color(0.40, 0.82, 0.96), "cost": {"durasteel": 1}},
 	"chip_threat_tracker": {"label": "Threat tracker",   "short": "TT", "cats": ["helmet"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.1, "color": Color(0.94, 0.34, 0.26), "cost": {"circuits": 2}},
+	"chip_thermal_xray":   {"label": "Thermal X-ray",    "short": "TX", "cats": ["helmet"],                                                 "gen": 0,   "draw": 14, "cool": 0,  "mass": 0.1, "color": Color(0.28, 0.92, 1.00), "cost": {"circuits": 3, "kyber": 1}},
 	"chip_minimap":        {"label": "Minimap holo",     "short": "MM", "cats": ["helmet"],                                                 "gen": 0,   "draw": 12, "cool": 0,  "mass": 0.1, "color": Color(0.28, 0.84, 1.00), "cost": {"circuits": 2}},
 	"chip_weakspot":       {"label": "Weakspot scan",    "short": "WS", "cats": ["helmet"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.1, "color": Color(0.96, 0.72, 0.22), "cost": {"circuits": 2, "kyber": 1}},
 	"chip_rangefinder":    {"label": "Rangefinder",      "short": "RF", "cats": ["helmet"],                                                 "gen": 0,   "draw": 6,  "cool": 0,  "mass": 0.1, "color": Color(0.55, 0.92, 0.62), "cost": {"circuits": 1}},
@@ -91,6 +94,7 @@ const CORE_CATALOG: Dictionary = {
 	"pilot_seat":          {"label": "Pilot seat",       "short": "PS", "cats": ["ship"],                                                   "gen": 0,   "draw": 8,  "cool": 0,  "mass": 2.0, "color": Color(0.68, 0.50, 0.34), "cost": {"durasteel": 3}},
 	"sublight_thruster":   {"label": "Thruster",         "short": "TH", "cats": ["ship"],                                                   "gen": 0,   "draw": 22, "cool": 0,  "mass": 2.8, "color": Color(0.32, 0.80, 1.00), "cost": {"durasteel": 4, "tibanna": 3}},
 	"laser_hardpoint":     {"label": "Laser cannon",     "short": "LC", "cats": ["ship"],                                                   "gen": 0,   "draw": 18, "cool": 0,  "mass": 1.8, "color": Color(0.95, 0.32, 0.24), "cost": {"durasteel": 3, "circuits": 2}},
+	"turret_ring":         {"label": "Turret ring",      "short": "TR", "cats": ["ship"],                                                   "gen": 0,   "draw": 16, "cool": 0,  "mass": 2.4, "color": Color(0.95, 0.72, 0.28), "cost": {"durasteel": 3, "circuits": 2}},
 	"shield_generator":    {"label": "Shield gen",       "short": "SG", "cats": ["ship"],                                                   "gen": 0,   "draw": 28, "cool": 0,  "mass": 2.5, "color": Color(0.28, 0.88, 1.00), "cost": {"circuits": 4, "beskar": 2}},
 	"sfoil_actuator":      {"label": "S-Foil hinge",     "short": "SF", "cats": ["ship"],                                                   "gen": 0,   "draw": 10, "cool": 0,  "mass": 1.5, "color": Color(0.86, 0.68, 0.32), "cost": {"durasteel": 3, "circuits": 1}},
 	"hyperdrive_core":     {"label": "Hyperdrive",       "short": "HD", "cats": ["ship"],                                                   "gen": 0,   "draw": 40, "cool": 0,  "mass": 4.2, "color": Color(0.45, 0.90, 1.00), "cost": {"beskar": 3, "kyber": 2, "circuits": 4}},
@@ -324,6 +328,7 @@ static func from_dict(d: Dictionary) -> VoxelBlueprintData:
 # =========================================================================
 static func get_template_ids() -> Array[Dictionary]:
 	return [
+		{"id": "frontier_pistol",   "label": "Frontier Sidearm (Weapon · L1)"},
 		{"id": "beskar_carbine",    "label": "Kessara Beskar Carbine (Weapon)"},
 		{"id": "crossguard_saber",  "label": "Exile Crossguard Hilt (Weapon)"},
 		{"id": "tracker_helmet",    "label": "Frontier Tracker Helmet (Helmet)"},
@@ -335,6 +340,22 @@ static func get_template_ids() -> Array[Dictionary]:
 
 static func create_template(template_id: String) -> VoxelBlueprintData:
 	match template_id:
+		"frontier_pistol":
+			var bp := VoxelBlueprintData.new("weapon", "Frontier Sidearm")
+			bp.set_voxel(Vector3i(7, 4, 3), Shape.CUBE, 8)
+			bp.set_voxel(Vector3i(7, 5, 3), Shape.CUBE, 8)
+			bp.set_voxel(Vector3i(7, 6, 3), Shape.CUBE, 8, 0, "grip_trigger")
+			bp.set_voxel(Vector3i(7, 7, 4), Shape.CUBE, 1, 0, "power_cell")
+			bp.set_voxel(Vector3i(7, 8, 4), Shape.BEVEL, 2)
+			bp.set_voxel(Vector3i(7, 9, 4), Shape.CUBE, 1)
+			bp.set_voxel(Vector3i(7, 10, 4), Shape.CUBE, 1)
+			bp.set_voxel(Vector3i(7, 11, 4), Shape.CUBE, 1)
+			bp.set_voxel(Vector3i(7, 12, 4), Shape.CUBE, 1, 0, "blaster_emitter")
+			bp.set_voxel(Vector3i(7, 8, 5), Shape.BEVEL, 2)
+			bp.set_voxel(Vector3i(7, 10, 5), Shape.CUBE, 1)
+			bp.add_wire(Vector3i(7, 7, 4), Vector3i(7, 12, 4), "power")
+			bp.add_wire(Vector3i(7, 6, 3), Vector3i(7, 7, 4), "signal")
+			return bp
 		"crossguard_saber":
 			var bp := VoxelBlueprintData.new("weapon", "Exile Crossguard Hilt")
 			# Cylindrical hilt core running up Y (4..15)

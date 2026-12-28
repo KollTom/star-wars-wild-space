@@ -250,6 +250,14 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["resources"] = cleaned_res
 			if delta.has("equipped_ship"):
 				h["equipped_ship"] = str(delta["equipped_ship"])
+			if delta.has("discovered_materials") and delta["discovered_materials"] is Array:
+				h["discovered_materials"] = (delta["discovered_materials"] as Array).duplicate(true)
+			if delta.has("seen_studio_guides") and delta["seen_studio_guides"] is Array:
+				h["seen_studio_guides"] = (delta["seen_studio_guides"] as Array).duplicate(true)
+			if delta.has("gear_inventory") and delta["gear_inventory"] is Array:
+				h["gear_inventory"] = (delta["gear_inventory"] as Array).duplicate(true)
+			if delta.has("equipped_gear") and delta["equipped_gear"] is Dictionary:
+				h["equipped_gear"] = (delta["equipped_gear"] as Dictionary).duplicate(true)
 			heroes[i] = h
 			acc["heroes"] = heroes
 			save_db()

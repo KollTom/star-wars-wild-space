@@ -12,7 +12,10 @@ extends CharacterBody3D
 const WALK_SPEED: float = 5.6
 const SPRINT_SPEED: float = 9.2
 const CROUCH_SPEED: float = 2.9
-const SLIDE_SPEED: float = 11.4
+const SLIDE_SPEED: float = 13.8
+const SLIDE_DURATION: float = 0.62
+const SLIDE_STAMINA: float = 20.0
+const SLIDE_COOLDOWN: float = 0.85
 const ROLL_SPEED: float = 11.8
 const JUMP_VEL: float = 7.4
 const DOUBLE_JUMP_VEL: float = 7.8
@@ -33,6 +36,8 @@ var is_first_person: bool = false
 var is_crouching: bool = false
 var is_rolling: bool = false
 var is_sliding: bool = false
+var is_climbing: bool = false
+var is_mantling: bool = false
 var is_blocking: bool = false
 var is_jetpacking: bool = false
 var is_grappling: bool = false
@@ -64,6 +69,8 @@ var _custom_weapon_kind: String = ""  # "" | "blaster" | "lightsaber"
 var _custom_dps_mult: float = 1.0
 var _custom_fire_rate_mult: float = 1.0
 var _custom_crit_bonus: float = 0.0
+var _custom_stun_bolts: bool = false
+var _custom_overcharge: bool = false
 var stats: HeroStats = HeroStats.new()
 var equipped_ship_id: String = "yt1300"
 var _move_speed_mult: float = 1.0
@@ -82,6 +89,16 @@ var _pitch: float = -0.14
 var _roll_timer: float = 0.0
 var _roll_dir: Vector3 = Vector3.FORWARD
 var _slide_timer: float = 0.0
+var _slide_dir: Vector3 = Vector3.FORWARD
+var _slide_cooldown: float = 0.0
+var _slide_chain_timer: float = 0.0
+var _slide_strike_timer: float = 0.0
+var _slide_roll_rad: float = 0.0
+var _crouch_height_t: float = 0.0
+var _mantle_start: Vector3 = Vector3.ZERO
+var _mantle_end: Vector3 = Vector3.ZERO
+var _mantle_t: float = 0.0
+var _wall_climb_budget: float = 0.72
 var _deflect_window_timer: float = 0.0
 var _attack_timer: float = 0.0
 var _attack_active_end: float = 0.0
@@ -111,6 +128,7 @@ var cam_1p: Camera3D
 var fp_rig: FirstPersonRig
 var jetpack_audio: AudioStreamPlayer
 var jetpack_fx: GPUParticles3D
+var slide_fx: GPUParticles3D
 var grapple_beam: MeshInstance3D
 
 
@@ -272,6 +290,29 @@ func _build_rig() -> void:
 	jetpack_fx.draw_pass_1 = fx_mesh
 	add_child(jetpack_fx)
 
+	# Sand / dust slide burst particles at hero feet
+	slide_fx = GPUParticles3D.new()
+	slide_fx.name = "SlideDustFX"
+	slide_fx.position = Vector3(0.0, 0.14, 0.18)
+	slide_fx.emitting = false
+	slide_fx.amount = 22
+	slide_fx.lifetime = 0.34
+	var spm := ParticleProcessMaterial.new()
+	spm.direction = Vector3(0.0, 0.42, 1.0)
+	spm.spread = 32.0
+	spm.initial_velocity_min = 2.6
+	spm.initial_velocity_max = 5.4
+	spm.gravity = Vector3(0.0, -6.5, 0.0)
+	slide_fx.process_material = spm
+	var s_mesh := BoxMesh.new()
+	s_mesh.size = Vector3(0.11, 0.11, 0.11)
+	var s_mat := StandardMaterial3D.new()
+	s_mat.albedo_color = Color(0.82, 0.64, 0.44, 0.78)
+	s_mat.roughness = 0.95
+	s_mesh.material = s_mat
+	slide_fx.draw_pass_1 = s_mesh
+	add_child(slide_fx)
+
 	# Grapple tether beam visual
 	grapple_beam = MeshInstance3D.new()
 	grapple_beam.top_level = true
@@ -385,7 +426,9 @@ func grant_reward(xp_amount: int, credits_amount: int = 0, resource_delta: Dicti
 	if credits_amount > 0:
 		stats.credits += credits_amount
 	if not resource_delta.is_empty():
-		stats.add_resources(resource_delta)
+		var newly_found: PackedStringArray = stats.add_resources(resource_delta)
+		for mat_name in newly_found:
+			GameEvents.toast_message.emit("Discovered material: %s — unlocked in Studio!" % mat_name.capitalize())
 	if bool(xp_res["leveled_up"]):
 		_refresh_derived_stats(false)
 		GameEvents.hero_leveled_up.emit(int(xp_res["level"]), int(xp_res["unspent_points"]))
@@ -632,8 +675,13 @@ func _execute_saber_swing() -> void:
 	_attack_timer = dur
 	_attack_active_end = dur - active_dur
 	spend_stamina(14.0 if is_heavy else 8.0)
+	var slide_bonus: float = 1.0
+	if _slide_strike_timer > 0.0:
+		slide_bonus = 1.35
+		_slide_strike_timer = 0.0
+		GameEvents.toast_message.emit("Slide strike!")
 	if saber_3p != null:
-		saber_3p.begin_swing(dmg * _melee_mult * (_custom_dps_mult if _custom_weapon_kind == "lightsaber" else 1.0), is_heavy)
+		saber_3p.begin_swing(dmg * _melee_mult * slide_bonus * (_custom_dps_mult if _custom_weapon_kind == "lightsaber" else 1.0), is_heavy or slide_bonus > 1.0)
 	if animator != null:
 		var h_spd: float = Vector2(velocity.x, velocity.z).length()
 		var use_fullbody: bool = is_heavy or (is_on_floor() and h_spd < 1.6)
@@ -761,8 +809,15 @@ func fire_blaster() -> void:
 	var origin: Vector3 = (cam.global_position if cam != null else global_position + Vector3(0, 1.45, 0)) + (-cam.global_basis.z if cam != null else -global_basis.z) * 0.65
 	var dir: Vector3 = (get_aim_point(100.0) - origin).normalized()
 	var bolt := BlasterBolt.new()
+	var slide_crit: bool = (_slide_strike_timer > 0.0)
+	if slide_crit:
+		_slide_strike_timer = 0.0
+		GameEvents.toast_message.emit("Slide strike!")
+	var dmg_mult: float = _custom_dps_mult * (1.25 if _custom_overcharge else 1.0) * (1.35 if slide_crit else 1.0)
+	bolt.is_stun = _custom_stun_bolts
+	bolt.is_crit_bolt = slide_crit or _custom_overcharge
 	get_tree().current_scene.add_child(bolt)
-	bolt.setup(origin, dir, false, 24.0 * _custom_dps_mult, self, 46.0)
+	bolt.setup(origin, dir, false, 24.0 * dmg_mult, self, 46.0)
 	if animator != null:
 		animator.play_action_oneshot(&"blaster_fire_recoil", false, 0.02, 0.10)
 	if fp_rig != null:
@@ -875,10 +930,14 @@ func _release_grapple() -> void:
 
 func _physics_process(delta: float) -> void:
 	rotation.y = _yaw
-	if head_pivot != null:
-		head_pivot.rotation.x = _pitch
 
 	# Timers
+	if _slide_cooldown > 0.0:
+		_slide_cooldown = maxf(0.0, _slide_cooldown - delta)
+	if _slide_chain_timer > 0.0:
+		_slide_chain_timer = maxf(0.0, _slide_chain_timer - delta)
+	if _slide_strike_timer > 0.0:
+		_slide_strike_timer = maxf(0.0, _slide_strike_timer - delta)
 	if _guard_break_timer > 0.0:
 		_guard_break_timer = maxf(0.0, _guard_break_timer - delta)
 	if _bacta_cooldown > 0.0:
@@ -928,19 +987,37 @@ func _physics_process(delta: float) -> void:
 	var input_vec: Vector2 = Vector2.ZERO if studio_open else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var wish_dir: Vector3 = (global_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
 	var want_crouch: bool = false if studio_open else Input.is_action_pressed("crouch")
+	var just_crouched: bool = false if studio_open else Input.is_action_just_pressed("crouch")
 	if _sprint_exhausted and stamina >= 16.0:
 		_sprint_exhausted = false
 	var want_sprint: bool = (not studio_open) and Input.is_action_pressed("sprint") and not is_blocking and not is_crouching and not _sprint_exhausted and input_vec.length_squared() > 0.04 and stamina > 0.5
-	is_sprinting = want_sprint and is_on_floor() and not is_rolling and not is_sliding
+	is_sprinting = want_sprint and is_on_floor() and not is_rolling and not is_sliding and not is_mantling and not is_climbing
 
-	# Crouch / Sprint-Slide
-	if want_crouch and not is_crouching and is_on_floor() and velocity.length() > 7.2 and not is_rolling and stamina >= 12.0:
-		is_sliding = true
-		_slide_timer = 0.45
-		spend_stamina(12.0)
-	is_crouching = want_crouch and not is_rolling
+	# Smooth Crouch / Tactical Sprint-Slide trigger (with invisible cooldown anti-spam!)
+	var h_spd_now: float = Vector2(velocity.x, velocity.z).length()
+	if (just_crouched or (want_crouch and not is_crouching)) and is_on_floor() and h_spd_now >= 4.2 and not is_rolling and not is_sliding and not is_mantling and not is_climbing:
+		try_slide(wish_dir)
+
+	var can_stand: bool = not _has_ceiling_above()
+	if want_crouch:
+		is_crouching = not is_rolling and not is_mantling
+	elif not is_sliding and can_stand:
+		is_crouching = false
+
+	if is_mantling:
+		_mantle_t = minf(1.0, _mantle_t + delta / 0.30)
+		var arc_y: float = sin(_mantle_t * PI) * 0.28
+		global_position = _mantle_start.lerp(_mantle_end, smoothstep(0.0, 1.0, _mantle_t)) + Vector3(0.0, arc_y, 0.0)
+		velocity = Vector3.ZERO
+		if _mantle_t >= 1.0:
+			is_mantling = false
+			double_jump_available = true
+		_update_body_height_and_cam(delta)
+		_tick_coop_sync(delta)
+		return
 
 	if is_grappling:
+		is_climbing = false
 		var to_anchor: Vector3 = _grapple_point - (global_position + Vector3(0, 1.1, 0))
 		var dist: float = to_anchor.length()
 		if dist < 2.2:
@@ -950,6 +1027,7 @@ func _physics_process(delta: float) -> void:
 			velocity = to_anchor.normalized() * GRAPPLE_SPEED
 			_update_grapple_beam()
 	elif is_rolling:
+		is_climbing = false
 		_roll_timer -= delta
 		velocity.x = _roll_dir.x * ROLL_SPEED
 		velocity.z = _roll_dir.z * ROLL_SPEED
@@ -959,12 +1037,35 @@ func _physics_process(delta: float) -> void:
 			is_rolling = false
 			health.invulnerable = false
 	elif is_sliding:
+		is_climbing = false
 		_slide_timer -= delta
-		velocity.x = move_toward(velocity.x, 0.0, 9.0 * delta)
-		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
-		if _slide_timer <= 0.0 or not is_on_floor():
-			is_sliding = false
+		_slide_strike_timer = 0.40
+		if health != null:
+			health.damage_mult = 0.65
+		var slope_n: Vector3 = get_floor_normal()
+		var downhill_dot: float = slope_n.dot(_slide_dir) if is_on_floor() else 0.0
+		var cur_spd: float = Vector2(velocity.x, velocity.z).length()
+		if downhill_dot > 0.08:
+			cur_spd = minf(SLIDE_SPEED * 1.18 * _move_speed_mult, cur_spd + 9.0 * delta)
+		else:
+			var t_slide: float = clampf(1.0 - _slide_timer / SLIDE_DURATION, 0.0, 1.0)
+			cur_spd = maxf(0.0, cur_spd - (5.5 + t_slide * 14.0) * delta)
+		velocity.x = _slide_dir.x * cur_spd
+		velocity.z = _slide_dir.z * cur_spd
+		if not is_on_floor():
+			velocity.y -= GRAVITY * delta
+		if Input.is_action_just_pressed("jump") and is_on_floor():
+			# Satisfying slide-jump momentum launch!
+			_end_slide()
+			velocity.x *= 1.05
+			velocity.z *= 1.05
+			velocity.y = JUMP_VEL * 1.04
+			AudioDirector.play_sfx("jump_whoosh", -3.0, 0.05, 1.12)
+		elif _slide_timer <= 0.0 or cur_spd < 3.0 or (not want_crouch and _slide_timer < SLIDE_DURATION - 0.24):
+			_end_slide()
 	else:
+		if health != null and health.damage_mult != 1.0:
+			health.damage_mult = 1.0
 		var speed_tgt: float = (CROUCH_SPEED if is_crouching else (SPRINT_SPEED if want_sprint else WALK_SPEED)) * _move_speed_mult
 		if is_blocking:
 			speed_tgt *= 0.62
@@ -975,8 +1076,10 @@ func _physics_process(delta: float) -> void:
 		velocity.x = horiz.x
 		velocity.z = horiz.y
 
-		# Jump / Force Double Jump / Jetpack Flight
+		# Jump / Force Double Jump / Wall-Climb / Ledge-Mantle / Jetpack Flight
 		if is_on_floor():
+			is_climbing = false
+			_wall_climb_budget = 0.72
 			double_jump_available = true
 			jetpack_fuel = minf(max_jetpack_fuel, jetpack_fuel + 36.0 * delta)
 			is_jetpacking = false
@@ -986,29 +1089,41 @@ func _physics_process(delta: float) -> void:
 				if animator != null:
 					animator.play_fullbody_override(&"jump_start", 0.25)
 		else:
-			if Input.is_action_just_pressed("jump") and double_jump_available:
-				double_jump_available = false
-				velocity.y = DOUBLE_JUMP_VEL
-				AudioDirector.play_sfx("force_double_jump", -1.5, 0.04)
-				if animator != null:
-					animator.play_fullbody_override(&"double_jump_flip", 0.44)
-			elif Input.is_action_pressed("jump") and not double_jump_available and jetpack_fuel > 4.0:
-				is_jetpacking = true
-				jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
-				velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
-			else:
+			var want_climb: bool = (not studio_open) and Input.is_action_pressed("jump") and Input.is_action_pressed("move_forward")
+			if want_climb and try_ledge_mantle():
+				return
+			elif want_climb and _wall_climb_budget > 0.0 and stamina > 6.0 and _has_wall_ahead(0.78):
+				is_climbing = true
 				is_jetpacking = false
-				velocity.y -= GRAVITY * delta
+				_wall_climb_budget = maxf(0.0, _wall_climb_budget - delta)
+				spend_stamina(26.0 * delta)
+				velocity.y = 5.6
+			else:
+				is_climbing = false
+				if Input.is_action_just_pressed("jump") and double_jump_available:
+					double_jump_available = false
+					velocity.y = DOUBLE_JUMP_VEL
+					AudioDirector.play_sfx("force_double_jump", -1.5, 0.04)
+					if animator != null:
+						animator.play_fullbody_override(&"double_jump_flip", 0.44)
+				elif Input.is_action_pressed("jump") and not double_jump_available and jetpack_fuel > 4.0:
+					is_jetpacking = true
+					jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
+					velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
+				else:
+					is_jetpacking = false
+					velocity.y -= GRAVITY * delta
 
 	# Stamina drain (sprinting) & delayed regeneration
 	if _stamina_regen_delay > 0.0:
 		_stamina_regen_delay = maxf(0.0, _stamina_regen_delay - delta)
 	if is_sprinting:
 		spend_stamina(18.0 * delta)
-	elif not is_rolling and not is_blocking and _stamina_regen_delay <= 0.0:
+	elif not is_rolling and not is_sliding and not is_climbing and not is_blocking and _stamina_regen_delay <= 0.0:
 		stamina = minf(max_stamina, stamina + stamina_regen_rate * delta)
 
 	move_and_slide()
+	_update_body_height_and_cam(delta)
 	_tick_coop_revive(delta)
 	_tick_coop_sync(delta)
 
@@ -1016,9 +1131,11 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < -28.0:
 		respawn_at_start()
 
-	# Jetpack FX & Audio Loop
+	# Jetpack & Slide Dust FX
 	if jetpack_fx != null:
 		jetpack_fx.emitting = is_jetpacking
+	if slide_fx != null:
+		slide_fx.emitting = is_sliding and is_on_floor()
 	if jetpack_audio != null and jetpack_audio.stream != null:
 		if is_jetpacking and not jetpack_audio.playing:
 			jetpack_audio.play()
@@ -1036,16 +1153,147 @@ func _physics_process(delta: float) -> void:
 	_update_locomotion_anim(h_speed, want_sprint)
 
 
-func _on_blueprint_equipped(cat: String, bp_dict: Dictionary, _stats: Dictionary) -> void:
-	equip_custom_blueprint(bp_dict)
+func _on_blueprint_equipped(_cat: String, bp_dict: Dictionary, _stats: Dictionary) -> void:
+	equip_custom_blueprint(bp_dict, true)
 
 
-func equip_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
+func _build_gear_record(bp_dict: Dictionary, stats_dict: Dictionary) -> Dictionary:
+	return {
+		"item_id": "gear_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)],
+		"name": str(bp_dict.get("name", "Custom gear")),
+		"category": str(bp_dict.get("category", "weapon")),
+		"bp_dict": bp_dict.duplicate(true),
+		"stats_summary": _summarize_gear_stats(str(bp_dict.get("category", "weapon")), stats_dict),
+	}
+
+
+func _summarize_gear_stats(cat: String, sd: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	match cat:
+		"weapon":
+			parts.append("%.0f DPS" % float(sd.get("dps", 0.0)))
+			for wm in (sd.get("weapon_mods", PackedStringArray()) as PackedStringArray):
+				parts.append(str(wm).capitalize())
+		"helmet":
+			for ch in (sd.get("hud_chips", PackedStringArray()) as PackedStringArray):
+				parts.append(str(ch).replace("_", " ").capitalize())
+		"armor":
+			parts.append("+%.0f HP" % float(sd.get("armor_hp_bonus", 0.0)))
+			for g in (sd.get("armor_gadgets", PackedStringArray()) as PackedStringArray):
+				parts.append(str(g).replace("_", " ").capitalize())
+	var qr: String = str(sd.get("quality_rating", ""))
+	if qr != "" and qr != "Standard":
+		parts.append(qr)
+	return " · ".join(parts) if not parts.is_empty() else cat.capitalize()
+
+
+func add_item_to_inventory(item: Dictionary) -> void:
+	if item.is_empty():
+		return
+	var copy: Dictionary = item.duplicate(true)
+	if str(copy.get("item_id", "")) == "":
+		copy["item_id"] = "item_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)]
+	stats.gear_inventory.append(copy)
+	GameEvents.inventory_changed.emit()
+	commit_hero_progress()
+
+
+func equip_inventory_item(item_id: String) -> bool:
+	for i in stats.gear_inventory.size():
+		var rec: Dictionary = stats.gear_inventory[i]
+		if str(rec.get("item_id", "")) == item_id:
+			stats.gear_inventory.remove_at(i)
+			equip_custom_blueprint(rec.get("bp_dict", {}), true, rec)
+			return true
+	return false
+
+
+func unequip_gear_slot(slot: String) -> bool:
+	if not stats.equipped_gear.has(slot):
+		return false
+	var old_rec: Dictionary = stats.equipped_gear[slot]
+	if old_rec.is_empty():
+		return false
+	stats.equipped_gear[slot] = {}
+	stats.gear_inventory.append(old_rec)
+	match slot:
+		"helmet":
+			if _custom_helmet_mesh != null:
+				_custom_helmet_mesh.queue_free()
+				_custom_helmet_mesh = null
+			equipped_hud_chips = PackedStringArray()
+			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
+		"armor":
+			if _custom_armor_mesh != null:
+				_custom_armor_mesh.queue_free()
+				_custom_armor_mesh = null
+			equipped_gadgets = PackedStringArray()
+			stats.remove_source("custom_armor")
+			_refresh_derived_stats(false)
+			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
+		"weapon":
+			if _custom_weapon_mesh != null:
+				_custom_weapon_mesh.queue_free()
+				_custom_weapon_mesh = null
+			_custom_weapon_kind = ""
+			_custom_dps_mult = 1.0
+			_custom_fire_rate_mult = 1.0
+			_custom_crit_bonus = 0.0
+			_custom_stun_bolts = false
+			_custom_overcharge = false
+			if fp_rig != null:
+				fp_rig.set_custom_weapon_mesh(null, "")
+			_sync_weapon_visibility()
+	GameEvents.inventory_changed.emit()
+	commit_hero_progress()
+	return true
+
+
+func drop_gear_item(id_or_slot: String, from_equipped: bool = false) -> bool:
+	var dropped: Dictionary = {}
+	if from_equipped:
+		if not stats.equipped_gear.has(id_or_slot):
+			return false
+		dropped = (stats.equipped_gear[id_or_slot] as Dictionary).duplicate(true)
+		if dropped.is_empty():
+			return false
+		unequip_gear_slot(id_or_slot)
+		# Remove the unequipped record we just put in backpack
+		for i in range(stats.gear_inventory.size() - 1, -1, -1):
+			if str((stats.gear_inventory[i] as Dictionary).get("item_id", "")) == str(dropped.get("item_id", "")):
+				stats.gear_inventory.remove_at(i)
+				break
+	else:
+		for i in stats.gear_inventory.size():
+			var rec: Dictionary = stats.gear_inventory[i]
+			if str(rec.get("item_id", "")) == id_or_slot:
+				dropped = rec.duplicate(true)
+				stats.gear_inventory.remove_at(i)
+				break
+	if dropped.is_empty():
+		return false
+	var drop_pos: Vector3 = global_position + (-global_basis.z * 1.65) + Vector3(0.0, 0.35, 0.0)
+	GameEvents.inventory_changed.emit()
+	GameEvents.item_drop_requested.emit(dropped, drop_pos)
+	commit_hero_progress()
+	GameEvents.toast_message.emit("Dropped '%s'" % str(dropped.get("name", "Gear")))
+	return true
+
+
+func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true, existing_record: Dictionary = {}) -> Dictionary:
 	var bp := VoxelBlueprintData.from_dict(bp_dict)
 	var mres: Dictionary = VoxelPlateMesher.build_mesh(bp)
-	var stats_dict: Dictionary = CoreGraphSolver.solve(bp)
+	var stats_dict: Dictionary = CoreGraphSolver.solve(bp, stats.get_attr("int"))
 	var mesh: ArrayMesh = mres["mesh"]
 	var cat: String = bp.category
+
+	if track_in_inventory and cat in ["weapon", "helmet", "armor"]:
+		var prev: Dictionary = stats.equipped_gear.get(cat, {})
+		if not prev.is_empty():
+			stats.gear_inventory.append(prev.duplicate(true))
+		var rec: Dictionary = existing_record.duplicate(true) if not existing_record.is_empty() else _build_gear_record(bp_dict, stats_dict)
+		stats.equipped_gear[cat] = rec
+		GameEvents.inventory_changed.emit()
 
 	if model_root == null:
 		return stats_dict
@@ -1103,6 +1351,9 @@ func equip_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
 			if w_kind == "none":
 				w_kind = "blaster"
 			_custom_weapon_kind = w_kind
+			var wmods: PackedStringArray = stats_dict.get("weapon_mods", PackedStringArray())
+			_custom_stun_bolts = wmods.has("stun")
+			_custom_overcharge = wmods.has("overcharge")
 			var att_w := skel.get_node_or_null("WeaponSocketAttachment") as BoneAttachment3D
 			if att_w != null:
 				_custom_weapon_mesh = MeshInstance3D.new()
@@ -1126,6 +1377,8 @@ func equip_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
 		_:
 			GameEvents.toast_message.emit("Fabricated '%s' saved to blueprint locker" % bp.name)
 
+	if track_in_inventory:
+		commit_hero_progress()
 	return stats_dict
 
 
@@ -1270,9 +1523,9 @@ func _process(delta: float) -> void:
 			var kick: Vector2 = fp_rig.get_camera_kick()
 			cam_1p.rotation = Vector3(kick.x, 0.0, kick.y)
 
-	# Dynamic FOV kick on sprint / jetpack / grapple
-	var target_fov_3p: float = 68.0 + (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0)
-	var target_fov_1p: float = 76.0 + (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0)
+	# Dynamic FOV kick on sprint / slide / jetpack / grapple
+	var target_fov_3p: float = 68.0 + (10.0 if is_sliding else (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
+	var target_fov_1p: float = 76.0 + (11.0 if is_sliding else (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
 	if is_blocking and weapon_mode == WeaponMode.BLASTER:
 		target_fov_3p = 54.0
 		target_fov_1p = 58.0
@@ -1281,6 +1534,11 @@ func _process(delta: float) -> void:
 		cam_3p.fov = lerpf(cam_3p.fov, target_fov_3p, t_fov)
 	if cam_1p != null:
 		cam_1p.fov = lerpf(cam_1p.fov, target_fov_1p, t_fov)
+
+	_slide_roll_rad = lerpf(_slide_roll_rad, deg_to_rad(6.5) if is_sliding else 0.0, 1.0 - exp(-12.0 * delta))
+	if head_pivot != null:
+		head_pivot.rotation.x = _pitch
+		head_pivot.rotation.z = _slide_roll_rad
 
 	# Trauma camera shake (real-time decay so shake stays fluid during hit-stop!)
 	if _trauma > 0.0:
@@ -1316,3 +1574,140 @@ func _emit_ui_state() -> void:
 	var wname: String = "LIGHTSABER" if weapon_mode == WeaponMode.LIGHTSABER else "DL-44 BLASTER"
 	var ignited: bool = saber_3p != null and saber_3p.ignited
 	GameEvents.player_weapon_changed.emit(wname, ignited, is_blocking, _deflect_window_timer > 0.0)
+
+
+func try_slide(dir_override: Vector3 = Vector3.ZERO) -> bool:
+	if is_sliding or is_rolling or is_downed or is_mantling or is_climbing:
+		return false
+	if _slide_cooldown > 0.0 or stamina < SLIDE_STAMINA:
+		return false
+	var dir: Vector3 = dir_override
+	if dir.length_squared() < 0.01:
+		dir = Vector3(velocity.x, 0.0, velocity.z)
+	if dir.length_squared() < 0.01:
+		dir = -global_basis.z
+	dir.y = 0.0
+	_slide_dir = dir.normalized()
+	var chain_mult: float = 0.78 if _slide_chain_timer > 0.0 else 1.0
+	var burst_spd: float = SLIDE_SPEED * _move_speed_mult * chain_mult
+	velocity.x = _slide_dir.x * burst_spd
+	velocity.z = _slide_dir.z * burst_spd
+	is_sliding = true
+	is_crouching = true
+	_slide_timer = SLIDE_DURATION
+	_slide_strike_timer = 0.40
+	if health != null:
+		health.damage_mult = 0.65
+	spend_stamina(SLIDE_STAMINA)
+	AudioDirector.play_sfx("jump_whoosh", -2.5, 0.06, 0.78)
+	add_trauma(0.14)
+	return true
+
+
+func _end_slide() -> void:
+	is_sliding = false
+	_slide_cooldown = SLIDE_COOLDOWN
+	_slide_chain_timer = 1.85
+	if health != null:
+		health.damage_mult = 1.0
+
+
+func _update_body_height_and_cam(delta: float) -> void:
+	var target_t: float = 1.0 if is_sliding else (0.70 if is_crouching else 0.0)
+	_crouch_height_t = lerpf(_crouch_height_t, target_t, 1.0 - exp(-14.0 * delta))
+	if head_pivot != null:
+		head_pivot.position.y = lerpf(1.56, 0.84, _crouch_height_t)
+	if collision_shape != null and collision_shape.shape is CapsuleShape3D:
+		var cap := collision_shape.shape as CapsuleShape3D
+		var target_h: float = lerpf(1.78, 1.06, _crouch_height_t)
+		cap.height = target_h
+		collision_shape.position.y = target_h * 0.5
+
+
+func _has_ceiling_above() -> bool:
+	if not is_inside_tree():
+		return false
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.9, 0.0), global_position + Vector3(0.0, 1.86, 0.0))
+	q.collision_mask = 1 << 0
+	q.exclude = [get_rid()]
+	return not space.intersect_ray(q).is_empty()
+
+
+func _has_wall_ahead(dist: float = 0.78) -> bool:
+	if not is_inside_tree():
+		return false
+	var fwd: Vector3 = -global_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		return false
+	fwd = fwd.normalized()
+	var space := get_world_3d().direct_space_state
+	var origin: Vector3 = global_position + Vector3(0.0, 1.15, 0.0)
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * dist)
+	q.collision_mask = 1 << 0
+	q.exclude = [get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	return not hit.is_empty() and absf((hit["normal"] as Vector3).y) < 0.35
+
+
+func try_ledge_mantle() -> bool:
+	if is_mantling or is_downed or not is_inside_tree() or stamina < 8.0:
+		return false
+	var fwd: Vector3 = -global_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.001:
+		return false
+	fwd = fwd.normalized()
+	var space := get_world_3d().direct_space_state
+	var excl: Array[RID] = [get_rid()]
+
+	# 1. Chest ray finds vertical wall face ahead
+	var chest_orig: Vector3 = global_position + Vector3(0.0, 1.15, 0.0)
+	var q_wall := PhysicsRayQueryParameters3D.create(chest_orig, chest_orig + fwd * 0.80)
+	q_wall.collision_mask = 1 << 0
+	q_wall.exclude = excl
+	var wall_hit: Dictionary = space.intersect_ray(q_wall)
+	if wall_hit.is_empty():
+		return false
+	var wn: Vector3 = wall_hit["normal"]
+	if absf(wn.y) >= 0.35:
+		return false
+
+	# 2. Overhead clearance ray confirms wall stops below head+reach
+	var head_orig: Vector3 = global_position + Vector3(0.0, 2.45, 0.0)
+	var q_clear := PhysicsRayQueryParameters3D.create(head_orig, head_orig + fwd * 0.85)
+	q_clear.collision_mask = 1 << 0
+	q_clear.exclude = excl
+	if not space.intersect_ray(q_clear).is_empty():
+		return false
+
+	# 3. Downward ray finds exact ledge top surface
+	var hit_p: Vector3 = wall_hit["position"]
+	var down_orig: Vector3 = (hit_p - wn * 0.42) + Vector3(0.0, 1.45, 0.0)
+	var q_down := PhysicsRayQueryParameters3D.create(down_orig, down_orig + Vector3(0.0, -1.65, 0.0))
+	q_down.collision_mask = 1 << 0
+	q_down.exclude = excl
+	var top_hit: Dictionary = space.intersect_ray(q_down)
+	if top_hit.is_empty():
+		return false
+	var ledge_top: Vector3 = top_hit["position"]
+	if (top_hit["normal"] as Vector3).y < 0.72:
+		return false
+	# 4. Headroom check above ledge top
+	var q_room := PhysicsRayQueryParameters3D.create(ledge_top + Vector3(0.0, 0.15, 0.0), ledge_top + Vector3(0.0, 1.85, 0.0))
+	q_room.collision_mask = 1 << 0
+	q_room.exclude = excl
+	if not space.intersect_ray(q_room).is_empty():
+		return false
+
+	spend_stamina(8.0)
+	is_climbing = false
+	is_mantling = true
+	is_jetpacking = false
+	_mantle_start = global_position
+	_mantle_end = ledge_top + Vector3(0.0, 0.06, 0.0)
+	_mantle_t = 0.0
+	velocity = Vector3.ZERO
+	AudioDirector.play_sfx("jump_whoosh", -3.0, 0.05, 0.90)
+	return true

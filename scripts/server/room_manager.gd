@@ -45,6 +45,7 @@ func create_room(host_peer_id: int, host_username: String, hero_data: Dictionary
 			"pilot_peer_id": -1,
 			"turrets": {},
 		},
+		"world_drops": {},
 	}
 	_rooms[code] = room
 	_peer_to_room[host_peer_id] = code
@@ -208,6 +209,43 @@ func release_ship_seat(peer_id: int) -> Dictionary:
 
 func get_room_count() -> int:
 	return _rooms.size()
+
+
+func register_world_drop(peer_id: int, item_data: Dictionary, world_pos: Vector3) -> Dictionary:
+	if not _peer_to_room.has(peer_id):
+		return {"ok": false, "error": "Not in a room", "pickup_id": ""}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false, "error": "Room not found", "pickup_id": ""}
+	var room: Dictionary = _rooms[code]
+	var drops: Dictionary = room.get("world_drops", {})
+	var pid: String = "drop_%d_%d" % [int(Time.get_unix_time_from_system()), _rng.randi_range(1000, 9999)]
+	drops[pid] = {
+		"pickup_id": pid,
+		"item_data": item_data.duplicate(true),
+		"world_pos": world_pos,
+		"owner_peer": peer_id,
+	}
+	room["world_drops"] = drops
+	_rooms[code] = room
+	return {"ok": true, "error": "", "pickup_id": pid, "item_data": item_data.duplicate(true), "world_pos": world_pos}
+
+
+func claim_world_drop(peer_id: int, pickup_id: String) -> Dictionary:
+	if not _peer_to_room.has(peer_id):
+		return {"ok": false, "error": "Not in a room", "item_data": {}}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false, "error": "Room not found", "item_data": {}}
+	var room: Dictionary = _rooms[code]
+	var drops: Dictionary = room.get("world_drops", {})
+	if not drops.has(pickup_id):
+		return {"ok": false, "error": "Already claimed", "item_data": {}}
+	var rec: Dictionary = drops[pickup_id]
+	drops.erase(pickup_id)
+	room["world_drops"] = drops
+	_rooms[code] = room
+	return {"ok": true, "error": "", "pickup_id": pickup_id, "item_data": (rec["item_data"] as Dictionary).duplicate(true)}
 
 
 func _public_room_info(room: Dictionary) -> Dictionary:

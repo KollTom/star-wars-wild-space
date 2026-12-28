@@ -66,7 +66,7 @@ func _build_ui() -> void:
 	v.add_child(title)
 
 	v.add_child(_section_label("Flight controls"))
-	var fs_row: Array = _slider_row(v, "Flight sensitivity", 0.25, 3.0, 0.05)
+	var fs_row: Array = _slider_row(v, "Flight sensitivity", 0.20, 3.0, 0.05)
 	_flight_sens_slider = fs_row[0]
 	_flight_sens_lbl = fs_row[1]
 	_flight_sens_slider.value_changed.connect(_on_changed)

@@ -13,7 +13,8 @@ signal flight_telemetry(data: Dictionary)
 signal landed_changed(is_landed: bool)
 signal ship_destroyed()
 
-const BASE_MOUSE_SENS: float = 0.022
+const BASE_PITCH_SENS: float = 0.0135
+const BASE_YAW_SENS: float = 0.0068
 const CANOPY_KEYWORDS: PackedStringArray = [
 	"Canopy", "CockpitPod", "Viewport", "CockpitDome", "CockpitCone", "CockpitTube", "ForwardDeck", "CustomShipMesh"
 ]
@@ -34,7 +35,11 @@ var controls_locked: bool = false
 var remote_driven: bool = false
 var is_landed: bool = true
 var pilot_active: bool = false
+var cruise_active: bool = false
+var cruise_velocity: Vector3 = Vector3.ZERO
+var last_frame_delta: Vector3 = Vector3.ZERO
 var bottom_offset: float = 0.0
+var _crash_cooldown: float = 0.0
 
 var turrets: Array[ShipTurretStation] = []
 var _model_root: Node3D
@@ -246,8 +251,21 @@ func load_ship_spec(spec: Dictionary) -> void:
 
 	bottom_offset = maxf(0.0, -min_y) if has_bounds else 0.0
 
-	# Interior warm/accent lighting travels WITH the ship (landed -> atmosphere -> orbit!)
+	# Interior warm/accent lighting & thick solid cabin floor collider travel WITH the ship!
 	if is_hollow_yt:
+		var floor_sb := StaticBody3D.new()
+		floor_sb.name = "CabinFloorBox"
+		floor_sb.collision_layer = 1 << 0
+		floor_sb.collision_mask = 0
+		var floor_cs := CollisionShape3D.new()
+		var floor_box := BoxShape3D.new()
+		floor_box.size = Vector3(7.8, 0.50, 11.2)
+		floor_cs.shape = floor_box
+		floor_cs.position = Vector3(0.0, -0.03, 0.0)
+		floor_sb.add_child(floor_cs)
+		_model_root.add_child(floor_sb)
+		_solid_hull_bodies.append(floor_sb)
+
 		_cabin_lights = Node3D.new()
 		_cabin_lights.name = "CabinLights"
 		add_child(_cabin_lights)
@@ -352,6 +370,9 @@ func _sync_collision_mode() -> void:
 func enter_pilot_seat() -> void:
 	pilot_active = true
 	controls_locked = false
+	if cruise_active:
+		velocity = cruise_velocity
+		cruise_active = false
 	_pitch_input = 0.0
 	_yaw_input = 0.0
 	_pitch_vel = 0.0
@@ -373,14 +394,25 @@ func exit_pilot_seat() -> Dictionary:
 		return {"ok": false, "reason": "Land ship before exiting fighter cockpit", "exit_pos": global_position}
 	pilot_active = false
 	controls_locked = false
-	velocity = Vector3.ZERO
 	_pitch_input = 0.0
 	_yaw_input = 0.0
 	_pitch_vel = 0.0
 	_yaw_vel = 0.0
 	_roll_vel = 0.0
 	if is_landed:
+		velocity = Vector3.ZERO
 		throttle = 0.0
+		cruise_active = false
+		cruise_velocity = Vector3.ZERO
+	elif is_walkable:
+		cruise_active = true
+		if velocity.length() >= 8.0:
+			cruise_velocity = velocity
+		else:
+			var spd: float = maxf(14.0, throttle * float(ship_spec.get("speed", 52.0)))
+			cruise_velocity = -global_basis.z * spd
+		var keep_yaw: float = rotation.y
+		rotation = Vector3(0.0, keep_yaw, 0.0)
 	_sync_collision_mode()
 	if _cockpit_cam != null:
 		_cockpit_cam.current = false
@@ -388,7 +420,7 @@ func exit_pilot_seat() -> Dictionary:
 		_chase_cam.current = false
 	if _cockpit_frame != null:
 		_cockpit_frame.visible = false
-	var local_exit: Vector3 = Vector3(0.0, 0.35, -3.2) if is_walkable else Vector3(-4.2, 0.5, 0.5)
+	var local_exit: Vector3 = Vector3(0.0, 0.48, -2.35) if is_walkable else Vector3(-4.2, 0.5, 0.5)
 	return {"ok": true, "reason": "", "exit_pos": global_transform * local_exit}
 
 
@@ -453,10 +485,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
 		var mm := event as InputEventMouseMotion
-		var sens_mult: float = GameSettings.flight_sensitivity if GameSettings != null else 1.0
+		var sens_mult: float = GameSettings.flight_sensitivity if GameSettings != null else 0.65
 		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
-		_yaw_input = clampf(_yaw_input - mm.screen_relative.x * BASE_MOUSE_SENS * sens_mult, -3.5, 3.5)
-		_pitch_input = clampf(_pitch_input - mm.screen_relative.y * BASE_MOUSE_SENS * sens_mult * inv_y, -3.5, 3.5)
+		_yaw_input = clampf(_yaw_input - mm.screen_relative.x * BASE_YAW_SENS * sens_mult, -2.2, 2.2)
+		_pitch_input = clampf(_pitch_input - mm.screen_relative.y * BASE_PITCH_SENS * sens_mult * inv_y, -2.2, 2.2)
 		return
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera()
@@ -534,6 +566,9 @@ func _check_touchdown() -> void:
 
 func _physics_process(delta: float) -> void:
 	_clock += delta
+	last_frame_delta = Vector3.ZERO
+	if _crash_cooldown > 0.0:
+		_crash_cooldown = maxf(0.0, _crash_cooldown - delta)
 	if _liftoff_grace > 0.0:
 		_liftoff_grace = maxf(0.0, _liftoff_grace - delta)
 	if _laser_cd > 0.0:
@@ -563,7 +598,31 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if not pilot_active:
-		# Parked or hovering peacefully while player walks inside cabin!
+		# Autopilot cruise keeps moving smoothly along heading while player walks inside cabin!
+		if cruise_active and not is_landed and cruise_velocity.length_squared() > 0.01:
+			var prev_pos: Vector3 = global_position
+			var motion: Vector3 = cruise_velocity * delta
+			var blocked: bool = false
+			if _outer_col_shape != null and _outer_col_shape.shape != null:
+				var params := PhysicsTestMotionParameters3D.new()
+				params.from = global_transform
+				params.motion = motion
+				var excl: Array[RID] = [get_rid()]
+				for sb in _solid_hull_bodies:
+					if is_instance_valid(sb):
+						excl.append(sb.get_rid())
+				params.exclude_bodies = excl
+				var res := PhysicsTestMotionResult3D.new()
+				if PhysicsServer3D.body_test_motion(get_rid(), params, res):
+					blocked = true
+					var impact_spd: float = maxf(0.0, -cruise_velocity.dot(res.get_collision_normal()))
+					if impact_spd >= 8.0:
+						apply_crash_impact(res.get_collision_normal(), res.get_collision_point(), impact_spd)
+					cruise_active = false
+					cruise_velocity = Vector3.ZERO
+			if not blocked:
+				global_position += motion
+			last_frame_delta = global_position - prev_pos
 		if _trail_fx != null:
 			_trail_fx.emitting = not is_landed
 		_animate_sfoils(delta)
@@ -588,7 +647,7 @@ func _physics_process(delta: float) -> void:
 				throttle = maxf(-0.18, throttle - 0.65 * delta)
 
 			var sweet_spot: float = 1.0 + 0.30 * (1.0 - clampf(absf(throttle - 0.55) / 0.55, 0.0, 1.0))
-			var key_yaw: float = Input.get_axis("move_right", "move_left") * 1.15
+			var key_yaw: float = Input.get_axis("move_right", "move_left") * 0.75
 			var target_yaw: float = (_yaw_input + key_yaw) * turn_rate * sweet_spot
 			var target_pitch: float = _pitch_input * turn_rate * sweet_spot
 
@@ -598,7 +657,7 @@ func _physics_process(delta: float) -> void:
 			if Input.is_action_pressed("interact"):
 				target_roll -= 2.2 * turn_rate
 			elif GameSettings == null or GameSettings.flight_auto_bank:
-				target_roll += -_yaw_vel * 0.42
+				target_roll += -_yaw_vel * 0.24
 
 			if _barrel_timer > 0.0:
 				_barrel_timer = maxf(0.0, _barrel_timer - delta)
@@ -635,7 +694,18 @@ func _physics_process(delta: float) -> void:
 			var turning_hard: bool = (absf(_yaw_vel) + absf(_pitch_vel)) > 1.35
 			var accel: float = 2.4 if (boosting or turning_hard) else 5.2
 			velocity = velocity.lerp(desired_vel, 1.0 - exp(-accel * delta))
+			var pre_vel: Vector3 = velocity
 			move_and_slide()
+			for ci in get_slide_collision_count():
+				var col: KinematicCollision3D = get_slide_collision(ci)
+				var cn: Vector3 = col.get_normal()
+				var impact_spd: float = maxf(0.0, -pre_vel.dot(cn))
+				var is_soft_ground: bool = (cn.y > 0.65 and impact_spd < 14.0 and throttle <= 0.25)
+				if is_soft_ground:
+					continue
+				if _crash_cooldown <= 0.0 and (impact_spd >= 12.0 or (cn.y < 0.65 and impact_spd >= 9.0)):
+					apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
+					break
 			_check_touchdown()
 
 			if Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -657,6 +727,71 @@ func _physics_process(delta: float) -> void:
 
 	_pick_lock_target()
 	_emit_telemetry()
+
+
+func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: float, pre_vel: Vector3 = Vector3.ZERO) -> float:
+	_crash_cooldown = 0.45
+	var n: Vector3 = col_normal.normalized() if col_normal.length_squared() > 0.001 else Vector3.UP
+	var in_vel: Vector3 = pre_vel if pre_vel.length_squared() > 0.01 else velocity
+	velocity = in_vel.bounce(n) * 0.42 + n * 5.5
+	throttle *= 0.35
+	_pitch_vel += randf_range(-1.8, 1.8)
+	_yaw_vel += randf_range(-1.6, 1.6)
+	_roll_vel += randf_range(-2.6, 2.6)
+	_cam_shake = clampf(impact_speed / 32.0, 0.38, 1.0)
+
+	var raw_dmg: float = clampf((impact_speed - 8.0) * 2.4, 8.0, 140.0)
+	var shd_abs: float = minf(shields, raw_dmg)
+	shields -= shd_abs
+	var hull_dmg: float = raw_dmg - shd_abs
+	hull = maxf(0.0, hull - hull_dmg)
+
+	if is_inside_tree():
+		_spawn_crash_burst(hit_pos, impact_speed >= 32.0)
+	AudioDirector.play_sfx("ship_explosion", -4.0 if hull > 0.0 else 0.0, 0.08)
+	GameEvents.toast_message.emit("Hull impact! -%d" % int(round(raw_dmg)))
+
+	if hull <= 0.0:
+		cruise_active = false
+		cruise_velocity = Vector3.ZERO
+		velocity = Vector3.ZERO
+		ship_destroyed.emit()
+	return raw_dmg
+
+
+func _spawn_crash_burst(hit_pos: Vector3, large: bool) -> void:
+	var burst := GPUParticles3D.new()
+	burst.top_level = true
+	burst.one_shot = true
+	burst.explosiveness = 0.92
+	burst.amount = 36 if large else 18
+	burst.lifetime = 0.55 if large else 0.38
+	var pm := ParticleProcessMaterial.new()
+	pm.spread = 180.0
+	pm.initial_velocity_min = 6.0
+	pm.initial_velocity_max = 18.0 if large else 12.0
+	pm.gravity = Vector3(0.0, -9.8, 0.0)
+	burst.process_material = pm
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.28, 0.28, 0.28) if large else Vector3(0.16, 0.16, 0.16)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.62, 0.22)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.45, 0.12)
+	mat.emission_energy_multiplier = 4.5
+	bm.material = mat
+	burst.draw_pass_1 = bm
+	var parent_node: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else (get_tree().root if get_tree() != null else null)
+	if parent_node == null:
+		burst.free()
+		return
+	parent_node.add_child(burst)
+	burst.global_position = hit_pos
+	burst.emitting = true
+	get_tree().create_timer(0.85).timeout.connect(func() -> void:
+		if is_instance_valid(burst):
+			burst.queue_free())
 
 
 func _animate_sfoils(delta: float) -> void:

@@ -11,6 +11,8 @@ var damage: float = 14.0
 var is_enemy_bolt: bool = true
 var is_deflected: bool = false
 var is_perfect_deflect: bool = false
+var is_stun: bool = false
+var is_crit_bolt: bool = false
 var shooter: Node = null
 var _age: float = 0.0
 var _mesh: MeshInstance3D
@@ -97,11 +99,14 @@ func _physics_process(delta: float) -> void:
 				return
 		if col != null:
 			var hc := col.get_node_or_null("HealthComponent") as HealthComponent
+			var mark_crit: bool = is_perfect_deflect or is_crit_bolt
 			if hc != null:
-				var src: String = "deflect" if is_deflected else "blaster"
-				hc.take_damage(damage, is_perfect_deflect, hpos, src)
+				var src: String = "deflect" if is_deflected else ("stun_blaster" if is_stun else "blaster")
+				hc.take_damage(damage, mark_crit, hpos, src)
 				if not is_enemy_bolt:
-					GameEvents.hit_confirmed.emit(is_perfect_deflect)
+					GameEvents.hit_confirmed.emit(mark_crit)
+			if is_stun and col.has_method("apply_combat_knockback"):
+				col.call("apply_combat_knockback", velocity.normalized() * 4.5 + Vector3(0.0, 1.2, 0.0))
 		AudioDirector.play_sfx_3d("blaster_impact", hpos, -4.0, 0.1)
 		queue_free()
 		return

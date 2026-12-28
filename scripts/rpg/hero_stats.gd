@@ -77,6 +77,10 @@ var resources: Dictionary = {
 	"circuits": 6,
 	"tibanna": 3,
 }
+var discovered_materials: PackedStringArray = PackedStringArray(["durasteel", "circuits", "tibanna"])
+var seen_studio_guides: PackedStringArray = PackedStringArray()
+var gear_inventory: Array[Dictionary] = []
+var equipped_gear: Dictionary = {"weapon": {}, "helmet": {}, "armor": {}}
 
 # List of {source: String, stat: String, op: String ("add"|"mul"), value: float}
 var _modifiers: Array[Dictionary] = []
@@ -161,8 +165,51 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 			next_res[rk] = maxi(0, int(d_res.get(rk, next_res[rk])))
 	resources = next_res
 
+	var raw_disc: Variant = hero_data.get("discovered_materials", [])
+	discovered_materials = PackedStringArray(["durasteel", "circuits"])
+	if raw_disc is Array:
+		for m in (raw_disc as Array):
+			var ms: String = str(m)
+			if not discovered_materials.has(ms):
+				discovered_materials.append(ms)
+	for rk in RESOURCE_KEYS:
+		if int(resources.get(rk, 0)) > 0 and not discovered_materials.has(rk):
+			discovered_materials.append(rk)
+
+	seen_studio_guides = PackedStringArray()
+	var raw_guides: Variant = hero_data.get("seen_studio_guides", [])
+	if raw_guides is Array:
+		for g in (raw_guides as Array):
+			var gs: String = str(g)
+			if not seen_studio_guides.has(gs):
+				seen_studio_guides.append(gs)
+
+	gear_inventory.clear()
+	var raw_inv: Variant = hero_data.get("gear_inventory", [])
+	if raw_inv is Array:
+		for item in (raw_inv as Array):
+			if item is Dictionary:
+				gear_inventory.append((item as Dictionary).duplicate(true))
+
+	equipped_gear = {"weapon": {}, "helmet": {}, "armor": {}}
+	var raw_eq: Variant = hero_data.get("equipped_gear", {})
+	if raw_eq is Dictionary:
+		for slot in ["weapon", "helmet", "armor"]:
+			var sd: Variant = (raw_eq as Dictionary).get(slot, {})
+			if sd is Dictionary:
+				equipped_gear[slot] = (sd as Dictionary).duplicate(true)
+
 
 func to_progress_dict() -> Dictionary:
+	var disc_arr: Array[String] = []
+	for m in discovered_materials:
+		disc_arr.append(str(m))
+	var guides_arr: Array[String] = []
+	for g in seen_studio_guides:
+		guides_arr.append(str(g))
+	var inv_arr: Array = []
+	for it in gear_inventory:
+		inv_arr.append(it.duplicate(true))
 	return {
 		"attributes": attributes.duplicate(true),
 		"level": level,
@@ -171,6 +218,10 @@ func to_progress_dict() -> Dictionary:
 		"force_rank": force_rank,
 		"credits": credits,
 		"resources": resources.duplicate(true),
+		"discovered_materials": disc_arr,
+		"seen_studio_guides": guides_arr,
+		"gear_inventory": inv_arr,
+		"equipped_gear": equipped_gear.duplicate(true),
 	}
 
 
@@ -286,11 +337,17 @@ func spend_attribute_point(attr_key: String) -> bool:
 	return true
 
 
-func add_resources(delta_res: Dictionary) -> void:
+func add_resources(delta_res: Dictionary) -> PackedStringArray:
+	var newly_discovered := PackedStringArray()
 	for k in delta_res.keys():
 		var rk: String = str(k)
+		var amt: int = int(delta_res[rk])
 		if RESOURCE_KEYS.has(rk):
-			resources[rk] = maxi(0, int(resources.get(rk, 0)) + int(delta_res[rk]))
+			resources[rk] = maxi(0, int(resources.get(rk, 0)) + amt)
+			if amt > 0 and not discovered_materials.has(rk):
+				discovered_materials.append(rk)
+				newly_discovered.append(rk)
+	return newly_discovered
 
 
 func scaled_recipe(base_recipe: Dictionary) -> Dictionary:
