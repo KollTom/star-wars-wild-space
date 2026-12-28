@@ -1070,10 +1070,14 @@ func _physics_process(delta: float) -> void:
 
 	if _chase_cam != null:
 		var lag_offset := Vector3(clampf(-_yaw_vel * 0.55, -2.2, 2.2), clampf(_pitch_vel * 0.45, -1.5, 1.5), 1.4 if boosting else 0.0)
-		var shake_vec := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * (_cam_shake * 0.35)
+		var shake_on: bool = (GameSettings == null or GameSettings.camera_shake_enabled)
+		var shake_vec := (Vector3(randf_range(-1, 1), randf_range(-1, 1), 0.0) * (_cam_shake * 0.35)) if shake_on else Vector3.ZERO
 		_chase_cam.position = _chase_cam.position.lerp(_chase_base_pos + lag_offset + shake_vec, 1.0 - exp(-8.0 * delta))
-		var target_fov: float = 92.0 if boosting else (70.0 + clampf(absf(throttle), 0.0, 1.0) * 10.0)
+		var base_ship_fov: float = clampf((GameSettings.fov_deg - 6.0) if GameSettings != null else 70.0, 58.0, 99.0)
+		var target_fov: float = (base_ship_fov + 22.0) if boosting else (base_ship_fov + clampf(absf(throttle), 0.0, 1.0) * 10.0)
 		_chase_cam.fov = lerpf(_chase_cam.fov, target_fov, 1.0 - exp(-6.0 * delta))
+	if _cockpit_cam != null and GameSettings != null:
+		_cockpit_cam.fov = lerpf(_cockpit_cam.fov, GameSettings.fov_deg + (6.0 if boosting else 0.0), 1.0 - exp(-6.0 * delta))
 
 	if _trail_fx != null:
 		_trail_fx.emitting = (not is_landed) and (absf(throttle) > 0.10 or boosting)

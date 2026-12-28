@@ -88,6 +88,7 @@ var seen_studio_guides: PackedStringArray = PackedStringArray()
 var gear_inventory: Array[Dictionary] = []
 var equipped_gear: Dictionary = {"weapon": {}, "helmet": {}, "armor": {}}
 var kyber_id: String = "cobalt"
+var archetype: String = "Force Exile"
 var appearance: Dictionary = HeroAppearance.default_appearance()
 
 # List of {source: String, stat: String, op: String ("add"|"mul"), value: float}
@@ -140,7 +141,24 @@ static func compute_effective_eng_level(lvl: int, int_val: int) -> int:
 	return maxi(1, lvl) + maxi(0, int_val - 3) / 2
 
 
+func has_force_access() -> bool:
+	return archetype == "Force Exile" or get_attr("for") >= 4 or force_rank >= 1
+
+
+static func dict_has_force_access(hero_data: Dictionary) -> bool:
+	var arch: String = str(hero_data.get("archetype", "Force Exile"))
+	if arch == "Force Exile":
+		return true
+	if int(hero_data.get("force_rank", 0)) >= 1:
+		return true
+	var attrs: Variant = hero_data.get("attributes", {})
+	if attrs is Dictionary and int((attrs as Dictionary).get("for", 0)) >= 4:
+		return true
+	return false
+
+
 func load_from_hero_dict(hero_data: Dictionary) -> void:
+	archetype = str(hero_data.get("archetype", "Force Exile"))
 	var raw_attrs: Variant = hero_data.get("attributes", {})
 	if raw_attrs is Dictionary and not (raw_attrs as Dictionary).is_empty():
 		var d_attrs: Dictionary = raw_attrs

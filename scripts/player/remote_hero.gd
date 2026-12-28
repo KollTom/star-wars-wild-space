@@ -9,6 +9,7 @@ var peer_id: int = 0
 var display_name: String = "Pilot"
 var archetype: String = "Force Exile"
 var is_downed: bool = false
+var _has_force: bool = true
 
 var _target_pos: Vector3 = Vector3.ZERO
 var _target_yaw: float = 0.0
@@ -24,6 +25,7 @@ func setup(pid: int, hero_data: Dictionary) -> void:
 	peer_id = pid
 	display_name = str(hero_data.get("name", "Hero"))
 	archetype = str(hero_data.get("archetype", "Force Exile"))
+	_has_force = HeroStats.dict_has_force_access(hero_data)
 	add_to_group("remote_heroes")
 
 	var hero_scene := load("res://assets/models/characters/hero_exile.glb") as PackedScene
@@ -45,13 +47,14 @@ func setup(pid: int, hero_data: Dictionary) -> void:
 			var kcol: Color = AccountStore.get_kyber_color(str(hero_data.get("kyber_id", "cobalt")))
 			_saber.blade_color = kcol
 			att.add_child(_saber)
-			_saber.set_ignited(true, true)
+			_saber.visible = _has_force
+			_saber.set_ignited(_has_force, true)
 
 			var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
 			if b_scene != null:
 				_blaster = b_scene.instantiate() as Node3D
 				_blaster.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-				_blaster.visible = false
+				_blaster.visible = not _has_force
 				att.add_child(_blaster)
 
 	_nameplate = Label3D.new()
@@ -75,10 +78,11 @@ func apply_net_state(pos: Vector3, yaw: float, _pitch: float, loco: StringName, 
 	if _animator != null:
 		_animator.update_locomotion(&"crouch_idle" if downed else loco)
 	if _saber != null:
-		_saber.visible = (weap == 0)
-		_saber.set_ignited(ignited and not downed)
+		var show_saber: bool = _has_force and (weap == 0)
+		_saber.visible = show_saber
+		_saber.set_ignited(show_saber and ignited and not downed)
 	if _blaster != null:
-		_blaster.visible = (weap == 1)
+		_blaster.visible = (not _has_force) or (weap == 1)
 	if _nameplate != null:
 		if downed:
 			_nameplate.text = "%s · Downed [Hold E]" % display_name

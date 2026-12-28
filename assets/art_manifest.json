@@ -57,6 +57,20 @@
       "license": "CC0-1.0",
       "copyrighted": false,
       "usage": "Modified into YT-1300 Corellian woven cabin rug PBR"
+    },
+    {
+      "id": "polyhaven:rough_linen",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Blended into cloth_tunic character PBR maps (hero & NPC robes/tunics)"
+    },
+    {
+      "id": "polyhaven:denmin_fabric_02",
+      "provider": "Poly Haven (via Sozai)",
+      "license": "CC0-1.0",
+      "copyrighted": false,
+      "usage": "Blended into woven trousers/poncho fabric weave detail for character PBR maps"
     }
   ],
   "assets": {
@@ -379,6 +393,27 @@
         "cockpit_console_panel",
         "capital_hull_greeble"
       ]
+    },
+    "assets/textures/characters/*": {
+      "source": "blender_5.3_numpy_pbr + sozai_cc0_blends",
+      "license": "CC0-1.0",
+      "type": "pbr_texture_pack",
+      "sets": [
+        "cloth_tunic",
+        "leather_worn",
+        "raider_armor",
+        "droid_painted"
+      ]
+    },
+    "assets/models/characters/npc_scout.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/characters/npc_raider.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
     }
   }
 }

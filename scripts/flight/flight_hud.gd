@@ -124,6 +124,8 @@ func play_hyperspace_effect(duration: float = 2.2) -> void:
 	if _hyperspace_mat == null:
 		return
 	AudioDirector.play_sfx("hyperspace_jump", -1.5, 0.0)
+	if GameSettings != null and not GameSettings.flash_effects_enabled:
+		return
 	_hyperspace_rect.visible = true
 	var tw := create_tween()
 	tw.tween_property(_hyperspace_mat, "shader_parameter/intensity", 1.0, 0.35).from(0.0)
@@ -698,8 +700,9 @@ func _on_telemetry(data: Dictionary) -> void:
 		var aoa: float = float(data.get("aoa_deg", 0.0))
 		_sim_status_lbl.text = "%s · %s · %s · VSI %+.1f · AoA %.0f°" % [g_txt, c_txt, mode_txt, vsi, aoa]
 	if _atmo_veil_rect != null and _atmo_veil_mat != null:
-		var veil: float = float(data.get("atmo_veil", 0.0))
-		var heat: float = float(data.get("reentry_heat", 0.0))
+		var flash_on: bool = (GameSettings == null or GameSettings.flash_effects_enabled)
+		var veil: float = float(data.get("atmo_veil", 0.0)) if flash_on else 0.0
+		var heat: float = float(data.get("reentry_heat", 0.0)) if flash_on else 0.0
 		_atmo_veil_rect.visible = (veil > 0.02 or heat > 0.02)
 		_atmo_veil_mat.set_shader_parameter("veil_intensity", veil)
 		_atmo_veil_mat.set_shader_parameter("reentry_heat", heat)

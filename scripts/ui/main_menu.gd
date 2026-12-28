@@ -51,6 +51,8 @@ var _customizer_panel: CharacterCustomizerPanel
 var _cr_tab_stats_btn: Button
 var _cr_tab_app_btn: Button
 var _cr_stats_scroll: ScrollContainer
+var _settings_overlay: ColorRect
+var _settings_panel: SettingsPanel
 
 
 func _ready() -> void:
@@ -213,6 +215,10 @@ func _build_ui() -> void:
 	var login_btn := _make_btn("Sign in to Holonet")
 	login_btn.pressed.connect(_on_sign_in_online)
 	_connect_section.add_child(login_btn)
+
+	var settings_btn := _make_btn("Settings")
+	settings_btn.pressed.connect(_open_settings)
+	_connect_section.add_child(settings_btn)
 
 	# ---- SECTION 2: Hero Roster + Launch ----
 	_roster_section = VBoxContainer.new()
@@ -450,6 +456,37 @@ func _build_ui() -> void:
 	_hero_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview_panel.add_child(_hero_preview)
 
+	# Quiet /unslop modal Settings overlay on Main Menu
+	_settings_overlay = ColorRect.new()
+	_settings_overlay.name = "MainMenuSettingsOverlay"
+	_settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.color = Color(0.03, 0.03, 0.035, 0.72)
+	_settings_overlay.visible = false
+	add_child(_settings_overlay)
+
+	var sc_center := CenterContainer.new()
+	sc_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.add_child(sc_center)
+
+	_settings_panel = SettingsPanel.new()
+	_settings_panel.closed.connect(_close_settings)
+	sc_center.add_child(_settings_panel)
+
+
+func _open_settings() -> void:
+	if _settings_overlay == null or _settings_panel == null:
+		return
+	_settings_panel.sync_from_settings()
+	_settings_overlay.visible = true
+	_settings_panel.grab_initial_focus()
+
+
+func _close_settings() -> void:
+	if _settings_overlay != null:
+		_settings_overlay.visible = false
+	if _offline_btn != null:
+		_offline_btn.grab_focus()
+
 
 func _set_error(msg: String) -> void:
 	_error_lbl.text = msg
@@ -552,14 +589,33 @@ func _rebuild_hero_list() -> void:
 	_sync_roster_preview()
 
 
+func _draft_has_force() -> bool:
+	var arch: String = _arch_opt.get_item_text(_arch_opt.selected) if _arch_opt != null else "Force Exile"
+	return HeroStats.dict_has_force_access({"archetype": arch, "attributes": _attr_vals, "force_rank": 0})
+
+
+func _sync_creator_force_state() -> void:
+	var hf: bool = _draft_has_force()
+	if _kyber_opt != null:
+		_kyber_opt.disabled = not hf
+		_kyber_opt.modulate.a = 1.0 if hf else 0.45
+		_kyber_opt.tooltip_text = "" if hf else "Lightsaber requires Force access (Force Exile or FOR 4+)"
+	if _customizer_panel != null:
+		_customizer_panel.set_has_force(hf)
+	if _hero_preview != null:
+		_hero_preview.set_has_force(hf)
+
+
 func _sync_roster_preview() -> void:
 	if _hero_preview == null:
 		return
 	var sel: Dictionary = _get_selected_hero()
 	if sel.is_empty():
 		_hero_preview.set_appearance(HeroAppearance.default_appearance())
+		_hero_preview.set_has_force(true)
 	else:
 		_hero_preview.set_appearance(HeroAppearance.sanitize(sel.get("appearance", null), str(sel.get("kyber_id", "cobalt"))))
+		_hero_preview.set_has_force(HeroStats.dict_has_force_access(sel))
 
 
 func _set_create_tab(show_appearance: bool) -> void:
@@ -618,6 +674,7 @@ func _apply_preset(preset_id: String) -> void:
 		_hero_preview.set_appearance(_draft_appearance)
 	_attr_vals = (p["attributes"] as Dictionary).duplicate(true)
 	_refresh_attr_ui()
+	_sync_creator_force_state()
 
 
 func _attr_points_remaining() -> int:
@@ -650,14 +707,17 @@ func _refresh_attr_ui() -> void:
 		if lbl != null:
 			lbl.text = str(int(_attr_vals.get(k, HeroStats.BASE_ATTR)))
 	var eng_lvl: int = HeroStats.compute_effective_eng_level(1, int(_attr_vals.get("int", 2)))
-	var fs: String = "Yes" if int(_attr_vals.get("for", 2)) >= 4 else "No"
+	var fs_bool: bool = _draft_has_force()
+	var fs: String = "Yes (Lightsaber)" if fs_bool else "No (Blaster only)"
 	var hp_est: int = 80 + int(_attr_vals.get("vit", 2)) * 15
-	_attr_preview_lbl.text = "HP %d · Eng Lvl %d · Force sensitive: %s" % [hp_est, eng_lvl, fs]
+	_attr_preview_lbl.text = "HP %d · Eng Lvl %d · Force access: %s" % [hp_est, eng_lvl, fs]
+	_sync_creator_force_state()
 
 
 func _on_arch_selected(idx: int) -> void:
 	var arch: String = _arch_opt.get_item_text(idx)
 	_arch_desc_lbl.text = ARCHETYPE_PERKS.get(arch, "")
+	_sync_creator_force_state()
 
 
 func _on_confirm_create_hero() -> void:

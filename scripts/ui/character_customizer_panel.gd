@@ -22,6 +22,8 @@ var _preview: HeroPreviewViewport
 var _poncho_chk: CheckButton
 var _swatch_buttons: Dictionary = {}  # field -> Array[{key, btn}]
 var _style_buttons: Dictionary = {}   # style_key -> Button
+var _kyber_label: Label
+var _has_force: bool = true
 
 
 func _init(is_modal: bool = false) -> void:
@@ -104,7 +106,7 @@ func _build_ui() -> void:
 	_add_swatch_row(cols, "Outfit Primary", "outfit_primary", HeroAppearance.OUTFIT_PRIMARY_ORDER, HeroAppearance.OUTFIT_PRIMARY_SWATCHES)
 	_add_swatch_row(cols, "Outfit Accent / Poncho", "outfit_accent", HeroAppearance.OUTFIT_ACCENT_ORDER, HeroAppearance.OUTFIT_ACCENT_SWATCHES)
 	_add_swatch_row(cols, "Glove Leather (1P Hands)", "glove_color", HeroAppearance.GLOVE_ORDER, HeroAppearance.GLOVE_SWATCHES)
-	_add_swatch_row(cols, "Lightsaber Kyber", "kyber_id", HeroAppearance.KYBER_ORDER, HeroAppearance.KYBER_SWATCHES)
+	_kyber_label = _add_swatch_row(cols, "Lightsaber Kyber", "kyber_id", HeroAppearance.KYBER_ORDER, HeroAppearance.KYBER_SWATCHES)
 
 	_poncho_chk = CheckButton.new()
 	_poncho_chk.text = "Wear Frontier Poncho"
@@ -149,7 +151,7 @@ func _build_ui() -> void:
 		foot.add_child(save_btn)
 
 
-func _add_swatch_row(parent: VBoxContainer, label_text: String, field: String, order: PackedStringArray, table: Dictionary) -> void:
+func _add_swatch_row(parent: VBoxContainer, label_text: String, field: String, order: PackedStringArray, table: Dictionary) -> Label:
 	var lbl := Label.new()
 	lbl.text = label_text
 	lbl.add_theme_font_size_override("font_size", 11)
@@ -178,6 +180,7 @@ func _add_swatch_row(parent: VBoxContainer, label_text: String, field: String, o
 		row.add_child(btn)
 		list.append({"key": k_cap, "btn": btn, "col": col})
 	_swatch_buttons[field] = list
+	return lbl
 
 
 func _add_hair_style_row(parent: VBoxContainer) -> void:
@@ -222,6 +225,19 @@ func set_appearance(appearance_raw: Variant, emit_sig: bool = false) -> void:
 
 func get_appearance() -> Dictionary:
 	return _draft.duplicate(true)
+
+
+func set_has_force(has_force: bool) -> void:
+	_has_force = has_force
+	if _kyber_label != null:
+		_kyber_label.text = "Lightsaber Kyber" if has_force else "Lightsaber Kyber (requires Force access)"
+	if _swatch_buttons.has("kyber_id"):
+		for entry in _swatch_buttons["kyber_id"]:
+			var btn: Button = entry["btn"]
+			btn.disabled = not has_force
+			btn.modulate.a = 1.0 if has_force else 0.35
+	if _preview != null:
+		_preview.set_has_force(has_force)
 
 
 func set_preview_closeup(on: bool) -> void:

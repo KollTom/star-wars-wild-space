@@ -16,7 +16,10 @@ const SLIDE_SPEED: float = 13.8
 const SLIDE_DURATION: float = 0.62
 const SLIDE_STAMINA: float = 20.0
 const SLIDE_COOLDOWN: float = 0.85
-const MAX_STEP_HEIGHT: float = 0.42
+const MAX_STEP_HEIGHT: float = 0.58
+const CLIMB_UP_SPEED: float = 3.4
+const CLIMB_SHIMMY_SPEED: float = 2.4
+const CLIMB_WALL_OFFSET: float = 0.44
 const ROLL_SPEED: float = 11.8
 const JUMP_VEL: float = 7.4
 const DOUBLE_JUMP_VEL: float = 7.8
@@ -29,10 +32,13 @@ const PERFECT_DEFLECT_WINDOW: float = 0.26
 const COMBO_WINDOW: float = 0.52
 
 enum WeaponMode { LIGHTSABER = 0, BLASTER = 1 }
+enum ClimbState { NONE = 0, FREE_CLIMB = 1, LEDGE_HANG = 2, LEDGE_MANTLE = 3 }
 
 @export var mouse_sensitivity: float = 0.0024
+@export var max_step_height: float = MAX_STEP_HEIGHT
 
 var weapon_mode: WeaponMode = WeaponMode.LIGHTSABER
+var climb_state: ClimbState = ClimbState.NONE
 var is_first_person: bool = false
 var is_crouching: bool = false
 var is_rolling: bool = false
@@ -102,9 +108,19 @@ var _slide_strike_timer: float = 0.0
 var _slide_roll_rad: float = 0.0
 var _crouch_height_t: float = 0.0
 var _mantle_start: Vector3 = Vector3.ZERO
+var _mantle_mid: Vector3 = Vector3.ZERO
 var _mantle_end: Vector3 = Vector3.ZERO
 var _mantle_t: float = 0.0
-var _wall_climb_budget: float = 0.72
+var _mantle_dur: float = 0.44
+var _wall_climb_budget: float = 2.6
+var _climb_wall_normal: Vector3 = Vector3.FORWARD
+var _climb_wall_pos: Vector3 = Vector3.ZERO
+var _climb_ledge_top: Vector3 = Vector3.ZERO
+var _climb_regrab_cd: float = 0.0
+var _climb_weapon_holstered: bool = false
+var _climb_saved_weapon: WeaponMode = WeaponMode.LIGHTSABER
+var _climb_saved_ignited: bool = false
+var _climb_anim_state: StringName = &"climb_wall_idle"
 var _deflect_window_timer: float = 0.0
 var _attack_timer: float = 0.0
 var _attack_active_end: float = 0.0
@@ -142,7 +158,8 @@ var grapple_beam: MeshInstance3D
 
 func _ready() -> void:
 	_spawn_pos = global_position
-	floor_snap_length = 0.28
+	floor_snap_length = 0.32
+	floor_max_angle = deg_to_rad(52.0)
 	collision_layer = 1 << 1  # layer 2: player
 	collision_mask = (1 << 0) | (1 << 3)  # world + enemies
 
@@ -410,8 +427,30 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 	var raw_app: Variant = hero_data.get("appearance", null)
 	var sanitized_app: Dictionary = HeroAppearance.sanitize(raw_app, kyber_id)
 	apply_appearance(sanitized_app, false)
+	if has_force_access():
+		weapon_mode = WeaponMode.LIGHTSABER
+		if saber_3p != null:
+			saber_3p.set_ignited(true, true)
+		if fp_rig != null:
+			fp_rig.set_saber_ignited(true)
+	else:
+		weapon_mode = WeaponMode.BLASTER
+		if saber_3p != null:
+			saber_3p.set_ignited(false, true)
+		if fp_rig != null:
+			fp_rig.set_saber_ignited(false)
+	if fp_rig != null:
+		fp_rig.set_weapon_mode(int(weapon_mode))
+		fp_rig.set_blocking(false)
+	_sync_weapon_visibility()
 	_emit_ui_state()
 	_emit_progression_state()
+
+
+func has_force_access() -> bool:
+	if GameSettings != null and GameSettings.is_dev_unlock_active():
+		return true
+	return stats != null and stats.has_force_access()
 
 
 func apply_appearance(appearance_raw: Variant, persist: bool = true) -> void:
@@ -528,12 +567,16 @@ func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
 	is_rolling = false
 	is_mantling = false
 	is_climbing = false
+	climb_state = ClimbState.NONE
+	_climb_weapon_holstered = false
+	_climb_regrab_cd = 0.0
 	is_plunging = false
 	is_grappling = false
 	is_blocking = false
 	is_jetpacking = false
 	_sprint_exhausted = false
 	_step_cam_offset = 0.0
+	_sync_weapon_visibility()
 	if fp_rig != null:
 		fp_rig.set_blocking(false)
 	visible = true
@@ -632,12 +675,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func switch_weapon(new_mode: WeaponMode) -> void:
+	if new_mode == WeaponMode.LIGHTSABER and not has_force_access():
+		GameEvents.toast_message.emit("Only Force-sensitive heroes can wield a lightsaber")
+		new_mode = WeaponMode.BLASTER
 	if weapon_mode == new_mode:
 		_sync_weapon_visibility()
 		return
 	weapon_mode = new_mode
 	is_blocking = false
-	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER)
+	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access()
 	_sync_weapon_visibility()
 	if use_saber and saber_3p != null and saber_3p.ignited and animator != null:
 		animator.play_action_oneshot(&"saber_ignite")
@@ -648,21 +694,25 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 
 
 func _sync_weapon_visibility() -> void:
-	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER)
+	var holstered: bool = _climb_weapon_holstered
+	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered
+	var show_blaster: bool = (weapon_mode == WeaponMode.BLASTER or not has_force_access()) and not holstered
 	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and _custom_weapon_mesh != null
-	var show_custom_blaster: bool = (not use_saber) and _custom_weapon_kind == "blaster" and _custom_weapon_mesh != null
+	var show_custom_blaster: bool = show_blaster and _custom_weapon_kind == "blaster" and _custom_weapon_mesh != null
 	if saber_3p != null:
 		saber_3p.visible = use_saber
 		if saber_3p.hilt_node != null:
 			saber_3p.hilt_node.visible = not show_custom_saber
 	if blaster_3p != null:
-		blaster_3p.visible = (not use_saber) and not show_custom_blaster
+		blaster_3p.visible = show_blaster and not show_custom_blaster
 	if _custom_weapon_mesh != null:
 		_custom_weapon_mesh.visible = show_custom_saber or show_custom_blaster
 
 
 func toggle_saber_ignition() -> void:
-	if saber_3p == null:
+	if saber_3p == null or not has_force_access():
+		if not has_force_access():
+			GameEvents.toast_message.emit("No Force access — lightsaber unavailable")
 		return
 	var next: bool = not saber_3p.ignited
 	saber_3p.set_ignited(next)
@@ -697,7 +747,7 @@ func _ground_clearance() -> float:
 
 
 func trigger_aerial_plunge() -> bool:
-	if is_plunging or is_downed or is_rolling or is_mantling or weapon_mode != WeaponMode.LIGHTSABER:
+	if is_plunging or is_downed or is_rolling or is_mantling or weapon_mode != WeaponMode.LIGHTSABER or not has_force_access():
 		return false
 	if saber_3p != null and not saber_3p.ignited:
 		saber_3p.set_ignited(true)
@@ -782,7 +832,7 @@ func _execute_plunge_impact() -> void:
 
 
 func queue_saber_attack() -> void:
-	if is_rolling:
+	if is_rolling or not has_force_access():
 		return
 	if _attack_timer > 0.08:
 		_queued_attack = true
@@ -884,7 +934,7 @@ func get_aim_point(max_dist: float = 120.0) -> Vector3:
 
 
 func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
-	if weapon_mode != WeaponMode.LIGHTSABER or saber_3p == null or not saber_3p.ignited:
+	if not has_force_access() or weapon_mode != WeaponMode.LIGHTSABER or saber_3p == null or not saber_3p.ignited:
 		return false
 	if not is_blocking and _deflect_window_timer <= 0.0:
 		return false
@@ -986,6 +1036,9 @@ func fire_blaster() -> void:
 
 
 func trigger_force_push() -> void:
+	if not has_force_access():
+		GameEvents.toast_message.emit("Force Push requires Force sensitivity")
+		return
 	if _force_cooldown > 0.0 or stamina < 20.0:
 		return
 	_force_cooldown = 1.15
@@ -1084,6 +1137,9 @@ func grant_force_xp(amount: int) -> void:
 
 
 func try_saber_throw() -> bool:
+	if not has_force_access():
+		GameEvents.toast_message.emit("Saber Throw requires Force sensitivity")
+		return false
 	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
 	if not bool(fspec["saber_throw"]):
 		GameEvents.toast_message.emit("Train at a Force Shrine (Rank 4) for Saber Throw")
@@ -1157,9 +1213,12 @@ func _release_grapple() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	rotation.y = _yaw
+	if climb_state == ClimbState.NONE:
+		rotation.y = _yaw
 
 	# Timers
+	if _climb_regrab_cd > 0.0:
+		_climb_regrab_cd = maxf(0.0, _climb_regrab_cd - delta)
 	if _slide_cooldown > 0.0:
 		_slide_cooldown = maxf(0.0, _slide_cooldown - delta)
 	if _slide_chain_timer > 0.0:
@@ -1236,16 +1295,25 @@ func _physics_process(delta: float) -> void:
 	elif not is_sliding and can_stand:
 		is_crouching = false
 
-	if is_mantling:
-		_mantle_t = minf(1.0, _mantle_t + delta / 0.30)
-		var arc_y: float = sin(_mantle_t * PI) * 0.28
-		global_position = _mantle_start.lerp(_mantle_end, smoothstep(0.0, 1.0, _mantle_t)) + Vector3(0.0, arc_y, 0.0)
-		velocity = Vector3.ZERO
-		if _mantle_t >= 1.0:
-			is_mantling = false
-			double_jump_available = true
+	if is_mantling or climb_state == ClimbState.LEDGE_MANTLE:
+		_tick_ledge_mantle(delta)
 		_update_body_height_and_cam(delta)
 		_tick_coop_sync(delta)
+		_update_locomotion_anim(0.0, false)
+		return
+
+	if climb_state == ClimbState.LEDGE_HANG:
+		_tick_ledge_hang(delta)
+		_update_body_height_and_cam(delta)
+		_tick_coop_sync(delta)
+		_update_locomotion_anim(0.0, false)
+		return
+
+	if climb_state == ClimbState.FREE_CLIMB:
+		_tick_free_climb(delta)
+		_update_body_height_and_cam(delta)
+		_tick_coop_sync(delta)
+		_update_locomotion_anim(0.0, false)
 		return
 
 	if is_grappling:
@@ -1313,7 +1381,7 @@ func _physics_process(delta: float) -> void:
 		# Jump / Force Double Jump / Wall-Climb / Ledge-Mantle / Jetpack Flight
 		if is_on_floor():
 			is_climbing = false
-			_wall_climb_budget = 0.72
+			_wall_climb_budget = 2.6
 			double_jump_available = true
 			jetpack_fuel = minf(max_jetpack_fuel, jetpack_fuel + 36.0 * delta)
 			is_jetpacking = false
@@ -1322,16 +1390,16 @@ func _physics_process(delta: float) -> void:
 				AudioDirector.play_sfx("jump_whoosh", -4.0, 0.05)
 				if animator != null:
 					animator.play_fullbody_override(&"jump_start", 0.25)
+			elif (not studio_open) and Input.is_action_pressed("move_forward") and _climb_regrab_cd <= 0.0 and stamina >= 12.0:
+				# Pressing forward into a ledge/waist-high wall while jumping or running next to climbable face is handled in air;
+				# allow immediate Space-grab while airborne or explicit mantle trigger below.
+				pass
 		else:
 			var want_climb: bool = (not studio_open) and Input.is_action_pressed("jump") and Input.is_action_pressed("move_forward")
-			if want_climb and try_ledge_mantle():
+			if want_climb and _climb_regrab_cd <= 0.0 and try_ledge_mantle():
 				return
-			elif want_climb and _wall_climb_budget > 0.0 and stamina > 6.0 and _has_wall_ahead(0.78):
-				is_climbing = true
-				is_jetpacking = false
-				_wall_climb_budget = maxf(0.0, _wall_climb_budget - delta)
-				spend_stamina(26.0 * delta)
-				velocity.y = 5.6
+			elif want_climb and _climb_regrab_cd <= 0.0 and _wall_climb_budget > 0.0 and stamina > 6.0 and try_enter_climb():
+				return
 			else:
 				is_climbing = false
 				var has_djump: bool = bool(ForceTraining.get_rank_spec(stats.force_rank)["double_jump"])
@@ -1772,18 +1840,24 @@ func _update_locomotion_anim(h_speed: float, sprinting: bool) -> void:
 	if animator == null:
 		return
 	var target: StringName = &"idle_unarmed"
-	if not is_on_floor():
+	if climb_state == ClimbState.LEDGE_MANTLE or is_mantling:
+		target = &"ledge_mantle"
+	elif climb_state == ClimbState.LEDGE_HANG:
+		target = &"ledge_hang"
+	elif climb_state == ClimbState.FREE_CLIMB:
+		target = _climb_anim_state
+	elif not is_on_floor():
 		target = &"jetpack_hover" if is_jetpacking else &"fall"
 	elif is_crouching:
 		target = &"crouch_walk" if h_speed > 0.6 else &"crouch_idle"
-	elif weapon_mode == WeaponMode.LIGHTSABER and saber_3p != null and saber_3p.ignited:
+	elif weapon_mode == WeaponMode.LIGHTSABER and has_force_access() and saber_3p != null and saber_3p.ignited:
 		if is_blocking:
 			target = &"saber_block_idle"
 		elif h_speed > 1.2:
 			target = &"saber_run_hold"
 		else:
 			target = &"saber_idle_hold"
-	elif weapon_mode == WeaponMode.BLASTER:
+	elif weapon_mode == WeaponMode.BLASTER or not has_force_access():
 		target = &"run_unarmed" if h_speed > 1.4 else &"blaster_idle_aim"
 	else:
 		if sprinting and h_speed > 5.0:
@@ -1806,12 +1880,14 @@ func _process(delta: float) -> void:
 			cam_1p.position = bob_pos
 			cam_1p.rotation = Vector3(kick.x, 0.0, kick.y + bob_roll)
 
-	# Dynamic FOV kick on sprint / slide / jetpack / grapple
-	var target_fov_3p: float = 68.0 + (10.0 if is_sliding else (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
-	var target_fov_1p: float = 76.0 + (11.0 if is_sliding else (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
+	# Dynamic FOV kick on sprint / slide / jetpack / grapple (driven by GameSettings.fov_deg!)
+	var base_fov_1p: float = GameSettings.fov_deg if GameSettings != null else 76.0
+	var base_fov_3p: float = clampf(base_fov_1p - 8.0, 56.0, 97.0)
+	var target_fov_3p: float = base_fov_3p + (10.0 if is_sliding else (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
+	var target_fov_1p: float = base_fov_1p + (11.0 if is_sliding else (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
 	if is_blocking and weapon_mode == WeaponMode.BLASTER:
-		target_fov_3p = 54.0
-		target_fov_1p = 58.0
+		target_fov_3p = base_fov_3p - 14.0
+		target_fov_1p = base_fov_1p - 18.0
 	var t_fov: float = 1.0 - exp(-8.0 * delta)
 	if cam_3p != null:
 		cam_3p.fov = lerpf(cam_3p.fov, target_fov_3p, t_fov)
@@ -1823,8 +1899,9 @@ func _process(delta: float) -> void:
 		head_pivot.rotation.x = _pitch
 		head_pivot.rotation.z = _slide_roll_rad
 
-	# Trauma camera shake (real-time decay so shake stays fluid during hit-stop!)
-	if _trauma > 0.0:
+	# Trauma camera shake (real-time decay so shake stays fluid during hit-stop; respects accessibility toggle!)
+	var shake_on: bool = (GameSettings == null or GameSettings.camera_shake_enabled)
+	if _trauma > 0.0 and shake_on:
 		var real_dt: float = delta / maxf(Engine.time_scale, 0.0001)
 		_trauma = maxf(0.0, _trauma - 1.8 * real_dt)
 		_shake_time += real_dt * 34.0
@@ -1841,6 +1918,8 @@ func _process(delta: float) -> void:
 			cam_1p.h_offset = offset.x * 0.5
 			cam_1p.v_offset = offset.y * 0.5
 	else:
+		if not shake_on:
+			_trauma = 0.0
 		if cam_3p != null:
 			cam_3p.h_offset = 0.0
 			cam_3p.v_offset = 0.0
@@ -1896,35 +1975,41 @@ func _end_slide() -> void:
 
 
 func _try_stair_step_up(delta: float) -> void:
-	if not is_on_floor() or is_rolling or is_mantling or is_plunging or is_climbing:
+	if not is_on_floor() or is_rolling or is_mantling or is_plunging or is_climbing or climb_state != ClimbState.NONE:
 		return
 	var h_vel := Vector3(velocity.x, 0.0, velocity.z)
-	if h_vel.length_squared() < 0.08:
+	if h_vel.length_squared() < 0.05:
 		return
 	var motion: Vector3 = h_vel * maxf(delta, 0.016)
 	var col_ahead := KinematicCollision3D.new()
 	if not test_move(global_transform, motion, col_ahead):
 		return
-	# Only step over near-vertical risers below MAX_STEP_HEIGHT
-	if absf(col_ahead.get_normal().y) >= 0.45:
+	# Step over curbs, risers, ship boarding ramps, and low steps cleanly
+	if absf(col_ahead.get_normal().y) >= 0.78:
 		return
-	var step_up_xf: Transform3D = global_transform
-	if test_move(step_up_xf, Vector3(0.0, MAX_STEP_HEIGHT, 0.0)):
-		return
-	step_up_xf.origin.y += MAX_STEP_HEIGHT
-	var fwd_extra: Vector3 = h_vel.normalized() * maxf(motion.length() + 0.14, 0.24)
-	if test_move(step_up_xf, fwd_extra):
-		return
-	step_up_xf.origin += fwd_extra
-	var col_down := KinematicCollision3D.new()
-	if not test_move(step_up_xf, Vector3(0.0, -(MAX_STEP_HEIGHT + 0.08), 0.0), col_down):
-		return
-	if col_down.get_normal().y < 0.70:
-		return
-	var rise: float = MAX_STEP_HEIGHT + col_down.get_travel().y
-	if rise > 0.03 and rise <= MAX_STEP_HEIGHT + 0.02:
-		global_position.y += rise
-		_step_cam_offset = clampf(_step_cam_offset - rise, -MAX_STEP_HEIGHT, 0.0)
+	var fwd_dir: Vector3 = h_vel.normalized()
+	var fwd_extra: Vector3 = fwd_dir * maxf(motion.length() + 0.18, 0.28)
+	var probe_heights: Array[float] = [0.20, 0.38, max_step_height]
+	for sh in probe_heights:
+		if sh > max_step_height + 0.001:
+			continue
+		var step_up_xf: Transform3D = global_transform
+		if test_move(step_up_xf, Vector3(0.0, sh, 0.0)):
+			continue
+		step_up_xf.origin.y += sh
+		if test_move(step_up_xf, fwd_extra):
+			continue
+		step_up_xf.origin += fwd_extra
+		var col_down := KinematicCollision3D.new()
+		if not test_move(step_up_xf, Vector3(0.0, -(sh + 0.12), 0.0), col_down):
+			continue
+		if col_down.get_normal().y < 0.55:
+			continue
+		var rise: float = sh + col_down.get_travel().y
+		if rise > 0.025 and rise <= max_step_height + 0.02:
+			global_position.y += rise
+			_step_cam_offset = clampf(_step_cam_offset - rise, -max_step_height, 0.0)
+			return
 
 
 func _update_body_height_and_cam(delta: float) -> void:
@@ -1950,80 +2035,307 @@ func _has_ceiling_above() -> bool:
 	return not space.intersect_ray(q).is_empty()
 
 
-func _has_wall_ahead(dist: float = 0.78) -> bool:
+func _holster_for_climb() -> void:
+	if _climb_weapon_holstered:
+		return
+	_climb_weapon_holstered = true
+	_climb_saved_weapon = weapon_mode
+	_climb_saved_ignited = saber_3p != null and saber_3p.ignited
+	is_blocking = false
+	if saber_3p != null:
+		saber_3p.set_ignited(false, true)
+	if fp_rig != null:
+		fp_rig.set_saber_ignited(false)
+		fp_rig.visible = false
+	_sync_weapon_visibility()
+
+
+func _unholster_after_climb() -> void:
+	if not _climb_weapon_holstered:
+		return
+	_climb_weapon_holstered = false
+	if _climb_saved_weapon == WeaponMode.LIGHTSABER and has_force_access():
+		if saber_3p != null and _climb_saved_ignited:
+			saber_3p.set_ignited(true, true)
+		if fp_rig != null:
+			fp_rig.set_saber_ignited(_climb_saved_ignited)
+	if fp_rig != null:
+		fp_rig.visible = is_first_person
+	_sync_weapon_visibility()
+
+
+func _probe_climb_wall(dist: float = 0.92, y_offset: float = 1.15) -> Dictionary:
 	if not is_inside_tree():
-		return false
+		return {}
 	var fwd: Vector3 = -global_basis.z
 	fwd.y = 0.0
 	if fwd.length_squared() < 0.001:
-		return false
+		return {}
 	fwd = fwd.normalized()
 	var space := get_world_3d().direct_space_state
-	var origin: Vector3 = global_position + Vector3(0.0, 1.15, 0.0)
+	var origin: Vector3 = global_position + Vector3(0.0, y_offset, 0.0)
 	var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * dist)
 	q.collision_mask = 1 << 0
 	q.exclude = [get_rid()]
 	var hit: Dictionary = space.intersect_ray(q)
-	return not hit.is_empty() and absf((hit["normal"] as Vector3).y) < 0.35
+	if hit.is_empty():
+		return {}
+	var wn: Vector3 = hit["normal"]
+	if absf(wn.y) >= 0.38:
+		return {}
+	return hit
 
 
-func try_ledge_mantle() -> bool:
-	if is_mantling or is_downed or not is_inside_tree() or stamina < 8.0:
-		return false
-	var fwd: Vector3 = -global_basis.z
-	fwd.y = 0.0
-	if fwd.length_squared() < 0.001:
-		return false
-	fwd = fwd.normalized()
+func _probe_ledge_above(wall_hit: Dictionary) -> Dictionary:
+	if wall_hit.is_empty() or not is_inside_tree():
+		return {}
+	var wn: Vector3 = wall_hit["normal"]
+	wn.y = 0.0
+	if wn.length_squared() < 0.001:
+		return {}
+	wn = wn.normalized()
+	var hit_p: Vector3 = wall_hit["position"]
 	var space := get_world_3d().direct_space_state
 	var excl: Array[RID] = [get_rid()]
-
-	# 1. Chest ray finds vertical wall face ahead
-	var chest_orig: Vector3 = global_position + Vector3(0.0, 1.15, 0.0)
-	var q_wall := PhysicsRayQueryParameters3D.create(chest_orig, chest_orig + fwd * 0.80)
-	q_wall.collision_mask = 1 << 0
-	q_wall.exclude = excl
-	var wall_hit: Dictionary = space.intersect_ray(q_wall)
-	if wall_hit.is_empty():
-		return false
-	var wn: Vector3 = wall_hit["normal"]
-	if absf(wn.y) >= 0.35:
-		return false
-
-	# 2. Overhead clearance ray confirms wall stops below head+reach
-	var head_orig: Vector3 = global_position + Vector3(0.0, 2.45, 0.0)
-	var q_clear := PhysicsRayQueryParameters3D.create(head_orig, head_orig + fwd * 0.85)
+	# Verify overhead wall face ends above chest/head
+	var q_clear := PhysicsRayQueryParameters3D.create(
+		Vector3(global_position.x, global_position.y + 2.48, global_position.z),
+		Vector3(global_position.x, global_position.y + 2.48, global_position.z) - wn * 1.05
+	)
 	q_clear.collision_mask = 1 << 0
 	q_clear.exclude = excl
 	if not space.intersect_ray(q_clear).is_empty():
-		return false
-
-	# 3. Downward ray finds exact ledge top surface
-	var hit_p: Vector3 = wall_hit["position"]
-	var down_orig: Vector3 = (hit_p - wn * 0.42) + Vector3(0.0, 1.45, 0.0)
-	var q_down := PhysicsRayQueryParameters3D.create(down_orig, down_orig + Vector3(0.0, -1.65, 0.0))
+		return {}
+	# Downward ray finds top surface of the ledge
+	var down_orig: Vector3 = (hit_p - wn * 0.44) + Vector3(0.0, 1.55, 0.0)
+	var q_down := PhysicsRayQueryParameters3D.create(down_orig, down_orig + Vector3(0.0, -1.85, 0.0))
 	q_down.collision_mask = 1 << 0
 	q_down.exclude = excl
 	var top_hit: Dictionary = space.intersect_ray(q_down)
 	if top_hit.is_empty():
-		return false
+		return {}
 	var ledge_top: Vector3 = top_hit["position"]
-	if (top_hit["normal"] as Vector3).y < 0.72:
-		return false
-	# 4. Headroom check above ledge top
-	var q_room := PhysicsRayQueryParameters3D.create(ledge_top + Vector3(0.0, 0.15, 0.0), ledge_top + Vector3(0.0, 1.85, 0.0))
+	if (top_hit["normal"] as Vector3).y < 0.68:
+		return {}
+	# Verify standing headroom on the ledge
+	var q_room := PhysicsRayQueryParameters3D.create(ledge_top + Vector3(0.0, 0.16, 0.0), ledge_top + Vector3(0.0, 1.88, 0.0))
 	q_room.collision_mask = 1 << 0
 	q_room.exclude = excl
 	if not space.intersect_ray(q_room).is_empty():
-		return false
+		return {}
+	return {"position": ledge_top, "normal": top_hit["normal"], "wall_normal": wn}
 
-	spend_stamina(8.0)
+
+func _has_wall_ahead(dist: float = 0.78) -> bool:
+	return not _probe_climb_wall(dist, 1.15).is_empty()
+
+
+func try_enter_climb() -> bool:
+	if is_downed or is_mantling or _climb_regrab_cd > 0.0 or stamina < 6.0 or _wall_climb_budget <= 0.0:
+		return false
+	var wall_hit: Dictionary = _probe_climb_wall(0.95, 1.15)
+	if wall_hit.is_empty():
+		return false
+	_climb_wall_normal = Vector3((wall_hit["normal"] as Vector3).x, 0.0, (wall_hit["normal"] as Vector3).z).normalized()
+	_climb_wall_pos = wall_hit["position"]
+	_holster_for_climb()
+	is_climbing = true
+	is_jetpacking = false
+	velocity = Vector3.ZERO
+	_snap_to_climb_wall()
+	# If lip is immediately overhead, drop cleanly into LEDGE_HANG first!
+	var ledge: Dictionary = _probe_ledge_above(wall_hit)
+	if not ledge.is_empty():
+		_climb_ledge_top = ledge["position"]
+		climb_state = ClimbState.LEDGE_HANG
+		_climb_anim_state = &"ledge_hang"
+	else:
+		climb_state = ClimbState.FREE_CLIMB
+		_climb_anim_state = &"climb_wall_idle"
+	AudioDirector.play_sfx("footstep_sand", -4.0, 0.08, 0.85)
+	return true
+
+
+func _snap_to_climb_wall() -> void:
+	var target_xz: Vector3 = _climb_wall_pos + _climb_wall_normal * CLIMB_WALL_OFFSET
+	global_position.x = target_xz.x
+	global_position.z = target_xz.z
+	rotation.y = atan2(_climb_wall_normal.x, _climb_wall_normal.z)
+
+
+func _exit_climb(kick_away: bool = false) -> void:
+	climb_state = ClimbState.NONE
+	is_climbing = false
+	is_mantling = false
+	_climb_regrab_cd = 0.28
+	_yaw = rotation.y
+	_unholster_after_climb()
+	if kick_away:
+		velocity = _climb_wall_normal * 4.8 + Vector3(0.0, 6.8, 0.0)
+		double_jump_available = true
+		AudioDirector.play_sfx("jump_whoosh", -2.5, 0.05, 1.08)
+		if animator != null:
+			animator.play_fullbody_override(&"jump_start", 0.25)
+
+
+func _tick_free_climb(delta: float) -> void:
+	if is_downed or stamina <= 1.0 or _wall_climb_budget <= 0.0:
+		_exit_climb(false)
+		return
+	var iv: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if Input.is_action_just_pressed("crouch"):
+		_exit_climb(false)
+		return
+	if Input.is_action_just_pressed("jump") and iv.y > 0.2:
+		_exit_climb(true)
+		return
+
+	# Wall-plane axes: right along wall surface, up vertical
+	var right_axis: Vector3 = Vector3.UP.cross(_climb_wall_normal).normalized()
+	var move_v: Vector3 = Vector3.UP * (-iv.y * CLIMB_UP_SPEED) + right_axis * (iv.x * CLIMB_SHIMMY_SPEED)
+	var moving: bool = move_v.length_squared() > 0.04
+	if moving:
+		spend_stamina(18.0 * delta)
+		_wall_climb_budget = maxf(0.0, _wall_climb_budget - delta * 0.65)
+	else:
+		spend_stamina(4.0 * delta)
+
+	# Keep facing and snapped to wall plane
+	var space := get_world_3d().direct_space_state
+	var probe_orig: Vector3 = global_position + Vector3(0.0, 1.15, 0.0) + move_v * delta
+	var q_wall := PhysicsRayQueryParameters3D.create(probe_orig, probe_orig - _climb_wall_normal * 1.18)
+	q_wall.collision_mask = 1 << 0
+	q_wall.exclude = [get_rid()]
+	var wall_hit: Dictionary = space.intersect_ray(q_wall)
+	if wall_hit.is_empty():
+		# Check if climbing past the top lip -> hang/mantle!
+		var lip_check := _probe_climb_wall(1.1, 0.55)
+		if not lip_check.is_empty():
+			var ledge := _probe_ledge_above(lip_check)
+			if not ledge.is_empty():
+				_climb_ledge_top = ledge["position"]
+				climb_state = ClimbState.LEDGE_HANG
+				_climb_anim_state = &"ledge_hang"
+				return
+		_exit_climb(false)
+		return
+	var wn: Vector3 = wall_hit["normal"]
+	if absf(wn.y) >= 0.42:
+		_exit_climb(false)
+		return
+	_climb_wall_normal = Vector3(wn.x, 0.0, wn.z).normalized()
+	_climb_wall_pos = wall_hit["position"]
+	if iv.y < -0.2:
+		var ledge_up := _probe_ledge_above(wall_hit)
+		if not ledge_up.is_empty():
+			var top_y: float = (ledge_up["position"] as Vector3).y
+			if top_y - global_position.y <= 1.75:
+				_climb_ledge_top = ledge_up["position"]
+				climb_state = ClimbState.LEDGE_HANG
+				_climb_anim_state = &"ledge_hang"
+				if Input.is_action_pressed("move_forward"):
+					_begin_ledge_mantle(_climb_ledge_top)
+				return
+	velocity = move_v
+	move_and_slide()
+	if is_on_floor() and iv.y > 0.25:
+		_exit_climb(false)
+		return
+	_snap_to_climb_wall()
+	if absf(iv.x) > absf(iv.y) and absf(iv.x) > 0.15:
+		_climb_anim_state = &"climb_shimmy_right" if iv.x > 0.0 else &"climb_shimmy_left"
+	elif absf(iv.y) > 0.15:
+		_climb_anim_state = &"climb_wall_up"
+	else:
+		_climb_anim_state = &"climb_wall_idle"
+
+
+func _tick_ledge_hang(delta: float) -> void:
+	if is_downed or stamina <= 1.0:
+		_exit_climb(false)
+		return
+	velocity = Vector3.ZERO
+	spend_stamina(3.5 * delta)
+	# Hang pose puts hands at ledge top
+	global_position.y = lerpf(global_position.y, _climb_ledge_top.y - 1.56, 1.0 - exp(-16.0 * delta))
+	_snap_to_climb_wall()
+	_climb_anim_state = &"ledge_hang"
+	var iv: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if Input.is_action_just_pressed("crouch") or iv.y > 0.55:
+		_exit_climb(false)
+		return
+	if Input.is_action_just_pressed("jump") or iv.y < -0.35:
+		_begin_ledge_mantle(_climb_ledge_top)
+		return
+	if absf(iv.x) > 0.25:
+		var right_axis: Vector3 = Vector3.UP.cross(_climb_wall_normal).normalized()
+		var shim_step: Vector3 = right_axis * (iv.x * CLIMB_SHIMMY_SPEED * 0.72 * delta)
+		var q_check := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3(0.0, 1.15, 0.0) + shim_step,
+			global_position + Vector3(0.0, 1.15, 0.0) + shim_step - _climb_wall_normal * 1.15
+		)
+		q_check.collision_mask = 1 << 0
+		q_check.exclude = [get_rid()]
+		var wh: Dictionary = get_world_3d().direct_space_state.intersect_ray(q_check)
+		if not wh.is_empty() and not _probe_ledge_above(wh).is_empty():
+			_climb_wall_pos = wh["position"]
+			_climb_anim_state = &"climb_shimmy_right" if iv.x > 0.0 else &"climb_shimmy_left"
+
+
+func _begin_ledge_mantle(ledge_top: Vector3) -> void:
+	_holster_for_climb()
 	is_climbing = false
 	is_mantling = true
 	is_jetpacking = false
+	climb_state = ClimbState.LEDGE_MANTLE
 	_mantle_start = global_position
+	_mantle_mid = Vector3(global_position.x, ledge_top.y + 0.14, global_position.z)
 	_mantle_end = ledge_top + Vector3(0.0, 0.06, 0.0)
 	_mantle_t = 0.0
+	_mantle_dur = 0.44
 	velocity = Vector3.ZERO
+	_climb_anim_state = &"ledge_mantle"
+	if animator != null:
+		animator.play_fullbody_override(&"ledge_mantle", _mantle_dur)
 	AudioDirector.play_sfx("jump_whoosh", -3.0, 0.05, 0.90)
+
+
+func _tick_ledge_mantle(delta: float) -> void:
+	_mantle_t = minf(1.0, _mantle_t + delta / _mantle_dur)
+	# 2-phase cubic-eased climb-over curve: vertical pull-up -> forward vault onto ledge
+	if _mantle_t < 0.56:
+		var u: float = _mantle_t / 0.56
+		var e: float = 1.0 - pow(1.0 - u, 3.0)
+		global_position = _mantle_start.lerp(_mantle_mid, e)
+		_step_cam_offset = lerpf(_step_cam_offset, -0.14, 1.0 - exp(-10.0 * delta))
+	else:
+		var u: float = (_mantle_t - 0.56) / 0.44
+		var e: float = smoothstep(0.0, 1.0, u)
+		global_position = _mantle_mid.lerp(_mantle_end, e)
+		_step_cam_offset = lerpf(_step_cam_offset, 0.0, 1.0 - exp(-12.0 * delta))
+	velocity = Vector3.ZERO
+	if _mantle_t >= 1.0:
+		is_mantling = false
+		is_climbing = false
+		climb_state = ClimbState.NONE
+		double_jump_available = true
+		_wall_climb_budget = 2.6
+		_yaw = rotation.y
+		_unholster_after_climb()
+
+
+func try_ledge_mantle() -> bool:
+	if is_mantling or climb_state == ClimbState.LEDGE_MANTLE or is_downed or not is_inside_tree() or stamina < 8.0:
+		return false
+	var wall_hit: Dictionary = _probe_climb_wall(0.92, 1.15)
+	if wall_hit.is_empty():
+		return false
+	var ledge: Dictionary = _probe_ledge_above(wall_hit)
+	if ledge.is_empty():
+		return false
+	_climb_wall_normal = ledge["wall_normal"]
+	_climb_wall_pos = wall_hit["position"]
+	_climb_ledge_top = ledge["position"]
+	spend_stamina(8.0)
+	_begin_ledge_mantle(_climb_ledge_top)
 	return true

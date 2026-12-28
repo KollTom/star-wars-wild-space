@@ -476,7 +476,8 @@ func _build_ground_and_outposts() -> void:
 	# TIER 1 (Upper Northwest Overlook Terrace, Y = +2.4m, overlooking bazaar & landing pad — concept_05!)
 	_add_solid_box(Vector3(16.0, 2.4, 14.0), Vector3(-13.0, 1.2, -13.5), adobe_mat)
 	_add_solid_box(Vector3(16.4, 0.22, 14.4), Vector3(-13.0, 2.42, -13.5), paver_mat)
-	_add_staircase(Vector3(-3.8, 0.0, -7.5), Vector3(-1.0, 0.0, 0.0), 3.4, 2.4, 4.2, 8, paver_mat, wood_mat, adobe_mat)
+	# Start at X=-0.8 so the 4.2m run lands flush at the Tier 1 east lip (X=-5.0), ZERO clipping into Tier 1 block!
+	_add_staircase(Vector3(-0.8, 0.0, -8.0), Vector3(-1.0, 0.0, 0.0), 3.4, 2.4, 4.2, 8, paver_mat, wood_mat, adobe_mat)
 	_add_terrace_railing(Vector3(-5.1, 2.48, -19.8), Vector3(-5.1, 2.48, -10.2), adobe_mat, wood_mat)
 	_add_terrace_railing(Vector3(-20.2, 2.48, -6.8), Vector3(-7.6, 2.48, -6.8), adobe_mat, wood_mat)
 
@@ -604,15 +605,15 @@ func _place_architecture_and_props() -> void:
 	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(11.2, 0.0, -10.8), 75.0, "East Quarter Locker", "locker", pbr_cb)
 	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(11.0, 0.0, -1.5), 96.0, "Merchant Quarters Chest", "locker", pbr_cb)
 
-	# Ornate Carved Masonry Archways framing the bazaar & upper stairs (concept_05!)
-	_place_glb(BASE + "terrace_arch_gate.glb", Vector3(0.5, 0.0, -9.2), 0.0, Vector3.ONE, true, false)
+	# Ornate Carved Masonry Archways framing the bazaar & upper stairs (moved north gate clear of Staircase 1!)
+	_place_glb(BASE + "terrace_arch_gate.glb", Vector3(1.2, 0.0, -11.4), 0.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "terrace_arch_gate.glb", Vector3(-5.2, 0.0, 8.8), 52.0, Vector3(0.92, 0.92, 0.92), true, false)
 	# Stratified Canyon Arch & Towering Monolithic Mesas pushed cleanly behind north skirmish courtyard
 	_place_glb(BASE + "canyon_arch_and_mesas.glb", Vector3(0.0, 0.0, -23.5), 0.0, Vector3(1.12, 1.12, 1.12), true, false)
-	# Richly Stocked Bazaar Market Stalls (upper terrace stall moved OFF the Tier 1 staircase landing!)
+	# Richly Stocked Bazaar Market Stalls (Black-Market booth moved cleanly clear of SW archway & stairs!)
 	_place_glb(BASE + "market_stall.glb", Vector3(5.2, 0.0, 6.2), 140.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "market_stall.glb", Vector3(7.4, 0.0, 1.4), 96.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "market_stall.glb", Vector3(-5.8, 0.0, 10.6), -38.0, Vector3.ONE, true, false)
+	_place_glb(BASE + "market_stall.glb", Vector3(-10.2, 0.0, 12.2), -18.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "market_stall.glb", Vector3(-11.4, 2.48, -17.6), 12.0, Vector3(0.95, 0.95, 0.95), true, false)
 	# Interactive Moisture Vaporators
 	_vaporator_positions = [Vector3(11.5, 0.0, -14.8), Vector3(-18.5, 0.0, -24.0)]
@@ -663,9 +664,9 @@ func _build_catenary_lanterns_and_godrays() -> void:
 	bulb_mat.emission_energy_multiplier = 3.6
 
 	var spans := [
-		[Vector3(-8.4, 5.8, -2.5), Vector3(0.5, 5.2, -9.2), 1.35, 7],
+		[Vector3(-8.4, 5.8, -2.5), Vector3(1.2, 5.2, -11.4), 1.35, 7],
 		[Vector3(-8.4, 5.8, 5.5), Vector3(-5.2, 4.9, 8.8), 0.95, 5],
-		[Vector3(0.5, 5.2, -9.2), Vector3(7.6, 5.6, -9.8), 1.10, 6],
+		[Vector3(1.2, 5.2, -11.4), Vector3(7.6, 5.6, -9.8), 1.10, 6],
 		[Vector3(7.6, 5.6, -2.0), Vector3(-8.4, 5.8, 1.5), 1.85, 8],
 		[Vector3(-10.5, 7.6, -10.5), Vector3(-8.8, 6.2, -2.5), 1.20, 6],
 	]
@@ -802,7 +803,7 @@ func _scatter_bazaar_multimesh_props() -> void:
 			Vector3(3.4, 0.0, 7.6), Vector3(3.9, 0.0, 8.1), Vector3(6.2, 0.0, 3.8),
 			Vector3(6.8, 0.0, -0.4), Vector3(-4.2, 0.0, 12.1), Vector3(-3.6, 0.0, 12.5),
 			Vector3(-6.4, 2.48, -11.0), Vector3(-6.0, 2.48, -10.5), Vector3(2.8, 0.0, -8.4),
-			Vector3(-1.8, 0.0, -8.5), Vector3(4.2, -1.28, 22.8), Vector3(4.8, -1.28, 23.2),
+			Vector3(1.6, 0.0, -10.8), Vector3(4.2, -1.28, 22.8), Vector3(4.8, -1.28, 23.2),
 			Vector3(14.2, -1.28, 23.6), Vector3(-9.5, 0.0, 11.4), Vector3(8.8, 0.0, 5.2),
 		]],
 		["prop_barrel.glb", [
@@ -2210,7 +2211,7 @@ func _process(delta: float) -> void:
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(7.4, 0.0, 1.4)) <= 3.1:
 		next_near = "food_stall"
 		prompt = "Spice & Rations Food Stall"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-5.8, 0.0, 10.6)) <= 3.1:
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-10.2, 0.0, 12.2)) <= 3.1:
 		next_near = "black_market"
 		prompt = "Black-Market Slicer Booth"
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-11.4, 2.48, -17.6)) <= 3.2:
@@ -2341,6 +2342,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_sabacc_ui.start_game(25)
 			"wardrobe_plaza", "wardrobe_cabin":
 				if _wardrobe_ui != null and _hero != null and _hero.stats != null:
+					_wardrobe_ui.set_has_force(_hero.has_force_access())
 					_wardrobe_ui.set_appearance(_hero.stats.appearance, false)
 					_open_m5_modal(_wardrobe_ui)
 			"bounties":

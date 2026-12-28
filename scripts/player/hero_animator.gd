@@ -17,6 +17,11 @@ const LOOPING_CLIPS: PackedStringArray = [
 	"saber_run_hold",
 	"saber_block_idle",
 	"blaster_idle_aim",
+	"climb_wall_idle",
+	"climb_wall_up",
+	"climb_shimmy_left",
+	"climb_shimmy_right",
+	"ledge_hang",
 ]
 
 const REQUIRED_CLIPS: PackedStringArray = [
@@ -43,6 +48,12 @@ const REQUIRED_CLIPS: PackedStringArray = [
 	"blaster_idle_aim",
 	"blaster_fire_recoil",
 	"force_push",
+	"climb_wall_idle",
+	"climb_wall_up",
+	"climb_shimmy_left",
+	"climb_shimmy_right",
+	"ledge_hang",
+	"ledge_mantle",
 ]
 
 const UPPER_BODY_BONES: PackedStringArray = [
@@ -96,6 +107,9 @@ func setup(model_root: Node3D) -> bool:
 		"saber_idle_hold", "saber_run_hold", "saber_block_idle",
 		"saber_swing_1", "saber_swing_2", "saber_swing_3",
 		"blaster_idle_aim",
+		"climb_wall_idle", "climb_wall_up",
+		"climb_shimmy_left", "climb_shimmy_right",
+		"ledge_hang", "ledge_mantle",
 	]:
 		if anim_player.has_animation(clip):
 			var node := AnimationNodeAnimation.new()

@@ -1,11 +1,48 @@
 extends Node
 
 # Autoload: GameSettings
-# Persistent user preferences for flight & ground controls and audio buses.
+# Persistent user preferences for controls, live keybindings (conflict-swap),
+# graphics presets, camera FOV, accessibility toggles, and all 6 audio buses.
 
 signal settings_changed()
+signal keybindings_changed()
 
 const DEFAULT_PATH: String = "user://settings.cfg"
+
+const GRAPHICS_PRESETS: PackedStringArray = ["igpu", "balanced", "cinematic"]
+
+const REBINDABLE_ACTIONS: Array[Dictionary] = [
+	{"group": "Movement", "action": "move_forward",    "label": "Move forward"},
+	{"group": "Movement", "action": "move_back",       "label": "Move back"},
+	{"group": "Movement", "action": "move_left",       "label": "Move left"},
+	{"group": "Movement", "action": "move_right",      "label": "Move right"},
+	{"group": "Movement", "action": "jump",            "label": "Jump / Mantle / Liftoff"},
+	{"group": "Movement", "action": "sprint",          "label": "Sprint / Boost"},
+	{"group": "Movement", "action": "crouch",          "label": "Crouch / Slide / Drop"},
+	{"group": "Movement", "action": "dodge_roll",      "label": "Dodge roll"},
+	{"group": "Movement", "action": "grapple",         "label": "Grapple hook"},
+	{"group": "Movement", "action": "interact",        "label": "Interact / Board / Exit"},
+	{"group": "Combat",   "action": "attack_primary",  "label": "Primary attack / Fire"},
+	{"group": "Combat",   "action": "block_deflect",   "label": "Block / Deflect / ADS"},
+	{"group": "Combat",   "action": "weapon_saber",    "label": "Equip lightsaber"},
+	{"group": "Combat",   "action": "weapon_blaster",  "label": "Equip blaster"},
+	{"group": "Combat",   "action": "weapon_swap",     "label": "Swap weapon"},
+	{"group": "Combat",   "action": "saber_ignite",    "label": "Ignite / Retract saber"},
+	{"group": "Combat",   "action": "force_push",      "label": "Force push"},
+	{"group": "Combat",   "action": "saber_throw",     "label": "Saber throw"},
+	{"group": "Combat",   "action": "gadget_pulse",    "label": "Sensor pulse"},
+	{"group": "Combat",   "action": "gadget_cloak",    "label": "Thermal cloak"},
+	{"group": "Ship & UI","action": "camera_toggle",   "label": "Toggle 1P / 3P camera"},
+	{"group": "Ship & UI","action": "galaxy_map",      "label": "Galaxy / Surface map"},
+	{"group": "Ship & UI","action": "inventory",       "label": "Inventory"},
+	{"group": "Ship & UI","action": "character_sheet", "label": "Character sheet"},
+	{"group": "Ship & UI","action": "open_studio",     "label": "Design studio"},
+	{"group": "Ship & UI","action": "build_mode",      "label": "Base build mode"},
+	{"group": "Ship & UI","action": "power_wep",       "label": "Ship power: Weapons"},
+	{"group": "Ship & UI","action": "power_eng",       "label": "Ship power: Engines"},
+	{"group": "Ship & UI","action": "power_shd",       "label": "Ship power: Shields"},
+	{"group": "Ship & UI","action": "power_bal",       "label": "Ship power: Balanced"},
+]
 
 var flight_sensitivity: float = 0.65
 var flight_invert_y: bool = false
@@ -14,18 +51,45 @@ var flight_mouse_roll: bool = true
 var ground_sensitivity: float = 1.0
 var prefer_first_person: bool = true
 var fp_head_bob: bool = true
+var fov_deg: float = 76.0
+var graphics_preset: String = "balanced"
+var camera_shake_enabled: bool = true
+var flash_effects_enabled: bool = true
 var dev_mode: bool = false
 # Runtime-only developer toggles (reset when dev_mode is disabled; removed in M7 pre-ship)
 var dev_unlock_all: bool = false
 var dev_god_mode: bool = false
+
+# All 6 buses matching default_bus_layout.tres
 var master_volume: float = 0.85
-var sfx_volume: float = 0.85
 var music_volume: float = 0.70
+var sfx_volume: float = 0.85
+var ambience_volume: float = 0.75
+var voice_volume: float = 0.90
+var ui_volume: float = 0.80
+
+var _default_bindings: Dictionary = {}  # StringName -> Array[Dictionary]
 
 
 func _ready() -> void:
+	_capture_default_bindings()
 	load_settings()
 	apply_audio()
+	apply_graphics_preset(graphics_preset, false)
+
+
+func _capture_default_bindings() -> void:
+	_default_bindings.clear()
+	for entry in REBINDABLE_ACTIONS:
+		var act := StringName(entry["action"])
+		if not InputMap.has_action(act):
+			continue
+		var list: Array = []
+		for ev in InputMap.action_get_events(act):
+			var sd: Dictionary = _serialize_event(ev)
+			if not sd.is_empty():
+				list.append(sd)
+		_default_bindings[act] = list
 
 
 func reset_defaults() -> void:
@@ -36,13 +100,22 @@ func reset_defaults() -> void:
 	ground_sensitivity = 1.0
 	prefer_first_person = true
 	fp_head_bob = true
+	fov_deg = 76.0
+	graphics_preset = "balanced"
+	camera_shake_enabled = true
+	flash_effects_enabled = true
 	dev_mode = false
 	dev_unlock_all = false
 	dev_god_mode = false
 	master_volume = 0.85
-	sfx_volume = 0.85
 	music_volume = 0.70
+	sfx_volume = 0.85
+	ambience_volume = 0.75
+	voice_volume = 0.90
+	ui_volume = 0.80
+	reset_keybindings(false)
 	apply_audio()
+	apply_graphics_preset(graphics_preset, false)
 	settings_changed.emit()
 	save_settings()
 
@@ -54,9 +127,171 @@ func is_dev_unlock_active() -> bool:
 func apply_audio() -> void:
 	if AudioDirector == null:
 		return
-	AudioDirector.set_bus_volume_linear(&"Master", clampf(master_volume, 0.0, 1.0))
-	AudioDirector.set_bus_volume_linear(&"SFX", clampf(sfx_volume, 0.0, 1.0))
-	AudioDirector.set_bus_volume_linear(&"Music", clampf(music_volume, 0.0, 1.0))
+	AudioDirector.set_bus_volume_linear(&"Master",   clampf(master_volume, 0.0, 1.0))
+	AudioDirector.set_bus_volume_linear(&"Music",    clampf(music_volume, 0.0, 1.0))
+	AudioDirector.set_bus_volume_linear(&"SFX",      clampf(sfx_volume, 0.0, 1.0))
+	AudioDirector.set_bus_volume_linear(&"Ambience", clampf(ambience_volume, 0.0, 1.0))
+	AudioDirector.set_bus_volume_linear(&"Voice",    clampf(voice_volume, 0.0, 1.0))
+	AudioDirector.set_bus_volume_linear(&"UI",       clampf(ui_volume, 0.0, 1.0))
+
+
+func apply_graphics_preset(preset: String, persist: bool = true) -> void:
+	var p: String = preset.to_lower()
+	if not (p in GRAPHICS_PRESETS):
+		p = "balanced"
+	graphics_preset = p
+	var vp: Viewport = get_viewport()
+	if vp != null and not DisplayServer.get_name().begins_with("headless"):
+		match p:
+			"igpu":
+				vp.msaa_3d = Viewport.MSAA_DISABLED
+				vp.scaling_3d_scale = 0.85
+				RenderingServer.directional_shadow_atlas_set_size(1024, true)
+			"balanced":
+				vp.msaa_3d = Viewport.MSAA_2X
+				vp.scaling_3d_scale = 1.0
+				RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			"cinematic":
+				vp.msaa_3d = Viewport.MSAA_4X
+				vp.scaling_3d_scale = 1.0
+				RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	settings_changed.emit()
+	if persist:
+		save_settings()
+
+
+func _serialize_event(ev: InputEvent) -> Dictionary:
+	if ev is InputEventKey:
+		var k := ev as InputEventKey
+		var code: int = int(k.physical_keycode) if k.physical_keycode != 0 else int(k.keycode)
+		if code == 0:
+			return {}
+		return {"type": "key", "code": code}
+	if ev is InputEventMouseButton:
+		var mb := ev as InputEventMouseButton
+		return {"type": "mouse", "button": int(mb.button_index)}
+	if ev is InputEventJoypadButton:
+		var jb := ev as InputEventJoypadButton
+		return {"type": "joy", "button": int(jb.button_index)}
+	return {}
+
+
+func _deserialize_event(d: Dictionary) -> InputEvent:
+	var t: String = str(d.get("type", ""))
+	if t == "key":
+		var k := InputEventKey.new()
+		k.physical_keycode = int(d.get("code", 0)) as Key
+		return k
+	if t == "mouse":
+		var mb := InputEventMouseButton.new()
+		mb.button_index = int(d.get("button", 0)) as MouseButton
+		return mb
+	if t == "joy":
+		var jb := InputEventJoypadButton.new()
+		jb.button_index = int(d.get("button", 0)) as JoyButton
+		return jb
+	return null
+
+
+func _events_match(a: InputEvent, b: InputEvent) -> bool:
+	var da: Dictionary = _serialize_event(a)
+	var db: Dictionary = _serialize_event(b)
+	return not da.is_empty() and da == db
+
+
+func _action_label(act: StringName) -> String:
+	for entry in REBINDABLE_ACTIONS:
+		if StringName(entry["action"]) == act:
+			return str(entry["label"])
+	return str(act)
+
+
+func get_primary_event(action: StringName) -> InputEvent:
+	if not InputMap.has_action(action):
+		return null
+	var evs: Array[InputEvent] = InputMap.action_get_events(action)
+	return evs[0] if not evs.is_empty() else null
+
+
+func get_action_binding_label(action: StringName) -> String:
+	var ev: InputEvent = get_primary_event(action)
+	if ev == null:
+		return "Unbound"
+	if ev is InputEventKey:
+		var k := ev as InputEventKey
+		var code: Key = k.physical_keycode if k.physical_keycode != 0 else k.keycode
+		var txt: String = OS.get_keycode_string(code)
+		return txt if txt != "" else "Key %d" % int(code)
+	if ev is InputEventMouseButton:
+		match (ev as InputEventMouseButton).button_index:
+			MOUSE_BUTTON_LEFT: return "LMB"
+			MOUSE_BUTTON_RIGHT: return "RMB"
+			MOUSE_BUTTON_MIDDLE: return "MMB"
+			MOUSE_BUTTON_WHEEL_UP: return "Wheel Up"
+			MOUSE_BUTTON_WHEEL_DOWN: return "Wheel Down"
+			_: return "Mouse %d" % int((ev as InputEventMouseButton).button_index)
+	if ev is InputEventJoypadButton:
+		return "Pad %d" % int((ev as InputEventJoypadButton).button_index)
+	return "Bound"
+
+
+func rebind_action(action: StringName, new_event: InputEvent, persist: bool = true) -> Dictionary:
+	if not InputMap.has_action(action) or new_event == null:
+		return {"ok": false, "swapped_with": "", "swapped_label": ""}
+	var sd_new: Dictionary = _serialize_event(new_event)
+	if sd_new.is_empty():
+		return {"ok": false, "swapped_with": "", "swapped_label": ""}
+	var clean_new: InputEvent = _deserialize_event(sd_new)
+	var old_primary: InputEvent = get_primary_event(action)
+	var swapped_act: String = ""
+	var swapped_lbl: String = ""
+
+	# Conflict swap: find any other rebindable action using this exact binding
+	for entry in REBINDABLE_ACTIONS:
+		var other := StringName(entry["action"])
+		if other == action or not InputMap.has_action(other):
+			continue
+		for ev in InputMap.action_get_events(other):
+			if _events_match(ev, clean_new):
+				InputMap.action_erase_event(other, ev)
+				if old_primary != null:
+					InputMap.action_add_event(other, old_primary.duplicate())
+				swapped_act = str(other)
+				swapped_lbl = _action_label(other)
+				break
+		if swapped_act != "":
+			break
+
+	# Replace target action's bindings with the new primary event (preserving any extra non-matching gamepad event)
+	var preserved: Array[InputEvent] = []
+	for ev in InputMap.action_get_events(action):
+		if old_primary != null and _events_match(ev, old_primary):
+			continue
+		if not (ev is InputEventKey and clean_new is InputEventKey) and not (ev is InputEventMouseButton and clean_new is InputEventMouseButton):
+			preserved.append(ev)
+	InputMap.action_erase_events(action)
+	InputMap.action_add_event(action, clean_new)
+	for pev in preserved:
+		InputMap.action_add_event(action, pev)
+
+	keybindings_changed.emit()
+	if persist:
+		save_settings()
+	return {"ok": true, "swapped_with": swapped_act, "swapped_label": swapped_lbl}
+
+
+func reset_keybindings(persist: bool = true) -> void:
+	for act in _default_bindings.keys():
+		if not InputMap.has_action(act):
+			continue
+		InputMap.action_erase_events(act)
+		for sd in (_default_bindings[act] as Array):
+			var ev: InputEvent = _deserialize_event(sd)
+			if ev != null:
+				InputMap.action_add_event(act, ev)
+	keybindings_changed.emit()
+	if persist:
+		save_settings()
 
 
 func save_settings(path: String = DEFAULT_PATH) -> Error:
@@ -68,10 +303,24 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("ground", "sensitivity", clampf(ground_sensitivity, 0.25, 3.0))
 	cfg.set_value("camera", "first_person", prefer_first_person)
 	cfg.set_value("camera", "fp_head_bob", fp_head_bob)
+	cfg.set_value("camera", "fov_deg", clampf(fov_deg, 65.0, 105.0))
+	cfg.set_value("graphics", "preset", graphics_preset)
+	cfg.set_value("accessibility", "camera_shake", camera_shake_enabled)
+	cfg.set_value("accessibility", "flash_effects", flash_effects_enabled)
 	cfg.set_value("dev", "enabled", dev_mode)
-	cfg.set_value("audio", "master_volume", clampf(master_volume, 0.0, 1.0))
-	cfg.set_value("audio", "sfx_volume", clampf(sfx_volume, 0.0, 1.0))
-	cfg.set_value("audio", "music_volume", clampf(music_volume, 0.0, 1.0))
+	cfg.set_value("audio", "master_volume",   clampf(master_volume, 0.0, 1.0))
+	cfg.set_value("audio", "music_volume",    clampf(music_volume, 0.0, 1.0))
+	cfg.set_value("audio", "sfx_volume",      clampf(sfx_volume, 0.0, 1.0))
+	cfg.set_value("audio", "ambience_volume", clampf(ambience_volume, 0.0, 1.0))
+	cfg.set_value("audio", "voice_volume",    clampf(voice_volume, 0.0, 1.0))
+	cfg.set_value("audio", "ui_volume",       clampf(ui_volume, 0.0, 1.0))
+	for entry in REBINDABLE_ACTIONS:
+		var act := StringName(entry["action"])
+		var prim: InputEvent = get_primary_event(act)
+		if prim != null:
+			var sd: Dictionary = _serialize_event(prim)
+			if not sd.is_empty():
+				cfg.set_value("keybindings", str(act), sd)
 	return cfg.save(path)
 
 
@@ -86,13 +335,34 @@ func load_settings(path: String = DEFAULT_PATH) -> bool:
 	ground_sensitivity = clampf(float(cfg.get_value("ground", "sensitivity", 1.0)), 0.25, 3.0)
 	prefer_first_person = bool(cfg.get_value("camera", "first_person", true))
 	fp_head_bob = bool(cfg.get_value("camera", "fp_head_bob", true))
+	fov_deg = clampf(float(cfg.get_value("camera", "fov_deg", 76.0)), 65.0, 105.0)
+	graphics_preset = str(cfg.get_value("graphics", "preset", "balanced")).to_lower()
+	if not (graphics_preset in GRAPHICS_PRESETS):
+		graphics_preset = "balanced"
+	camera_shake_enabled = bool(cfg.get_value("accessibility", "camera_shake", true))
+	flash_effects_enabled = bool(cfg.get_value("accessibility", "flash_effects", true))
 	dev_mode = bool(cfg.get_value("dev", "enabled", false))
 	if not dev_mode:
 		dev_unlock_all = false
 		dev_god_mode = false
 	master_volume = clampf(float(cfg.get_value("audio", "master_volume", 0.85)), 0.0, 1.0)
-	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
 	music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.70)), 0.0, 1.0)
+	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
+	ambience_volume = clampf(float(cfg.get_value("audio", "ambience_volume", 0.75)), 0.0, 1.0)
+	voice_volume = clampf(float(cfg.get_value("audio", "voice_volume", 0.90)), 0.0, 1.0)
+	ui_volume = clampf(float(cfg.get_value("audio", "ui_volume", 0.80)), 0.0, 1.0)
+	if cfg.has_section("keybindings"):
+		for entry in REBINDABLE_ACTIONS:
+			var act := StringName(entry["action"])
+			if cfg.has_section_key("keybindings", str(act)):
+				var raw: Variant = cfg.get_value("keybindings", str(act), {})
+				if raw is Dictionary:
+					var ev: InputEvent = _deserialize_event(raw as Dictionary)
+					if ev != null and InputMap.has_action(act):
+						InputMap.action_erase_events(act)
+						InputMap.action_add_event(act, ev)
+		keybindings_changed.emit()
 	apply_audio()
+	apply_graphics_preset(graphics_preset, false)
 	settings_changed.emit()
 	return true

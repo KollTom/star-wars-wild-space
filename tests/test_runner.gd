@@ -86,6 +86,10 @@ func run_all() -> void:
 		"test_curved_world_complete_coverage",
 		"test_planetary_flight_gravity_low_vs_high_speed",
 		"test_m62_aaa_ships_cockpits_capital_and_speeders",
+		"test_character_limb_orientation_and_climbing_clips",
+		"test_force_only_lightsaber_gating",
+		"test_auto_step_height_and_climbing_fsm",
+		"test_m63_settings_keybindings_conflict_swap_and_persistence",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -1693,7 +1697,7 @@ func test_character_customization_appearance_persistence_and_coop_sync() -> bool
 	rh.queue_free()
 
 	# UI panels & Plaza Wardrobe exist cleanly
-	var pv := (load("res://scripts/ui/hero_preview_viewport.gd") as GDScript).new() as Control
+	var pv: Control = (load("res://scripts/ui/hero_preview_viewport.gd") as GDScript).new() as Control as Control
 	var cp := (load("res://scripts/ui/character_customizer_panel.gd") as GDScript).new(true) as Control
 	root.add_child(pv)
 	root.add_child(cp)
@@ -1901,3 +1905,209 @@ func test_m62_aaa_ships_cockpits_capital_and_speeders() -> bool:
 	sy.queue_free()
 	await process_frame
 	return true
+
+
+func test_character_limb_orientation_and_climbing_clips() -> bool:
+	var hero_scene := load("res://assets/models/characters/hero_exile.glb") as PackedScene
+	assert_true(hero_scene != null, "hero_exile.glb loads")
+	var hero_inst := hero_scene.instantiate() as Node3D
+	root.add_child(hero_inst)
+	var anim_node := hero_inst.find_children("*", "AnimationPlayer", true, false)
+	assert_true(not anim_node.is_empty(), "hero GLB has AnimationPlayer")
+	var ap := anim_node[0] as AnimationPlayer
+	for clip in [
+		"climb_wall_idle", "climb_wall_up",
+		"climb_shimmy_left", "climb_shimmy_right",
+		"ledge_hang", "ledge_mantle",
+	]:
+		assert_true(ap.has_animation(clip), "hero_exile.glb includes climbing clip: %s" % clip)
+
+	# Verify ALL 4 humanoid character GLBs have forward-pointing Foot.R/L rest bones (Godot forward = -Z)
+	for path in [
+		"res://assets/models/characters/hero_exile.glb",
+		"res://assets/models/characters/npc_frontier.glb",
+		"res://assets/models/characters/npc_scout.glb",
+		"res://assets/models/characters/npc_raider.glb",
+	]:
+		var ps := load(path) as PackedScene
+		assert_true(ps != null, "character GLB loads: %s" % path)
+		var inst := ps.instantiate() as Node3D
+		var skels := inst.find_children("*", "Skeleton3D", true, false)
+		assert_true(not skels.is_empty(), "character has Skeleton3D: %s" % path)
+		var sk := skels[0] as Skeleton3D
+		for fn in ["Foot.R", "Foot.L"]:
+			var idx: int = sk.find_bone(fn)
+			assert_true(idx != -1, "%s has %s bone" % [path.get_file(), fn])
+			if idx != -1:
+				var gp: Transform3D = sk.get_bone_global_rest(idx)
+				# Bone +Y runs from heel to toe in Blender -> Godot local Y axis should have negative Z (forward)
+				var toe_dir: Vector3 = gp.basis.y.normalized()
+				assert_true(toe_dir.z < -0.45, "%s %s points forward (toe_dir=%s)" % [path.get_file(), fn, str(toe_dir)])
+		inst.free()
+
+	hero_inst.queue_free()
+	await process_frame
+	return true
+
+
+func test_force_only_lightsaber_gating() -> bool:
+	var hs := load("res://scripts/rpg/hero_stats.gd") as GDScript
+	assert_true(bool(hs.call("dict_has_force_access", {"archetype": "Force Exile", "attributes": {"for": 2}})), "Force Exile has Force access")
+	assert_true(bool(hs.call("dict_has_force_access", {"archetype": "Frontier Hunter", "attributes": {"for": 5}})), "FOR 4+ grants Force access")
+	assert_eq(bool(hs.call("dict_has_force_access", {"archetype": "Frontier Hunter", "attributes": {"for": 2}, "force_rank": 0})), false, "non-Force Frontier Hunter has NO Force access")
+
+	var gs := root.get_node_or_null("GameSettings")
+	var saved_dev: bool = bool(gs.get("dev_mode")) if gs != null else false
+	var saved_unl: bool = bool(gs.get("dev_unlock_all")) if gs != null else false
+	if gs != null:
+		gs.set("dev_mode", false)
+		gs.set("dev_unlock_all", false)
+
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+
+	# Apply non-Force Frontier Hunter profile
+	hero.call("apply_hero_profile", {
+		"name": "Cad",
+		"archetype": "Frontier Hunter",
+		"kyber_id": "cobalt",
+		"attributes": {"str": 4, "agi": 5, "int": 4, "vit": 4, "for": 2},
+		"force_rank": 0,
+	})
+	assert_eq(bool(hero.call("has_force_access")), false, "non-Force hero reports no Force access")
+	assert_eq(int(hero.get("weapon_mode")), 1, "non-Force hero spawns in BLASTER mode")
+	var s3p := hero.get("saber_3p") as Node3D
+	assert_true(s3p != null and not s3p.visible, "non-Force hero 3P lightsaber is hidden")
+	hero.call("switch_weapon", 0)
+	assert_eq(int(hero.get("weapon_mode")), 1, "non-Force hero blocked from switching to lightsaber")
+	hero.call("toggle_saber_ignition")
+	assert_eq(bool(s3p.get("ignited")), false, "non-Force hero cannot ignite lightsaber")
+
+	# Apply Force Exile profile -> lightsaber enabled!
+	hero.call("apply_hero_profile", {
+		"name": "Kaelen",
+		"archetype": "Force Exile",
+		"kyber_id": "cobalt",
+		"attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 7},
+		"force_rank": 1,
+	})
+	assert_true(bool(hero.call("has_force_access")), "Force Exile reports Force access")
+	assert_eq(int(hero.get("weapon_mode")), 0, "Force Exile spawns in LIGHTSABER mode")
+	assert_true(s3p.visible and bool(s3p.get("ignited")), "Force Exile lightsaber visible and ignited")
+
+	# Preview viewport toggles saber vs blaster cleanly
+	var pv: Control = (load("res://scripts/ui/hero_preview_viewport.gd") as GDScript).new() as Control
+	root.add_child(pv)
+	await process_frame
+	pv.call("set_has_force", false)
+	await process_frame
+	pv.call("set_has_force", true)
+	await process_frame
+	pv.queue_free()
+
+	if gs != null:
+		gs.set("dev_mode", saved_dev)
+		gs.set("dev_unlock_all", saved_unl)
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_auto_step_height_and_climbing_fsm() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+
+	assert_true(float(hero.get("max_step_height")) >= 0.55, "player max_step_height upgraded (>=0.55m)")
+	assert_true(hero.floor_max_angle >= deg_to_rad(50.0), "player floor_max_angle handles ramps cleanly")
+	assert_eq(int(hero.get("climb_state")), 0, "starts in ClimbState.NONE")
+
+	var animator: Node = hero.get("animator")
+	assert_true(bool(animator.call("has_all_required_clips")), "HeroAnimator has all 29 clips incl. 6 climbing clips")
+
+	# Verify ClimbState FSM transitions with holster/restore
+	var world := Node3D.new()
+	root.add_child(world)
+	var floor_sb := StaticBody3D.new()
+	var fcs := CollisionShape3D.new(); var fbs := BoxShape3D.new(); fbs.size = Vector3(20, 0.5, 20); fcs.shape = fbs
+	floor_sb.position = Vector3(0, -0.25, 0); floor_sb.collision_layer = 1; floor_sb.add_child(fcs); world.add_child(floor_sb)
+	var wall_sb := StaticBody3D.new()
+	var wcs := CollisionShape3D.new(); var wbs := BoxShape3D.new(); wbs.size = Vector3(6, 6, 0.8); wcs.shape = wbs
+	wall_sb.position = Vector3(0, 3.0, -1.0); wall_sb.collision_layer = 1; wall_sb.add_child(wcs); world.add_child(wall_sb)
+	hero.global_position = Vector3(0, 0.5, 0.0)
+	hero.set("_yaw", 0.0)
+	hero.rotation.y = 0.0
+	for _i in 3:
+		await physics_frame
+
+	var entered: bool = bool(hero.call("try_enter_climb"))
+	assert_true(entered, "try_enter_climb latches onto vertical wall")
+	assert_true(bool(hero.get("is_climbing")), "is_climbing synced true")
+	assert_true(bool(hero.get("_climb_weapon_holstered")), "weapon holstered during climb")
+	hero.call("_exit_climb", true)
+	assert_eq(int(hero.get("climb_state")), 0, "exited climb cleanly back to NONE")
+	assert_eq(bool(hero.get("_climb_weapon_holstered")), false, "weapon restored after climb")
+
+	world.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_m63_settings_keybindings_conflict_swap_and_persistence() -> bool:
+	var gs := root.get_node_or_null("GameSettings")
+	assert_true(gs != null, "GameSettings autoload exists")
+	var tmp_path: String = "user://test_m63_settings.cfg"
+
+	# Test conflict swap: bind jump to 'R' (which defaults to saber_ignite)
+	gs.call("reset_keybindings", false)
+	var ev_r := InputEventKey.new()
+	ev_r.physical_keycode = KEY_R
+	var res: Dictionary = gs.call("rebind_action", &"jump", ev_r, false)
+	assert_true(bool(res.get("ok", false)), "rebind jump to R succeeded")
+	assert_eq(str(res.get("swapped_with", "")), "saber_ignite", "conflicting key swapped with saber_ignite")
+	assert_eq(str(gs.call("get_action_binding_label", &"jump")), "R", "jump shows R")
+	assert_eq(str(gs.call("get_action_binding_label", &"saber_ignite")), "Space", "saber_ignite received Space via swap")
+
+	# Test graphics preset, FOV clamp, accessibility toggles, and all 6 audio buses round-trip
+	gs.set("graphics_preset", "cinematic")
+	gs.set("fov_deg", 120.0) # clamped to 105 on save/load
+	gs.set("camera_shake_enabled", false)
+	gs.set("flash_effects_enabled", false)
+	gs.set("master_volume", 0.65)
+	gs.set("music_volume", 0.40)
+	gs.set("sfx_volume", 0.70)
+	gs.set("ambience_volume", 0.55)
+	gs.set("voice_volume", 0.95)
+	gs.set("ui_volume", 0.50)
+	assert_eq(gs.call("save_settings", tmp_path), OK, "settings save to tmp path")
+
+	gs.call("reset_defaults")
+	assert_eq(str(gs.get("graphics_preset")), "balanced", "reset restores balanced preset")
+	assert_true(bool(gs.call("load_settings", tmp_path)), "settings load from tmp path")
+	assert_eq(str(gs.get("graphics_preset")), "cinematic", "graphics_preset persisted")
+	assert_eq(float(gs.get("fov_deg")), 105.0, "FOV clamped to 105 and persisted")
+	assert_eq(bool(gs.get("camera_shake_enabled")), false, "camera_shake_enabled persisted")
+	assert_eq(bool(gs.get("flash_effects_enabled")), false, "flash_effects_enabled persisted")
+	assert_true(absf(float(gs.get("ambience_volume")) - 0.55) < 0.01, "ambience_volume persisted")
+	assert_true(absf(float(gs.get("voice_volume")) - 0.95) < 0.01, "voice_volume persisted")
+	assert_true(absf(float(gs.get("ui_volume")) - 0.50) < 0.01, "ui_volume persisted")
+	assert_eq(str(gs.call("get_action_binding_label", &"jump")), "R", "rebound key persisted")
+
+	# Instantiate SettingsPanel and verify 4 tabs fit
+	var sp := (load("res://scripts/ui/settings_panel.gd") as GDScript).new() as Control
+	root.add_child(sp)
+	await process_frame
+	sp.call("set_active_tab", 1)
+	sp.call("set_active_tab", 2)
+	sp.call("set_active_tab", 3)
+	sp.queue_free()
+
+	# Clean up defaults & tmp file
+	gs.call("reset_defaults")
+	if FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
+	await process_frame
+	return true
+
