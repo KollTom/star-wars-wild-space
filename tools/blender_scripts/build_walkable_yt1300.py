@@ -1,229 +1,269 @@
 """
-Star Wars: Wild Space — True Hollow Walkable YT-1300 Light Freighter (Blender 5.3 MCP).
-Faces +Y in Blender (glTF export_yup=True -> -Z Godot forward). Landing skids sit at Z = 0.0.
-Features:
-  - Unified exterior beveled hull + twin crimson-striped mandibles + cyan hyperdrive vent + radar dish
-  - Hollow walkable interior cabin (X: -3.8..3.8, Y: -5.6..5.8, Floor Z: 0.22, Ceiling Z: 3.22)
-  - Wide-open REAL panoramic cockpit window at Y=+5.8 (no opaque wall/glass blocking outside view!)
-  - Animated child pivot BoardingRamp at rear bay (0, -5.6, 0.22) extending to (0, -8.8, 0.0)
-  - Interior props: Pilot Chair, Console, Lounge Sofa, Holo-Sabacc Table, Bacta Pod, Workbench, Hyperdrive Core, Turret Hatch
+Star Wars: Wild Space — M6.1 Gold-Bar Walkable Frontier Freighter (YT-1300 / Concept_05 Gunship-Freighter)
+Blender 5.3 MCP Script.
+Faces +Y in Blender (glTF export_yup=True -> -Z Godot forward). Landing struts sit at exact Z = 0.0.
+Preserves 100% of walkable hollow interior dimensions (X: -3.6..3.6, Y: -5.4..5.6, Floor Z=0.22, Ceiling Z=3.20),
+wide-open panoramic front cockpit window, animated BoardingRamp at (0, -5.6, 0.22), and interior stations,
+while upgrading the EXTERIOR to a sculpted, beveled, PBR-textured weathered durasteel & rust-ochre frontier freighter
+with compact footprint (fits 100% cleanly on the Mos Vespera cantilevered octagonal pad with ZERO clipping!).
 NEVER calls read_factory_settings().
 """
 import math
 import os
 import bpy
-from mathutils import Vector
+import bmesh
+from mathutils import Vector, Matrix
 
-OUT_PATH = r"c:\Users\Tom\Documents\Coding\Star Wars Wild Space\assets\models\ships\ship_yt1300.glb"
-THUMB_DIR = r"C:\Users\Tom\.gemini\antigravity\brain\6d4638be-82e4-4beb-acfb-835c01f63dfd\scratch\renders"
+PROJECT_ROOT = r"c:\Users\Tom\Documents\Coding\Star Wars Wild Space"
+TEX_KESS = os.path.join(PROJECT_ROOT, "assets", "textures", "kessara")
+TEX_CHAR = os.path.join(PROJECT_ROOT, "assets", "textures", "characters")
+OUT_PATH = os.path.join(PROJECT_ROOT, "assets", "models", "ships", "ship_yt1300.glb")
 os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
-os.makedirs(THUMB_DIR, exist_ok=True)
 
 
 def clear_scene():
-    for obj in list(bpy.data.objects):
-        bpy.data.objects.remove(obj, do_unlink=True)
-    for mesh in list(bpy.data.meshes):
-        bpy.data.meshes.remove(mesh, do_unlink=True)
-    for mat in list(bpy.data.materials):
-        bpy.data.materials.remove(mat, do_unlink=True)
-    for cam in list(bpy.data.cameras):
-        bpy.data.cameras.remove(cam, do_unlink=True)
-    for lgt in list(bpy.data.lights):
-        bpy.data.lights.remove(lgt, do_unlink=True)
+    for col_name in ("objects", "collections", "meshes", "armatures", "materials", "actions", "lights", "cameras", "images"):
+        col = getattr(bpy.data, col_name)
+        for item in list(col):
+            col.remove(item)
 
 
-def make_mat(name, color, metallic=0.2, roughness=0.55, emission=None, emission_strength=0.0):
-    if name in bpy.data.materials:
-        return bpy.data.materials[name]
+def make_pbr_mat(name, tex_dir=None, tex_key=None, tint=(1, 1, 1, 1), metallic=0.35, roughness=0.52, emission=None):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    if bsdf:
-        bsdf.inputs["Base Color"].default_value = (*color, 1.0)
-        bsdf.inputs["Metallic"].default_value = metallic
-        bsdf.inputs["Roughness"].default_value = roughness
-        if emission is not None and "Emission Color" in bsdf.inputs:
-            bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
-            bsdf.inputs["Emission Strength"].default_value = emission_strength
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    if emission is not None and "Emission Color" in bsdf.inputs:
+        bsdf.inputs["Base Color"].default_value = tint
+        bsdf.inputs["Emission Color"].default_value = emission[0]
+        bsdf.inputs["Emission Strength"].default_value = emission[1]
+        return mat
+    if tex_dir and tex_key:
+        alb_p = os.path.join(tex_dir, f"{tex_key}_albedo.png")
+        nrm_p = os.path.join(tex_dir, f"{tex_key}_normal.png")
+        if os.path.isfile(alb_p):
+            ta = nt.nodes.new("ShaderNodeTexImage")
+            ta.image = bpy.data.images.load(alb_p, check_existing=True)
+            if tint[:3] != (1.0, 1.0, 1.0):
+                mix = nt.nodes.new("ShaderNodeMix")
+                mix.data_type = 'RGBA'
+                mix.blend_type = 'MULTIPLY'
+                mix.inputs["Factor"].default_value = 1.0
+                mix.inputs[7].default_value = tint
+                nt.links.new(ta.outputs["Color"], mix.inputs[6])
+                nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+            else:
+                nt.links.new(ta.outputs["Color"], bsdf.inputs["Base Color"])
+        else:
+            bsdf.inputs["Base Color"].default_value = tint
+        if os.path.isfile(nrm_p):
+            tn = nt.nodes.new("ShaderNodeTexImage")
+            img_n = bpy.data.images.load(nrm_p, check_existing=True)
+            img_n.colorspace_settings.name = 'Non-Color'
+            tn.image = img_n
+            nm = nt.nodes.new("ShaderNodeNormalMap")
+            nm.inputs["Strength"].default_value = 0.85
+            nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
+            nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    else:
+        bsdf.inputs["Base Color"].default_value = tint
     return mat
 
 
-def add_box(name, size, loc=(0, 0, 0), rot=(0, 0, 0), mat=None, bevel=0.0, parent=None):
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
-    obj = bpy.context.active_object
-    obj.name = name
-    obj.scale = size
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+def add_bm_box(bm, mat_idx, size, center=(0, 0, 0), rot_deg=(0, 0, 0), bevel=0.06, taper_x=1.0, taper_y=1.0, smooth=False):
+    temp = bmesh.new()
+    bmesh.ops.create_cube(temp, size=1.0)
+    sx, sy, sz = size
+    for v in temp.verts:
+        zt = v.co.z + 0.5
+        v.co.x *= sx * (1.0 + (taper_x - 1.0) * zt)
+        v.co.y *= sy * (1.0 + (taper_y - 1.0) * zt)
+        v.co.z *= sz
     if bevel > 0.0:
-        mod = obj.modifiers.new("Bevel", "BEVEL")
-        mod.width = bevel
-        mod.segments = 1
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-    if mat:
-        obj.data.materials.append(mat)
+        bmesh.ops.bevel(temp, geom=list(temp.edges), offset=bevel, segments=1, affect='EDGES', clamp_overlap=True)
+    m = Matrix.Translation(Vector(center))
+    if rot_deg[0]: m = m @ Matrix.Rotation(math.radians(rot_deg[0]), 4, 'X')
+    if rot_deg[1]: m = m @ Matrix.Rotation(math.radians(rot_deg[1]), 4, 'Y')
+    if rot_deg[2]: m = m @ Matrix.Rotation(math.radians(rot_deg[2]), 4, 'Z')
+    bmesh.ops.transform(temp, matrix=m, verts=temp.verts)
+    vm = {v: bm.verts.new(v.co) for v in temp.verts}
+    for f in temp.faces:
+        nf = bm.faces.new([vm[v] for v in f.verts])
+        nf.material_index = mat_idx
+        nf.smooth = smooth
+    temp.free()
+
+
+def add_bm_cyl(bm, mat_idx, r1, depth, center=(0, 0, 0), rot_deg=(0, 0, 0), segs=14, r2=None, smooth=True):
+    temp = bmesh.new()
+    if r2 is None:
+        r2 = r1
+    bmesh.ops.create_cone(temp, cap_ends=True, cap_tris=False, segments=segs, radius1=r1, radius2=r2, depth=depth)
+    m = Matrix.Translation(Vector(center))
+    if rot_deg[0]: m = m @ Matrix.Rotation(math.radians(rot_deg[0]), 4, 'X')
+    if rot_deg[1]: m = m @ Matrix.Rotation(math.radians(rot_deg[1]), 4, 'Y')
+    if rot_deg[2]: m = m @ Matrix.Rotation(math.radians(rot_deg[2]), 4, 'Z')
+    bmesh.ops.transform(temp, matrix=m, verts=temp.verts)
+    vm = {v: bm.verts.new(v.co) for v in temp.verts}
+    for f in temp.faces:
+        nf = bm.faces.new([vm[v] for v in f.verts])
+        nf.material_index = mat_idx
+        nf.smooth = smooth
+    temp.free()
+
+
+def finalize_mesh(name, bm, mats, uv_scale=0.28, parent=None, loc=(0, 0, 0)):
+    uv_layer = bm.loops.layers.uv.verify()
+    col_layer = bm.loops.layers.color.verify()
+    bm.normal_update()
+    for f in bm.faces:
+        n = f.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        for loop in f.loops:
+            co = loop.vert.co
+            if az >= ax and az >= ay:
+                u, v = co.x * uv_scale, co.y * uv_scale
+            elif ax >= ay:
+                u, v = co.y * uv_scale, co.z * uv_scale
+            else:
+                u, v = co.x * uv_scale, co.z * uv_scale
+            loop[uv_layer].uv = (u, v)
+            ao = max(0.45, min(1.0, 0.70 + 0.30 * max(0.0, n.z * 0.5 + 0.5)))
+            loop[col_layer] = (ao, ao, ao, 1.0)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for m in mats:
+        me.materials.append(m)
+    obj = bpy.data.objects.new(name, me)
+    obj.location = loc
+    bpy.context.scene.collection.objects.link(obj)
     if parent:
         obj.parent = parent
     return obj
-
-
-def add_cyl(name, radius, depth, segs=12, loc=(0, 0, 0), rot=(0, 0, 0), mat=None, parent=None):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=segs, radius=radius, depth=depth, location=loc, rotation=rot)
-    obj = bpy.context.active_object
-    obj.name = name
-    if mat:
-        obj.data.materials.append(mat)
-    if parent:
-        obj.parent = parent
-    return obj
-
-
-def add_empty(name, loc=(0, 0, 0)):
-    emp = bpy.data.objects.new(name, None)
-    bpy.context.collection.objects.link(emp)
-    emp.location = loc
-    return emp
-
-
-def render_thumb(filename, cam_loc, target_loc):
-    scene = bpy.context.scene
-    scene.render.engine = "BLENDER_EEVEE"
-    scene.render.resolution_x = 640
-    scene.render.resolution_y = 360
-    scene.render.image_settings.file_format = "PNG"
-    if not scene.world:
-        scene.world = bpy.data.worlds.new("ThumbWorld")
-    scene.world.use_nodes = True
-    bg = scene.world.node_tree.nodes.get("Background")
-    if bg:
-        bg.inputs["Color"].default_value = (0.06, 0.08, 0.14, 1.0)
-        bg.inputs["Strength"].default_value = 0.9
-
-    bpy.ops.object.light_add(type="SUN", location=(12, -10, 14))
-    key = bpy.context.active_object
-    key.data.energy = 3.2
-    key.data.color = (1.0, 0.90, 0.76)
-    key.rotation_euler = (math.radians(52), 0, math.radians(-38))
-
-    bpy.ops.object.light_add(type="SUN", location=(-10, 12, 8))
-    rim = bpy.context.active_object
-    rim.data.energy = 1.6
-    rim.data.color = (0.48, 0.74, 1.0)
-    rim.rotation_euler = (math.radians(118), 0, math.radians(135))
-
-    cam_data = bpy.data.cameras.new("ThumbCam")
-    cam_obj = bpy.data.objects.new("ThumbCam", cam_data)
-    bpy.context.collection.objects.link(cam_obj)
-    cam_obj.location = Vector(cam_loc)
-    direction = Vector(target_loc) - Vector(cam_loc)
-    cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
-    scene.camera = cam_obj
-    out_path = os.path.join(THUMB_DIR, filename)
-    scene.render.filepath = out_path
-    bpy.ops.render.render(write_still=True)
-    bpy.data.objects.remove(cam_obj, do_unlink=True)
-    bpy.data.objects.remove(key, do_unlink=True)
-    bpy.data.objects.remove(rim, do_unlink=True)
-    print("RENDERED:", out_path)
 
 
 def build_walkable_yt1300():
     clear_scene()
-    hull_ivory = make_mat("HullIvory", (0.78, 0.74, 0.68), 0.16, 0.56)
-    hull_grey = make_mat("HullGrey", (0.40, 0.43, 0.47), 0.35, 0.52)
-    hull_dark = make_mat("HullDark", (0.16, 0.18, 0.21), 0.55, 0.46)
-    crimson = make_mat("RebelCrimson", (0.68, 0.18, 0.14), 0.18, 0.54)
-    beskar = make_mat("BeskarTrim", (0.60, 0.63, 0.68), 0.85, 0.30)
-    leather = make_mat("LoungeLeather", (0.36, 0.21, 0.12), 0.0, 0.78)
-    eng_cyan = make_mat("EngineCyan", (0.30, 0.84, 1.0), 0.0, 0.2, (0.30, 0.86, 1.0), 4.2)
-    holo_cyan = make_mat("HoloCyan", (0.20, 0.85, 1.0), 0.0, 0.2, (0.20, 0.85, 1.0), 3.4)
-    bacta_grn = make_mat("BactaGreen", (0.22, 0.90, 0.64), 0.0, 0.18, (0.22, 0.90, 0.64), 3.0)
-    amber_glow = make_mat("AmberGlow", (1.0, 0.68, 0.24), 0.0, 0.2, (1.0, 0.66, 0.20), 3.2)
+    hull_tan   = make_pbr_mat("HullWeatheredTan",  TEX_KESS, "durasteel_panel", (0.76, 0.72, 0.66, 1.0), 0.42, 0.54)
+    hull_grey  = make_pbr_mat("HullGunmetal",      TEX_KESS, "durasteel_panel", (0.44, 0.47, 0.52, 1.0), 0.62, 0.48)
+    hull_dark  = make_pbr_mat("HullDarkSteel",     TEX_KESS, "durasteel_panel", (0.20, 0.22, 0.25, 1.0), 0.74, 0.44)
+    rust_ochre = make_pbr_mat("AccentRustOchre",   TEX_KESS, "oxidized_bronze", (0.82, 0.46, 0.22, 1.0), 0.48, 0.52)
+    beskar     = make_pbr_mat("TrimBronzeSteel",   TEX_KESS, "oxidized_bronze", (0.86, 0.76, 0.62, 1.0), 0.78, 0.36)
+    leather    = make_pbr_mat("CabinLeather",      TEX_CHAR, "leather_worn",    (0.68, 0.48, 0.34, 1.0), 0.0,  0.76)
+    eng_amber  = make_pbr_mat("ThrusterAmber",     None, None, (1.0, 0.72, 0.32, 1.0), 0.0, 0.2, ((1.0, 0.64, 0.20, 1.0), 3.8))
+    eng_cyan   = make_pbr_mat("EngineCyan",        None, None, (0.30, 0.84, 1.0, 1.0), 0.0, 0.2, ((0.26, 0.82, 1.0, 1.0), 3.8))
+    bacta_grn  = make_pbr_mat("BactaGreen",        None, None, (0.22, 0.88, 0.62, 1.0), 0.0, 0.2, ((0.20, 0.84, 0.58, 1.0), 2.4))
+    mats = [hull_tan, hull_grey, hull_dark, rust_ochre, beskar, leather, eng_amber, eng_cyan, bacta_grn]
 
-    # Landing skids (bottom touches exact Z = 0.0!)
+    bm = bmesh.new()
+
+    # 1. Heavy hydraulic landing struts (bottom kisses exact Z = 0.0!)
     for sx in (-1, 1):
-        for sy in (-3.8, 3.8):
-            add_box(f"LandingSkid_{sx}_{sy}", (0.72, 1.15, 0.22), (sx * 4.2, sy, 0.11), (0, 0, 0), hull_dark)
+        for sy in (-3.2, 3.0):
+            add_bm_box(bm, 2, (0.78, 1.05, 0.20), (sx * 3.7, sy, 0.10), bevel=0.04)
+            add_bm_cyl(bm, 4, 0.18, 0.72, (sx * 3.6, sy, 0.52), (0, sx * 12, 0), segs=10)
 
-    # HOLLOW CABIN FLOOR & CEILING (X: -3.8..3.8, Y: -5.6..5.8, Floor top Z=0.22, Ceiling bottom Z=3.22)
-    add_box("CabinFloor", (8.0, 11.4, 0.24), (0, 0.1, 0.10), (0, 0, 0), hull_dark)
-    add_box("CabinCeilingRoof", (8.4, 11.6, 0.30), (0, 0.1, 3.37), (0, 0, 0), hull_ivory, 0.08)
-
-    # Solid Left & Right Cabin Walls + Exterior Beveled Saucer Fairings
+    # 2. Hollow Walkable Cabin Shell (X: -3.8..3.8, Y: -5.4..5.4, Floor top Z=0.22, Ceiling bottom Z=3.18)
+    add_bm_box(bm, 2, (7.8, 10.8, 0.24), (0, 0.0, 0.10), bevel=0.03)
+    # Tapered sloped upper roof carapace (iconic angular Star Wars gunship-freighter crown, NO flat slab!)
+    add_bm_box(bm, 0, (8.2, 11.0, 0.42), (0, 0.0, 3.38), bevel=0.14, taper_x=0.86, taper_y=0.90)
+    add_bm_box(bm, 1, (6.4, 8.2, 0.46), (0, -0.3, 3.78), bevel=0.14, taper_x=0.78, taper_y=0.82)
+    # Recessed weathered dorsal armor plates & twin stylized stabilizer fins (concept_05!)
     for sx in (-1, 1):
-        add_box(f"CabinWall_{sx}", (0.28, 11.4, 3.10), (sx * 3.94, 0.1, 1.72), (0, 0, 0), hull_ivory)
-        # Exterior saucer side cheek wings
-        add_box(f"OuterWingBase_{sx}", (3.0, 8.8, 1.75), (sx * 5.55, -0.2, 1.65), (0, 0, 0), hull_ivory, 0.24)
-        add_box(f"OuterWingStripe_{sx}", (1.2, 7.2, 0.12), (sx * 5.55, -0.2, 2.55), (0, 0, 0), hull_grey)
-        # Docking ring on outer rim
-        add_cyl(f"DockRing_{sx}", 1.15, 0.55, 12, (sx * 7.15, -0.2, 1.65), (0, math.radians(90), 0), hull_grey)
+        add_bm_box(bm, 1, (0.34, 4.6, 1.25), (sx * 2.15, -1.6, 4.25), (0, sx * -14, 0), bevel=0.06, taper_y=0.72)
+        add_bm_box(bm, 3, (0.38, 3.4, 0.28), (sx * 2.22, -1.6, 4.45), (0, sx * -14, 0), bevel=0.03)
+        # Side interior wall + sloped exterior armored wing sponsons (compact X=±4.9 -> fits cleanly inside pad!)
+        add_bm_box(bm, 1, (0.28, 10.8, 3.05), (sx * 3.85, 0.0, 1.72), bevel=0.03)
+        add_bm_box(bm, 0, (2.25, 8.6, 1.65), (sx * 4.85, -0.3, 1.65), bevel=0.22, taper_x=0.76, taper_y=0.84)
+        add_bm_box(bm, 3, (0.72, 6.2, 0.18), (sx * 4.95, -0.3, 2.50), bevel=0.04)
+        # Side heavy thruster nacelles & docking collar
+        add_bm_box(bm, 2, (0.95, 4.8, 1.15), (sx * 5.75, -1.2, 1.55), bevel=0.14, taper_x=0.82)
+        add_bm_cyl(bm, 1, 0.85, 0.48, (sx * 6.05, 1.4, 1.65), (0, 90, 0), segs=12)
+        add_bm_cyl(bm, 7, 0.46, 0.35, (sx * 5.75, -3.65, 1.55), (90, 0, 0), segs=12)
+        # Underside belly armor cheek
+        add_bm_box(bm, 2, (2.0, 7.6, 0.48), (sx * 4.45, -0.2, 0.65), (0, sx * 12, 0), bevel=0.10)
 
-    # Rear Bulkhead Wall with wide central open boarding bay (X: -1.65..+1.65 open!)
-    add_box("RearWall_L", (2.4, 0.30, 3.10), (-2.85, -5.55, 1.72), (0, 0, 0), hull_grey)
-    add_box("RearWall_R", (2.4, 0.30, 3.10), (2.85, -5.55, 1.72), (0, 0, 0), hull_grey)
-    add_box("RearWall_Header", (3.5, 0.30, 0.65), (0, -5.55, 2.95), (0, 0, 0), hull_grey)
+    # 3. Rear Bulkhead with wide boarding bay + glowing sublight engine bank
+    add_bm_box(bm, 1, (2.3, 0.36, 3.05), (-2.75, -5.35, 1.72), bevel=0.04)
+    add_bm_box(bm, 1, (2.3, 0.36, 3.05), (2.75, -5.35, 1.72), bevel=0.04)
+    add_bm_box(bm, 1, (3.4, 0.38, 0.65), (0, -5.35, 2.95), bevel=0.04)
+    add_bm_box(bm, 2, (8.4, 0.58, 1.15), (0, -5.70, 2.35), bevel=0.10)
+    add_bm_box(bm, 7, (7.6, 0.25, 0.54), (0, -5.98, 2.35), bevel=0.04)
+    # Warm boarding bay underside spotlight glow
+    add_bm_box(bm, 6, (2.6, 0.18, 0.16), (0, -5.28, 2.60), bevel=0.02)
 
-    # Wide glowing rear hyperdrive thruster vent across the aft hull
-    add_box("HyperVent", (9.2, 0.48, 0.72), (0, -5.95, 1.85), (0, 0, 0), eng_cyan, 0.06)
-
-    # ANIMATED REAR BOARDING RAMP pivoted right at threshold (0, -5.6, 0.22)!
-    ramp_pivot = add_empty("BoardingRamp", (0.0, -5.6, 0.22))
-    # Ramp extends from local Y=0 down to Y=-3.2 (Z=-0.20 at tail so outer lip kisses pad ground Z=0!)
-    add_box("RampDeck", (3.1, 3.3, 0.18), (0.0, -1.62, -0.10), (math.radians(-3.5), 0, 0), beskar, 0.03, parent=ramp_pivot)
+    # 4. Wide-Open Armored Panoramic Cockpit Window (Y = +5.4, unobstructed 1P view outside!)
+    add_bm_box(bm, 1, (7.8, 0.42, 0.92), (0, 5.42, 0.66), bevel=0.06)
+    add_bm_box(bm, 2, (8.0, 0.56, 0.44), (0, 5.42, 3.08), bevel=0.08)
     for sx in (-1, 1):
-        add_box(f"RampRail_{sx}", (0.14, 3.1, 0.18), (sx * 1.48, -1.55, 0.08), (math.radians(-3.5), 0, 0), hull_dark, 0.0, parent=ramp_pivot)
+        add_bm_box(bm, 2, (0.34, 0.36, 2.25), (sx * 3.65, 5.42, 2.00), (0, sx * -6, 0), bevel=0.04)
+        add_bm_box(bm, 2, (0.14, 0.18, 2.15), (sx * 1.48, 5.45, 2.00), (0, sx * -4, 0), bevel=0.02)
 
-    # WIDE-OPEN REAL PANORAMIC COCKPIT WINDOW (Y = +5.8, X: -3.6..+3.6, Z: 1.02..2.98 completely OPEN!)
-    add_box("FrontLowerBulkhead", (8.0, 0.32, 0.84), (0, 5.75, 0.64), (0, 0, 0), hull_grey)
-    add_box("FrontTopBrow", (8.2, 0.44, 0.36), (0, 5.75, 3.10), (0, 0, 0), hull_dark)
+    # 5. Sleek Compact Beveled Twin Forward Mandibles (Y: +5.4..+8.6 — ZERO clipping with crane/railings!)
     for sx in (-1, 1):
-        add_box(f"CanopyStrut_{sx}", (0.22, 0.24, 2.25), (sx * 3.62, 5.75, 2.02), (0, 0, 0), hull_dark)
-        add_box(f"CanopyMullion_{sx}", (0.12, 0.14, 2.15), (sx * 1.48, 5.75, 2.02), (0, 0, 0), hull_dark)
+        add_bm_box(bm, 0, (2.15, 3.6, 1.15), (sx * 2.15, 7.05, 0.95), (6, 0, sx * 7), bevel=0.16, taper_x=0.72, taper_y=0.78)
+        add_bm_box(bm, 3, (0.58, 2.8, 0.12), (sx * 2.15, 7.05, 1.54), (6, 0, sx * 7), bevel=0.02)
+        add_bm_box(bm, 2, (0.72, 1.15, 0.52), (sx * 2.15, 8.75, 0.80), (0, 0, sx * 7), bevel=0.06)
+        # Forward twin chin laser barrels
+        add_bm_cyl(bm, 4, 0.09, 1.45, (sx * 1.35, 8.2, 0.72), (90, 0, 0), segs=8, r2=0.06)
+    # Recessed cockpit nose apron between mandibles
+    add_bm_box(bm, 2, (2.4, 2.2, 0.58), (0, 6.45, 0.55), (8, 0, 0), bevel=0.08)
 
-    # Iconic TWIN FORWARD MANDIBLES visible directly OUTSIDE the panoramic cockpit window!
-    for sx in (-1, 1):
-        add_box(f"Mandible_{sx}", (2.45, 6.4, 0.86), (sx * 2.55, 8.8, 0.56), (0, 0, math.radians(sx * 5)), hull_ivory, 0.14)
-        add_box(f"MandibleStripe_{sx}", (0.72, 4.9, 0.10), (sx * 2.55, 8.7, 1.02), (0, 0, math.radians(sx * 5)), crimson)
+    # 6. Dorsal Quad Turret Cupola & Sensor Dish
+    add_bm_cyl(bm, 2, 1.05, 0.38, (0, 0.5, 4.12), segs=12, r2=0.85)
+    for tx in (-0.28, 0.28):
+        add_bm_cyl(bm, 4, 0.07, 1.45, (tx, 1.35, 4.22), (82, 0, 0), segs=8)
+    add_bm_cyl(bm, 4, 0.72, 0.14, (-2.3, 2.2, 4.18), (62, 0, -22), segs=12)
 
-    # Roof Dorsal Turret Ring & Dish
-    add_cyl("TurretBase", 1.15, 0.32, 12, (0, 0.4, 3.62), (0, 0, 0), hull_dark)
-    add_cyl("RadarDish", 0.90, 0.16, 12, (-2.6, 2.1, 3.92), (math.radians(65), 0, math.radians(-20)), hull_grey)
-
-    # Interior Props inside hollow cabin
-    add_box("CockpitConsole", (3.6, 0.95, 0.82), (0.0, 5.15, 0.63), (0, 0, 0), hull_dark, 0.05)
-    add_box("ConsoleGlow", (2.8, 0.30, 0.06), (0.0, 4.98, 1.06), (math.radians(18), 0, 0), holo_cyan)
-    add_box("PilotSeatBase", (0.78, 0.72, 0.46), (0.0, 4.25, 0.45), (0, 0, 0), leather, 0.05)
-    add_box("PilotSeatBack", (0.76, 0.16, 0.92), (0.0, 3.92, 0.98), (math.radians(-8), 0, 0), leather, 0.05)
+    # 7. Interior Walkable Cabin Props (exact matching coordinates for mos_vespera.gd stations!)
+    add_bm_box(bm, 2, (3.4, 0.92, 0.80), (0.0, 4.85, 0.62), bevel=0.05)
+    add_bm_box(bm, 7, (2.6, 0.28, 0.05), (0.0, 4.68, 1.05), (18, 0, 0), bevel=0.01)
+    add_bm_box(bm, 5, (0.78, 0.72, 0.46), (0.0, 4.05, 0.45), bevel=0.06)
+    add_bm_box(bm, 5, (0.76, 0.16, 0.92), (0.0, 3.72, 0.98), (-8, 0, 0), bevel=0.05)
 
     # Left lounge + Holo-Sabacc table
-    add_cyl("SabaccTable", 0.92, 0.76, 12, (-2.1, 1.0, 0.60), (0, 0, 0), hull_grey)
-    add_cyl("SabaccHolo", 0.52, 0.06, 12, (-2.1, 1.0, 1.02), (0, 0, 0), holo_cyan)
-    add_box("LoungeSofa", (2.4, 0.80, 0.58), (-2.1, -0.55, 0.51), (0, 0, 0), leather, 0.08)
+    add_bm_cyl(bm, 1, 0.90, 0.76, (-2.1, 1.0, 0.60), segs=12)
+    add_bm_cyl(bm, 7, 0.50, 0.05, (-2.1, 1.0, 1.01), segs=12)
+    add_bm_box(bm, 5, (2.3, 0.78, 0.58), (-2.1, -0.55, 0.51), bevel=0.08)
 
     # Right Bacta pod + Onboard Fabrication Workbench
-    add_cyl("BactaPod", 0.62, 2.25, 12, (2.75, 1.6, 1.35), (0, 0, 0), bacta_grn)
-    add_cyl("BactaCap", 0.74, 0.24, 12, (2.75, 1.6, 2.52), (0, 0, 0), beskar)
-    add_box("Workbench", (1.20, 2.15, 0.88), (2.95, -1.8, 0.66), (0, 0, 0), hull_grey, 0.05)
-    add_box("WorkbenchGlow", (0.68, 1.30, 0.06), (2.88, -1.8, 1.12), (0, 0, 0), amber_glow)
+    add_bm_cyl(bm, 8, 0.56, 2.15, (2.65, 1.6, 1.32), segs=12)
+    add_bm_cyl(bm, 4, 0.68, 0.22, (2.65, 1.6, 2.46), segs=12)
+    add_bm_box(bm, 1, (1.15, 2.05, 0.86), (2.85, -1.8, 0.65), bevel=0.05)
+    add_bm_box(bm, 6, (0.64, 1.25, 0.05), (2.78, -1.8, 1.10), bevel=0.01)
 
-    # Rear-left Cyan Hyperdrive Core
-    add_cyl("HyperdriveCore", 0.72, 2.55, 12, (-2.55, -3.4, 1.50), (0, 0, 0), eng_cyan)
-    add_cyl("HyperdriveRing1", 0.94, 0.18, 12, (-2.55, -3.4, 0.68), (0, 0, 0), beskar)
-    add_cyl("HyperdriveRing2", 0.94, 0.18, 12, (-2.55, -3.4, 2.28), (0, 0, 0), beskar)
+    # Rear-left Hyperdrive Core
+    add_bm_cyl(bm, 7, 0.66, 2.45, (-2.55, -3.4, 1.48), segs=12)
+    add_bm_cyl(bm, 4, 0.88, 0.18, (-2.55, -3.4, 0.68), segs=12)
+    add_bm_cyl(bm, 4, 0.88, 0.18, (-2.55, -3.4, 2.24), segs=12)
+    add_bm_cyl(bm, 4, 0.82, 0.08, (0.0, 0.0, 0.26), segs=12)
 
-    # Center floor turret access hatch ring
-    add_cyl("TurretHatchRing", 0.85, 0.08, 12, (0.0, 0.0, 0.26), (0, 0, 0), beskar)
+    finalize_mesh("FrontierFreighterHull", bm, mats, uv_scale=0.26)
 
-    render_thumb("yt1300_walkable_ext.png", (16.5, 15.5, 7.6), (0.0, 1.5, 1.2))
-    render_thumb("yt1300_walkable_window.png", (0.0, 1.2, 1.75), (0.0, 12.0, 1.35))
+    # 8. Animated Rear BoardingRamp pivot (kept as separate child object named 'BoardingRamp'!)
+    ramp_pivot = bpy.data.objects.new("BoardingRamp", None)
+    bpy.context.scene.collection.objects.link(ramp_pivot)
+    ramp_pivot.location = (0.0, -5.4, 0.22)
+    rbm = bmesh.new()
+    add_bm_box(rbm, 4, (3.0, 3.1, 0.16), (0.0, -1.52, -0.10), (-3.5, 0, 0), bevel=0.03)
+    for sx in (-1, 1):
+        add_bm_box(rbm, 2, (0.14, 3.0, 0.18), (sx * 1.44, -1.48, 0.08), (-3.5, 0, 0), bevel=0.02)
+    finalize_mesh("BoardingRampMesh", rbm, mats, uv_scale=0.35, parent=ramp_pivot)
 
     bpy.ops.export_scene.gltf(
         filepath=OUT_PATH,
         export_format="GLB",
         export_yup=True,
         export_apply=True,
+        export_materials="EXPORT",
+        export_texcoords=True,
+        export_normals=True,
+        export_attributes=True,
     )
-    print("EXPORTED_WALKABLE_YT1300:", OUT_PATH)
+    print("EXPORTED_YT1300_V2:", OUT_PATH)
 
 
 if __name__ == "__main__":

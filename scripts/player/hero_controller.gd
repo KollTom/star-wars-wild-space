@@ -970,6 +970,8 @@ func try_saber_throw() -> bool:
 	var tw := disc.create_tween()
 	tw.tween_property(disc, "global_position", end_p, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(func() -> void:
+		if not is_instance_valid(self) or not is_inside_tree():
+			return
 		for node in get_tree().get_nodes_in_group("force_pushable"):
 			var t := node as Node3D
 			if t == null or t == self:

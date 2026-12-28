@@ -4,10 +4,11 @@ extends CharacterBody3D
 # Living Mos Vespera NPCs & combat targets:
 #   CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, RAIDER_ENEMY, TRAINING_TURRET
 
-enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, RAIDER_ENEMY, TRAINING_TURRET }
+enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, ASTROMECH_DROID, RAIDER_ENEMY, TRAINING_TURRET }
 
 @export var role: Role = Role.CITIZEN_PATROL
 @export var display_name: String = "Citizen"
+@export var visual_variant: String = ""  # "", "merchant", "scout", "raider"
 @export var patrol_offsets: Array[Vector3] = []
 @export var fire_interval: float = 2.6
 @export var aggro_range: float = 24.0
@@ -63,8 +64,14 @@ func _build_visual() -> void:
 	var model_path: String = "res://assets/models/characters/npc_frontier.glb"
 	if role == Role.GONK_DROID:
 		model_path = "res://assets/models/characters/droid_gonk.glb"
+	elif role == Role.ASTROMECH_DROID:
+		model_path = "res://assets/models/characters/droid_astromech.glb"
 	elif role == Role.TRAINING_TURRET:
 		model_path = "res://assets/models/worlds/mos_vespera/training_turret.glb"
+	elif visual_variant == "scout":
+		model_path = "res://assets/models/characters/npc_scout.glb"
+	elif visual_variant == "raider" or role == Role.RAIDER_ENEMY:
+		model_path = "res://assets/models/characters/npc_raider.glb"
 
 	var ps := load(model_path) as PackedScene
 	if ps != null:
@@ -194,7 +201,7 @@ func _physics_process(delta: float) -> void:
 
 	var move_v := Vector3.ZERO
 	if _stagger_timer <= 0.0:
-		if (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID) and not _waypoints.is_empty():
+		if (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) and not _waypoints.is_empty():
 			if _wait_timer > 0.0:
 				_wait_timer -= delta
 				_play_anim(&"idle")
@@ -206,7 +213,7 @@ func _physics_process(delta: float) -> void:
 					_wp_idx = (_wp_idx + 1) % _waypoints.size()
 					_wait_timer = randf_range(1.4, 3.0)
 				else:
-					var spd: float = 1.4 if role == Role.GONK_DROID else 2.2
+					var spd: float = 1.45 if (role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) else 2.2
 					var dir: Vector3 = to_wp.normalized()
 					move_v = dir * spd
 					_face_dir(dir, delta)
@@ -262,7 +269,8 @@ func _shoot_at(player: Node3D) -> void:
 	var target: Vector3 = player.global_position + Vector3(0.0, 1.28, 0.0)
 	var dir: Vector3 = (target - origin).normalized()
 	var bolt := BlasterBolt.new()
-	get_tree().current_scene.add_child(bolt)
+	var host: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	host.add_child(bolt)
 	bolt.setup(origin, dir, true, 12.0, self, 26.0)
 	AudioDirector.play_sfx_3d("blaster_enemy_fire", origin, -4.5, 0.08, 42.0)
 	if role == Role.RAIDER_ENEMY:
