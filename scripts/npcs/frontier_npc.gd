@@ -15,6 +15,7 @@ enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, ASTROMECH_DROID, RAIDER_
 @export var respawn_delay: float = 9.0
 @export var is_imperial: bool = false
 @export var planet_id: String = "kessara"
+@export var outfit_tint: Color = Color(1.0, 1.0, 1.0, 0.0)
 
 const GRAVITY: float = 20.0
 
@@ -86,6 +87,8 @@ func _build_visual() -> void:
 			_set_loop("walk")
 			_set_loop("talk")
 			_set_loop("aim_blaster")
+		if outfit_tint.a > 0.01 and role != Role.GONK_DROID and role != Role.ASTROMECH_DROID and role != Role.TRAINING_TURRET:
+			_apply_safe_outfit_tint()
 
 	# Muzzle charge telegraph light so player can read & time Perfect Deflects!
 	if role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET:
@@ -99,6 +102,25 @@ func _build_visual() -> void:
 		add_child(_telegraph_light)
 
 	_play_anim(&"talk" if role == Role.CANTINA_PATRON else &"idle")
+
+
+func _apply_safe_outfit_tint() -> void:
+	if model_root == null:
+		return
+	for node in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var base_mat: Material = mi.get_active_material(si)
+			if base_mat == null:
+				continue
+			var mname: String = base_mat.resource_name.to_lower()
+			if mname.contains("tunic") or mname.contains("poncho") or mname.contains("cloth") or mname.contains("coat") or mname.contains("armor") or mname.contains("robe") or mname.contains("fabric"):
+				var dup := base_mat.duplicate() as BaseMaterial3D
+				if dup != null:
+					dup.albedo_color = dup.albedo_color.lerp(Color(outfit_tint.r, outfit_tint.g, outfit_tint.b, 1.0), clampf(outfit_tint.a, 0.0, 0.85))
+					mi.set_surface_override_material(si, dup)
 
 
 func _set_loop(clip_name: String) -> void:

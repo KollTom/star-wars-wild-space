@@ -113,6 +113,7 @@ func run_all() -> void:
 		"test_artificial_ship_gravity_when_inverted_in_space",
 		"test_wingtip_scrape_vs_headon_crash_and_direct_gas_single_reticle",
 		"test_performance_subviewport_gating_lights_and_expanded_orbit_ties",
+		"test_m64_ignis_and_virelia_towns_npcs_spawners_and_toroidal_wrap",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -3070,6 +3071,75 @@ func test_performance_subviewport_gating_lights_and_expanded_orbit_ties() -> boo
 
 	var belt := mv.get("_orbital_belt_mm") as MultiMeshInstance3D
 	assert_true(belt != null and belt.multimesh != null and belt.multimesh.instance_count >= 300, "orbital asteroid belt expanded (>=300 asteroids)")
+	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_m64_ignis_and_virelia_towns_npcs_spawners_and_toroidal_wrap() -> bool:
+	var ig_cls := load("res://scripts/worlds/ignis_terrain_builder.gd") as GDScript
+	var vr_cls := load("res://scripts/worlds/virelia_terrain_builder.gd") as GDScript
+	# 1. Exact periodic wrap seam continuity on BOTH Ignis Prime & Virelia!
+	var i_pos: float = float(ig_cls.call("sample_height", 720.0, 120.0))
+	var i_neg: float = float(ig_cls.call("sample_height", -720.0, 120.0))
+	assert_true(absf(i_pos - i_neg) < 0.001, "Ignis terrain height matches seamlessly across ±720m seam")
+	var v_pos: float = float(vr_cls.call("sample_height", 720.0, -80.0))
+	var v_neg: float = float(vr_cls.call("sample_height", -720.0, -80.0))
+	assert_true(absf(v_pos - v_neg) < 0.001, "Virelia terrain height matches seamlessly across ±720m seam")
+
+	# 2. All 7 named regions & 3 town vehicle spawners per planet
+	assert_eq((ig_cls.get("REGIONS") as Dictionary).size(), 7, "Ignis Prime defines 7 named regions & living towns")
+	assert_eq((vr_cls.get("REGIONS") as Dictionary).size(), 7, "Virelia defines 7 named regions & living towns")
+	assert_true((ig_cls.call("get_vehicle_terminals") as Array).size() >= 3, "Ignis Prime has >= 3 town vehicle spawners")
+	assert_true((vr_cls.call("get_vehicle_terminals") as Array).size() >= 3, "Virelia has >= 3 town vehicle spawners")
+
+	# 3. Verify all 12 custom Blender M6.4 GLBs + 2 painted skyboxes exist
+	for fn in ["foundry_blast_spire.glb", "foundry_bridge_arch.glb", "foundry_hall.glb", "foundry_market_stall.glb", "basalt_cliff_pillar.glb", "foundry_pad_crane.glb"]:
+		assert_true(ResourceLoader.exists("res://assets/models/worlds/ignis/" + fn), "Ignis GLB exists: " + fn)
+	for fn in ["virelia_canopy_tree.glb", "virelia_temple_arch.glb", "virelia_sanctuary_lodge.glb", "virelia_kyber_spire.glb", "virelia_stone_lantern.glb", "virelia_market_stall.glb"]:
+		assert_true(ResourceLoader.exists("res://assets/models/worlds/virelia/" + fn), "Virelia GLB exists: " + fn)
+	assert_true(ResourceLoader.exists("res://assets/textures/worlds/sky_ignis_volcanic.png"), "Ignis painted skybox exists")
+	assert_true(ResourceLoader.exists("res://assets/textures/worlds/sky_virelia_mist.png"), "Virelia painted skybox exists")
+
+	# 4. Live planet build + NPC counts + wrap entries + vehicle terminal registration inside mos_vespera.tscn!
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	var guard: int = 0
+	while (not bool(mv.get("_world_built")) or mv.get("_boot_layer") != null) and guard < 180:
+		await process_frame
+		guard += 1
+
+	mv.call("_switch_active_planet_surface", "ignis")
+	await process_frame
+	var ig := mv.get("_ignis_group") as Node3D
+	var ig_npcs: int = ig.find_children("*", "CharacterBody3D", true, false).size()
+	assert_true(ig_npcs >= 10, "Ignis Prime spawns rich living town NPCs & droids + enemies (got %d)" % ig_npcs)
+	assert_true((mv.get("_ignis_wrap_entries") as Array).size() >= 35, "Ignis Prime registers full toroidal wrap entries")
+	assert_true(mv.get("_ignis_sky_mat") != null, "Ignis Prime loads painted volcanic panorama skybox")
+
+	mv.call("_switch_active_planet_surface", "virelia")
+	await process_frame
+	var vr := mv.get("_virelia_group") as Node3D
+	var vr_npcs: int = vr.find_children("*", "CharacterBody3D", true, false).size()
+	assert_true(vr_npcs >= 10, "Virelia spawns rich living town NPCs & droids + poachers (got %d)" % vr_npcs)
+	assert_true((mv.get("_virelia_wrap_entries") as Array).size() >= 35, "Virelia registers full toroidal wrap entries")
+	assert_true(mv.get("_virelia_sky_mat") != null, "Virelia loads painted emerald panorama skybox")
+	assert_true(vr.find_children("*", "ForceShrine", true, false).size() >= 1, "Virelia mounts interactive Kyber Temple ForceShrine")
+
+	# 5. Total town vehicle spawners across all 3 planets (2 Kessara + 3 Ignis + 3 Virelia = 8!)
+	var vterms: Array = mv.get("_vehicle_terminals")
+	assert_true(vterms.size() >= 8, "all 3 planets register town vehicle spawner terminals (got %d)" % vterms.size())
+
+	# 6. PlanetSurfaceMap serves exact region pins & map textures for all 3 planets
+	var smap := mv.get("_surface_map") as Control
+	assert_true(smap != null, "PlanetSurfaceMap present")
+	smap.set("planet_id", "ignis")
+	assert_eq((smap.call("_get_planet_regions") as Dictionary).size(), 7, "SurfaceMap shows 7 Ignis pins")
+	smap.set("planet_id", "virelia")
+	assert_eq((smap.call("_get_planet_regions") as Dictionary).size(), 7, "SurfaceMap shows 7 Virelia pins")
+	smap.set("planet_id", "kessara")
+	assert_eq((smap.call("_get_planet_regions") as Dictionary).size(), 8, "SurfaceMap shows 8 Kessara pins")
+
 	mv.queue_free()
 	await process_frame
 	return true

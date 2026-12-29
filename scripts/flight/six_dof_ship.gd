@@ -431,27 +431,6 @@ func load_ship_spec(spec: Dictionary) -> void:
 			ol.distance_fade_length = 12.0
 			ol.shadow_enabled = false
 			_cabin_lights.add_child(ol)
-		# Floating glowing Hangar Ship Spawner kiosk beacon inside the Hangar Bay!
-		var sp_lbl := Label3D.new()
-		sp_lbl.name = "HangarSpawnerLabel"
-		sp_lbl.text = "HANGAR SHIP SPAWNER [E]"
-		sp_lbl.position = Vector3(-9.5, 2.95, 14.0)
-		sp_lbl.font_size = 42
-		sp_lbl.pixel_size = 0.012
-		sp_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		sp_lbl.modulate = Color(0.28, 0.88, 1.0, 0.95)
-		sp_lbl.no_depth_test = false
-		_cabin_lights.add_child(sp_lbl)
-		var sp_holo := MeshInstance3D.new()
-		var sp_bm := BoxMesh.new()
-		sp_bm.size = Vector3(1.25, 0.72, 0.08)
-		var sp_mat := StandardMaterial3D.new()
-		sp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		sp_mat.albedo_color = Color(0.24, 0.86, 1.0)
-		sp_bm.material = sp_mat
-		sp_holo.mesh = sp_bm
-		sp_holo.position = Vector3(-9.5, 2.05, 14.0)
-		_cabin_lights.add_child(sp_holo)
 
 	# Mount multi-crew turrets defined on this ship — clamp dorsal turrets strictly ON TOP of hull AABB!
 	var tlist: Array = spec.get("turret_seats", [])

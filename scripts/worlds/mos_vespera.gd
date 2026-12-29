@@ -103,6 +103,8 @@ var _jumping: bool = false
 # Sky / Atmosphere / Orbit elements
 var _sky_mat: ProceduralSkyMaterial
 var _pano_sky_mat: ShaderMaterial
+var _ignis_sky_mat: ShaderMaterial
+var _virelia_sky_mat: ShaderMaterial
 var _world_env: Environment
 var _sun_light: DirectionalLight3D
 var _sky_res: Sky
@@ -111,6 +113,9 @@ var _surface_group: Node3D
 var _mos_vespera_hub: Node3D
 var _terrain_root: Node3D
 var _wrap_entries: Array[Dictionary] = []
+var _ignis_wrap_entries: Array[Dictionary] = []
+var _virelia_wrap_entries: Array[Dictionary] = []
+var _planet_stations: Dictionary = {}
 var _ignis_group: Node3D
 var _virelia_group: Node3D
 var _ignis_built: bool = false
@@ -370,9 +375,9 @@ func _setup_lighting_and_sky() -> void:
 	_sky_mat.sun_angle_max = 18.0
 	_sky_mat.sun_curve = 0.14
 
-	# M6.1 Hand-painted Kessara Twin-Moon Twilight Panorama Skybox (smooth horizon fade for curved world!)
-	var sky_tex := load("res://assets/textures/kessara/sky_kessara_twilight.png") as Texture2D
+	# M6.1 / M6.4 Hand-painted Twilight Panorama Skyboxes for all 3 planets (smooth horizon fade!)
 	var sky_sh := load("res://assets/shaders/kessara_sky.gdshader") as Shader
+	var sky_tex := load("res://assets/textures/kessara/sky_kessara_twilight.png") as Texture2D
 	if sky_tex != null and sky_sh != null:
 		_pano_sky_mat = ShaderMaterial.new()
 		_pano_sky_mat.shader = sky_sh
@@ -381,6 +386,26 @@ func _setup_lighting_and_sky() -> void:
 		_pano_sky_mat.set_shader_parameter("deep_haze_color", Vector3(0.36, 0.21, 0.16))
 		_pano_sky_mat.set_shader_parameter("energy_multiplier", 1.16)
 		_pano_sky_mat.set_shader_parameter("space_fade", 0.0)
+	if sky_sh != null and ResourceLoader.exists("res://assets/textures/worlds/sky_ignis_volcanic.png"):
+		var itex := load("res://assets/textures/worlds/sky_ignis_volcanic.png") as Texture2D
+		if itex != null:
+			_ignis_sky_mat = ShaderMaterial.new()
+			_ignis_sky_mat.shader = sky_sh
+			_ignis_sky_mat.set_shader_parameter("panorama_tex", itex)
+			_ignis_sky_mat.set_shader_parameter("haze_color", Vector3(0.76, 0.26, 0.10))
+			_ignis_sky_mat.set_shader_parameter("deep_haze_color", Vector3(0.24, 0.08, 0.06))
+			_ignis_sky_mat.set_shader_parameter("energy_multiplier", 1.12)
+			_ignis_sky_mat.set_shader_parameter("space_fade", 0.0)
+	if sky_sh != null and ResourceLoader.exists("res://assets/textures/worlds/sky_virelia_mist.png"):
+		var vtex := load("res://assets/textures/worlds/sky_virelia_mist.png") as Texture2D
+		if vtex != null:
+			_virelia_sky_mat = ShaderMaterial.new()
+			_virelia_sky_mat.shader = sky_sh
+			_virelia_sky_mat.set_shader_parameter("panorama_tex", vtex)
+			_virelia_sky_mat.set_shader_parameter("haze_color", Vector3(0.24, 0.56, 0.48))
+			_virelia_sky_mat.set_shader_parameter("deep_haze_color", Vector3(0.08, 0.22, 0.20))
+			_virelia_sky_mat.set_shader_parameter("energy_multiplier", 1.12)
+			_virelia_sky_mat.set_shader_parameter("space_fade", 0.0)
 
 	_sky_res = Sky.new()
 	_sky_res.sky_material = _pano_sky_mat if _pano_sky_mat != null else _sky_mat
@@ -2538,10 +2563,15 @@ func _wrap_entity_if_needed(node: Node3D) -> bool:
 
 func _update_toroidal_world_wrap(obs_pos: Vector3) -> void:
 	_last_wrap_obs_xz = Vector2(obs_pos.x, obs_pos.z)
-	if _current_system_planet != "kessara" or obs_pos.y >= 260.0:
+	if obs_pos.y >= 260.0:
 		return
+	var active_entries: Array[Dictionary] = _wrap_entries
+	if _current_system_planet == "ignis":
+		active_entries = _ignis_wrap_entries
+	elif _current_system_planet == "virelia":
+		active_entries = _virelia_wrap_entries
 	var ws: float = KessaraTerrainBuilder.WORLD_SIZE
-	for entry in _wrap_entries:
+	for entry in active_entries:
 		var n: Node3D = entry["node"]
 		if not is_instance_valid(n):
 			continue
@@ -2667,13 +2697,14 @@ func _process(delta: float) -> void:
 			_current_system_planet,
 			_gather_teammate_map_markers()
 		)
-	var use_kessara_pano: bool = (_current_system_planet == "kessara" and _pano_sky_mat != null and space_blend < 0.75)
+	var active_pano: ShaderMaterial = _pano_sky_mat if _current_system_planet == "kessara" else (_ignis_sky_mat if _current_system_planet == "ignis" else _virelia_sky_mat)
+	var use_pano: bool = (active_pano != null and space_blend < 0.75)
 	if _sky_res != null:
-		if use_kessara_pano:
-			if _sky_res.sky_material != _pano_sky_mat:
-				_sky_res.sky_material = _pano_sky_mat
-			_pano_sky_mat.set_shader_parameter("energy_multiplier", lerpf(1.12, 0.14, smoothstep(0.0, 0.75, space_blend)))
-			_pano_sky_mat.set_shader_parameter("space_fade", smoothstep(0.15, 0.78, space_blend))
+		if use_pano:
+			if _sky_res.sky_material != active_pano:
+				_sky_res.sky_material = active_pano
+			active_pano.set_shader_parameter("energy_multiplier", lerpf(1.12, 0.14, smoothstep(0.0, 0.75, space_blend)))
+			active_pano.set_shader_parameter("space_fade", smoothstep(0.15, 0.78, space_blend))
 		else:
 			if _sky_res.sky_material != _sky_mat:
 				_sky_res.sky_material = _sky_mat
@@ -2695,7 +2726,8 @@ func _process(delta: float) -> void:
 	_world_env.background_mode = Environment.BG_COLOR if space_blend >= 0.98 else Environment.BG_SKY
 	_world_env.background_color = _sky_space
 	_world_env.fog_enabled = space_blend < 0.98
-	_world_env.fog_density = 0.0024 * (1.0 - space_blend)
+	var base_fog: float = 0.0022 if _current_system_planet == "kessara" else 0.0013
+	_world_env.fog_density = base_fog * (1.0 - space_blend)
 	_world_env.fog_light_color = p_hor.lerp(_sky_space, space_blend)
 	_stars_mesh.visible = space_blend > 0.12
 	_stars_mesh.global_position = obs_pos
@@ -2877,6 +2909,14 @@ func _process(delta: float) -> void:
 	elif _current_system_planet == "kessara" and _is_near_capital_dock_terminal(_hero.global_position):
 		next_near = "capital_terminal"
 		prompt = "Open Capital Fleet Drydock Terminal"
+	elif _current_system_planet != "kessara" and _planet_stations.has(_current_system_planet):
+		for st_d in (_planet_stations[_current_system_planet] as Array):
+			if _hero.global_position.distance_to(st_d["pos"]) <= float(st_d.get("radius", 3.1)):
+				next_near = str(st_d["id"])
+				prompt = str(st_d.get("prompt", "Interact"))
+				break
+	if next_near != "":
+		pass
 	elif _hangar_ship != null and is_instance_valid(_hangar_ship) and _hangar_ship.is_landed and _hero.global_position.distance_to(_hangar_ship.global_position) <= 5.2:
 		next_near = "hangar_pilot"
 		prompt = "Enter %s cockpit" % str(_hangar_ship.ship_spec.get("name", "Fighter"))
@@ -3155,19 +3195,50 @@ func _set_subtree_collision(root_n: Node, enabled: bool) -> void:
 func _ensure_planet_surface_built(planet_id: String) -> void:
 	if planet_id == "ignis" and not _ignis_built:
 		_ignis_built = true
-		PlanetSurfaceBuilder.build_ignis_surface(_ignis_group)
+		var i_info: Dictionary = PlanetSurfaceBuilder.build_ignis_surface(_ignis_group)
+		_ignis_wrap_entries = i_info.get("wrap_entries", [])
+		_planet_stations["ignis"] = i_info.get("stations", [])
+		for vt in (i_info.get("vehicle_terminals", []) as Array):
+			var already := false
+			for existing in _vehicle_terminals:
+				if str(existing.get("label", "")) == str(vt.get("label", "")):
+					already = true; break
+			if not already:
+				_vehicle_terminals.append(vt)
+				_build_vehicle_terminal_prop(_ignis_group, vt["term_pos"], "SpeederTerminal_" + str(vt["label"]).replace(" ", "_"))
 		_apply_curved_materials_recursive(_ignis_group)
 		_set_subtree_collision(_ignis_group, false)
 	elif planet_id == "virelia" and not _virelia_built:
 		_virelia_built = true
-		PlanetSurfaceBuilder.build_virelia_surface(_virelia_group)
+		var v_info: Dictionary = PlanetSurfaceBuilder.build_virelia_surface(_virelia_group)
+		_virelia_wrap_entries = v_info.get("wrap_entries", [])
+		_planet_stations["virelia"] = v_info.get("stations", [])
+		for vt in (v_info.get("vehicle_terminals", []) as Array):
+			var already := false
+			for existing in _vehicle_terminals:
+				if str(existing.get("label", "")) == str(vt.get("label", "")):
+					already = true; break
+			if not already:
+				_vehicle_terminals.append(vt)
+				_build_vehicle_terminal_prop(_virelia_group, vt["term_pos"], "SpeederTerminal_" + str(vt["label"]).replace(" ", "_"))
 		_apply_curved_materials_recursive(_virelia_group)
 		_set_subtree_collision(_virelia_group, false)
 
 
 func _switch_active_planet_surface(planet_id: String) -> void:
 	_current_system_planet = planet_id
+	_last_wrap_obs_xz = Vector2(1e9, 1e9)
 	_ensure_planet_surface_built(planet_id)
+	if _sun_light != null:
+		if planet_id == "ignis":
+			_sun_light.light_color = Color(1.0, 0.56, 0.34)
+			_sun_light.light_energy = 2.65
+		elif planet_id == "virelia":
+			_sun_light.light_color = Color(0.76, 0.96, 0.88)
+			_sun_light.light_energy = 2.25
+		else:
+			_sun_light.light_color = Color(1.0, 0.75, 0.44)
+			_sun_light.light_energy = 2.52
 	var groups: Dictionary = {"kessara": _surface_group, "ignis": _ignis_group, "virelia": _virelia_group}
 	for pid in groups.keys():
 		var g := groups[pid] as Node3D

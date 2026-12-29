@@ -414,6 +414,52 @@
       "source": "blender_5.3_mcp_procedural",
       "license": "CC0-1.0",
       "type": "glb_model"
+    },
+    "assets/models/worlds/ignis/*": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_kit",
+      "assets": [
+        "foundry_blast_spire.glb",
+        "foundry_bridge_arch.glb",
+        "foundry_hall.glb",
+        "foundry_market_stall.glb",
+        "basalt_cliff_pillar.glb",
+        "foundry_pad_crane.glb"
+      ]
+    },
+    "assets/models/worlds/virelia/*": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_kit",
+      "assets": [
+        "virelia_canopy_tree.glb",
+        "virelia_temple_arch.glb",
+        "virelia_sanctuary_lodge.glb",
+        "virelia_kyber_spire.glb",
+        "virelia_stone_lantern.glb",
+        "virelia_market_stall.glb"
+      ]
+    },
+    "assets/textures/worlds/sky_ignis_volcanic.png": {
+      "source": "gemini_nano_banana_ai_generated + godot_seamless_blend",
+      "license": "project_generated",
+      "type": "skybox_panorama"
+    },
+    "assets/textures/worlds/sky_virelia_mist.png": {
+      "source": "gemini_nano_banana_ai_generated + godot_seamless_blend",
+      "license": "project_generated",
+      "type": "skybox_panorama"
+    },
+    "assets/textures/maps/ignis_surface_map.png": {
+      "source": "gemini_nano_banana_i2i_from_ignis_ortho_guide",
+      "license": "project_generated",
+      "type": "surface_map_1to1"
+    },
+    "assets/textures/maps/virelia_surface_map.png": {
+      "source": "gemini_nano_banana_i2i_from_virelia_ortho_guide",
+      "license": "project_generated",
+      "type": "surface_map_1to1"
     }
   }
 }

@@ -29,6 +29,7 @@ var waypoint_world := Vector2.ZERO
 var _teammates: Array = []
 
 var _map_tex: Texture2D
+var _map_textures: Dictionary = {}
 var _canvas: Control
 var _coord_lbl: Label
 var _zoom_lbl: Label
@@ -50,8 +51,29 @@ func _ready() -> void:
 	name = "PlanetSurfaceMap"
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_map_tex = load("res://assets/textures/maps/kessara_surface_map.png") as Texture2D
+	_map_textures = {
+		"kessara": load("res://assets/textures/maps/kessara_surface_map.png") as Texture2D,
+		"ignis": load("res://assets/textures/maps/ignis_surface_map.png") as Texture2D if ResourceLoader.exists("res://assets/textures/maps/ignis_surface_map.png") else null,
+		"virelia": load("res://assets/textures/maps/virelia_surface_map.png") as Texture2D if ResourceLoader.exists("res://assets/textures/maps/virelia_surface_map.png") else null,
+	}
+	_map_tex = _map_textures.get("kessara", null) as Texture2D
 	_build_ui()
+
+
+func _get_planet_regions() -> Dictionary:
+	if planet_id == "ignis":
+		return IgnisTerrainBuilder.REGIONS
+	elif planet_id == "virelia":
+		return VireliaTerrainBuilder.REGIONS
+	return KessaraTerrainBuilder.REGIONS
+
+
+func reload_map_textures() -> void:
+	for pid in ["kessara", "ignis", "virelia"]:
+		var path: String = "res://assets/textures/maps/%s_surface_map.png" % pid
+		if ResourceLoader.exists(path):
+			_map_textures[pid] = load(path) as Texture2D
+	_map_tex = _map_textures.get(planet_id, null) as Texture2D
 
 
 func set_markers(player_pos: Vector3, player_yaw: float, ship_pos: Vector3, has_ship: bool, speeder_pos: Vector3, has_speeder: bool, cur_planet: String = "kessara", teammates: Array = []) -> void:
@@ -284,14 +306,14 @@ func _on_canvas_input(event: InputEvent) -> void:
 		else:
 			var mr: Rect2 = _map_rect()
 			var found: String = ""
-			if planet_id == "kessara":
-				for rid in KessaraTerrainBuilder.REGIONS.keys():
-					var r: Dictionary = KessaraTerrainBuilder.REGIONS[rid]
-					var rp: Vector2 = mr.position + world_to_uv(r["pos"].x, r["pos"].y) * mr.size
-					if mm.position.distance_to(rp) < 22.0:
-						found = str(rid)
-						_hover_lbl.text = "%s — %s" % [str(r["name"]), str(r["desc"])]
-						break
+			var regs: Dictionary = _get_planet_regions()
+			for rid in regs.keys():
+				var r: Dictionary = regs[rid]
+				var rp: Vector2 = mr.position + world_to_uv(r["pos"].x, r["pos"].y) * mr.size
+				if mm.position.distance_to(rp) < 22.0:
+					found = str(rid)
+					_hover_lbl.text = "%s — %s" % [str(r["name"]), str(r["desc"])]
+					break
 			if found != _hovered_region:
 				_hovered_region = found
 				if found == "":
@@ -303,10 +325,11 @@ func _draw_map() -> void:
 	var mr: Rect2 = _map_rect()
 	var font: Font = ThemeDB.fallback_font
 
-	if planet_id == "kessara" and _map_tex != null:
-		_canvas.draw_texture_rect(_map_tex, mr, false)
+	var active_tex: Texture2D = _map_textures.get(planet_id, null) as Texture2D
+	if active_tex != null:
+		_canvas.draw_texture_rect(active_tex, mr, false)
 	else:
-		# Clean stylized parchment contour fallback for Ignis Prime / Virelia
+		# Clean stylized parchment contour fallback if a map texture has not been imported yet
 		var base_col := Color(0.28, 0.16, 0.14) if planet_id == "ignis" else Color(0.20, 0.34, 0.28)
 		_canvas.draw_rect(mr, base_col)
 		var ring_col := Color(0.95, 0.42, 0.18, 0.30) if planet_id == "ignis" else Color(0.38, 0.88, 0.78, 0.30)
@@ -316,23 +339,26 @@ func _draw_map() -> void:
 	# Subtle cartographic border around map square
 	_canvas.draw_rect(mr, Color(0.28, 0.18, 0.10, 0.85), false, 2.5)
 
-	# Kessara landmark pins
-	if planet_id == "kessara":
-		for rid in KessaraTerrainBuilder.REGIONS.keys():
-			var r: Dictionary = KessaraTerrainBuilder.REGIONS[rid]
-			var sp: Vector2 = mr.position + world_to_uv(r["pos"].x, r["pos"].y) * mr.size
-			var is_hov: bool = (str(rid) == _hovered_region)
-			var pin_col: Color = COL_ACCENT if str(rid) == "mos_vespera" else (COL_CYAN if str(rid) == "shrine_north" or str(rid) == "dune_oasis" else Color(0.76, 0.24, 0.18))
-			_canvas.draw_circle(sp, 7.5 if is_hov else 5.5, COL_SEPIA)
-			_canvas.draw_circle(sp, 5.2 if is_hov else 3.6, pin_col)
-			if font != null and (zoom >= 1.15 or is_hov or str(rid) == "mos_vespera"):
-				var nm: String = str(r["name"])
-				var tsize: Vector2 = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-				var lpos: Vector2 = sp + Vector2(10, 4)
-				_canvas.draw_rect(Rect2(lpos + Vector2(-4, -11), tsize + Vector2(8, 15)), Color(0.95, 0.89, 0.76, 0.84 if not is_hov else 0.96))
-				_canvas.draw_rect(Rect2(lpos + Vector2(-4, -11), tsize + Vector2(8, 15)), Color(0.28, 0.18, 0.10, 0.55), false, 1.0)
-				_canvas.draw_string(font, lpos, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_SEPIA)
+	# All-planet landmark pins aligned 1-to-1 with REGIONS!
+	var regs: Dictionary = _get_planet_regions()
+	for rid in regs.keys():
+		var r: Dictionary = regs[rid]
+		var sp: Vector2 = mr.position + world_to_uv(r["pos"].x, r["pos"].y) * mr.size
+		var is_hov: bool = (str(rid) == _hovered_region)
+		var rkind: String = str(r.get("kind", ""))
+		var pin_col: Color = COL_ACCENT if rkind == "city" else (Color(0.28, 0.92, 0.78) if rkind == "town" else (COL_CYAN if rkind in ["shrine", "oasis", "lagoon"] else Color(0.78, 0.26, 0.18)))
+		_canvas.draw_circle(sp, 7.5 if is_hov else 5.5, COL_SEPIA)
+		_canvas.draw_circle(sp, 5.2 if is_hov else 3.6, pin_col)
+		if font != null and (zoom >= 1.12 or is_hov or rkind in ["city", "town"]):
+			var nm: String = str(r["name"])
+			var tsize: Vector2 = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			var lpos: Vector2 = sp + Vector2(10, 4)
+			var bsz := Vector2(tsize.x + 8.0, 16.0)
+			_canvas.draw_rect(Rect2(lpos + Vector2(-4, -12), bsz), Color(0.95, 0.89, 0.76, 0.88 if not is_hov else 0.96))
+			_canvas.draw_rect(Rect2(lpos + Vector2(-4, -12), bsz), Color(0.28, 0.18, 0.10, 0.55), false, 1.0)
+			_canvas.draw_string(font, lpos, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_SEPIA)
 
+	if planet_id == "kessara":
 		# Capital Fleet Mooring Dock pin (east of Mos Vespera)
 		var cd_p: Vector2 = mr.position + world_to_uv(118.0, 38.0) * mr.size
 		_canvas.draw_rect(Rect2(cd_p - Vector2(5, 5), Vector2(10, 10)), Color(0.14, 0.22, 0.28, 0.92))
