@@ -1,34 +1,108 @@
 class_name LoadingScreen
 extends Control
 
-# Temporary minimal /unslop loading screen with progress bar.
-# Polished with hand-painted preview art & lore tips in M6.5 / M7.
+# Hytale-inspired hand-crafted Loading Screen featuring:
+#   - Full-bleed crossfading painted art slideshow with gentle Ken Burns drift
+#   - Top-right engraved Callsign Crest Badge
+#   - Bottom atmospheric scrim + engraved diamond-flanked hairline rule
+#   - Custom-drawn chamfered brass hexagonal progress bar
+#   - Rotating frontier gameplay tips + working Cancel button
 
 const LOADING_SCENE_PATH := "res://scenes/ui/loading_screen.tscn"
 const DEFAULT_TARGET_SCENE := "res://scenes/worlds/kessara/mos_vespera.tscn"
 
-const COL_BG := Color(0.055, 0.052, 0.048, 1.0)
-const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.16)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
+const SLIDE_PATHS: PackedStringArray = [
+	"res://assets/textures/ui/loading/slide_ignis_citadel.jpg",
+	"res://assets/textures/ui/loading/slide_kessara_twilight.png",
+	"res://assets/textures/ui/loading/slide_virelia_sanctuary.png",
+	"res://assets/textures/ui/loading/slide_ignis_volcanic.png",
+]
+
+const TIPS: PackedStringArray = [
+	"Hold U or Q to open the radial Weapon Wheel; hold Y to toggle Helmet abilities.",
+	"Press X while flying an X-Wing to open or close S-foils into attack formation.",
+	"Press Tab to spend attribute points and inspect your equipped gear and backpack.",
+	"Press M on a planet to open the hand-drawn map and drop temporary waypoints.",
+	"Hold right-click with a scoped rifle and scroll the mouse wheel for variable zoom.",
+	"Press F to enter or exit starships, turrets, and speeder bikes across every town.",
+	"Hold 4 to lift props and light ships with Force Telekinesis as your mastery grows.",
+	"Press B to open the Blueprint Studio and craft custom weapons, helmets, and ships.",
+]
 
 static var pending_target_scene: String = DEFAULT_TARGET_SCENE
 
-var _bar: ProgressBar
+var _slides: Array[TextureRect] = []
+var _slide_idx: int = 0
+var _slide_timer: float = 0.0
+var _tip_idx: int = 0
+var _tip_timer: float = 0.0
 var _stage_lbl: Label
-var _pct_lbl: Label
+var _tip_lbl: Label
+var _cancel_btn: Button
+var _bar_draw: _ChamferProgressBar
 var _target_path: String = DEFAULT_TARGET_SCENE
 var _progress_arr: Array = []
 var _display_pct: float = 0.0
 var _done: bool = false
 
 
+class _ChamferProgressBar extends Control:
+	var ratio: float = 0.0:
+		set(v):
+			ratio = clampf(v, 0.0, 1.0)
+			queue_redraw()
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(520, 22)
+		size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var ch: float = h * 0.45
+		var outer := PackedVector2Array([
+			Vector2(ch, 0.0), Vector2(w - ch, 0.0), Vector2(w, h * 0.5),
+			Vector2(w - ch, h), Vector2(ch, h), Vector2(0.0, h * 0.5),
+		])
+		draw_colored_polygon(outer, Color(0.04, 0.055, 0.082, 0.90))
+		if ratio > 0.005:
+			var pad: float = 3.0
+			var iw: float = maxf(2.0, (w - pad * 2.0) * ratio)
+			var ich: float = minf(ch - 1.5, iw * 0.45)
+			var x1: float = pad + iw
+			var fill_pts := PackedVector2Array([
+				Vector2(pad + ich, pad),
+				Vector2(maxf(pad + ich, x1 - ich), pad),
+				Vector2(x1, h * 0.5),
+				Vector2(maxf(pad + ich, x1 - ich), h - pad),
+				Vector2(pad + ich, h - pad),
+				Vector2(pad, h * 0.5),
+			])
+			draw_colored_polygon(fill_pts, FrontierTheme.COL_BRASS)
+			# Crisp warm leading specular band
+			var top_pts := PackedVector2Array([
+				Vector2(pad + ich, pad),
+				Vector2(maxf(pad + ich, x1 - ich), pad),
+				Vector2(x1, h * 0.45),
+				Vector2(pad, h * 0.45),
+			])
+			draw_colored_polygon(top_pts, Color(0.99, 0.88, 0.58, 0.42))
+		var closed := PackedVector2Array(outer)
+		closed.append(outer[0])
+		draw_polyline(closed, FrontierTheme.COL_BRASS_BRIGHT, 1.8)
+		# Small flanking engraved diamond end-pins
+		for px in [-10.0, w + 10.0]:
+			var cy: float = h * 0.5
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(px, cy - 4.0), Vector2(px + 4.0, cy), Vector2(px, cy + 4.0), Vector2(px - 4.0, cy)
+			]), FrontierTheme.COL_BRASS)
+
+
 static func load_scene(tree: SceneTree, target_path: String = DEFAULT_TARGET_SCENE) -> void:
 	if tree == null:
 		return
 	pending_target_scene = target_path
-	# Headless automated tests skip the threaded UI screen so runs remain instant.
 	if DisplayServer.get_name().begins_with("headless"):
 		tree.change_scene_to_file.call_deferred(target_path)
 		return
@@ -37,6 +111,7 @@ static func load_scene(tree: SceneTree, target_path: String = DEFAULT_TARGET_SCE
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	theme = FrontierTheme.build_global_theme()
 	_target_path = pending_target_scene if pending_target_scene != "" else DEFAULT_TARGET_SCENE
 	_build_ui()
 	var err: Error = ResourceLoader.load_threaded_request(_target_path)
@@ -45,75 +120,137 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = COL_BG
-	add_child(bg)
+	var base := ColorRect.new()
+	base.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	base.color = FrontierTheme.COL_BG_DEEP
+	add_child(base)
 
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	# Full-bleed crossfading painted art slideshow container
+	var art_clip := Control.new()
+	art_clip.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	art_clip.clip_contents = true
+	art_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(art_clip)
 
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(460, 0)
-	box.add_theme_constant_override("separation", 12)
-	center.add_child(box)
+	for i in SLIDE_PATHS.size():
+		var tr := TextureRect.new()
+		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.pivot_offset = Vector2(640.0, 360.0)
+		tr.modulate.a = 1.0 if i == 0 else 0.0
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if ResourceLoader.exists(SLIDE_PATHS[i]):
+			tr.texture = load(SLIDE_PATHS[i]) as Texture2D
+		art_clip.add_child(tr)
+		_slides.append(tr)
 
-	var title := Label.new()
-	title.text = "STAR WARS: WILD SPACE"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
-	title.add_theme_color_override("font_color", COL_INK)
-	box.add_child(title)
+	# Calm bottom gradient scrim so typography & brass bar sit cleanly over any painted vista
+	var scrim_grad := Gradient.new()
+	scrim_grad.colors = PackedColorArray([
+		Color(0.035, 0.048, 0.072, 0.0),
+		Color(0.035, 0.048, 0.072, 0.56),
+		Color(0.035, 0.048, 0.072, 0.94),
+	])
+	scrim_grad.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = scrim_grad
+	gtex.fill = GradientTexture2D.FILL_LINEAR
+	gtex.fill_from = Vector2(0.0, 0.0)
+	gtex.fill_to = Vector2(0.0, 1.0)
+	var scrim := TextureRect.new()
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	scrim.offset_top = -300.0
+	scrim.texture = gtex
+	scrim.stretch_mode = TextureRect.STRETCH_SCALE
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(scrim)
 
-	var sub := Label.new()
-	sub.text = "Entering Kessara System"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 12)
-	sub.add_theme_color_override("font_color", COL_ACCENT)
-	box.add_child(sub)
+	# Top-right Hytale Callsign Crest Badge
+	var callsign: String = "Wanderer"
+	var sub_txt: String = "Solo Frontier"
+	if HolonetNet != null:
+		if not HolonetNet.active_hero.is_empty():
+			callsign = str(HolonetNet.active_hero.get("name", callsign))
+			sub_txt = str(HolonetNet.active_hero.get("archetype", sub_txt))
+		elif HolonetNet.active_account.has("username"):
+			callsign = str(HolonetNet.active_account.get("display_name", HolonetNet.active_account.get("username", callsign)))
+			sub_txt = "Holonet Pilot"
+	var badge := FrontierTheme.make_callsign_badge(callsign, sub_txt)
+	badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	badge.offset_left = -220.0
+	badge.offset_right = -24.0
+	badge.offset_top = 20.0
+	badge.offset_bottom = 68.0
+	add_child(badge)
 
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 12)
-	box.add_child(spacer)
+	# Bottom Hytale engraved loading assembly
+	var bot := MarginContainer.new()
+	bot.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bot.offset_top = -176.0
+	bot.add_theme_constant_override("margin_left", 48)
+	bot.add_theme_constant_override("margin_right", 48)
+	bot.add_theme_constant_override("margin_bottom", 24)
+	add_child(bot)
 
-	_bar = ProgressBar.new()
-	_bar.min_value = 0.0
-	_bar.max_value = 100.0
-	_bar.value = 0.0
-	_bar.show_percentage = false
-	_bar.custom_minimum_size = Vector2(460, 8)
-	var bg_s := StyleBoxFlat.new()
-	bg_s.bg_color = Color(0.11, 0.105, 0.098, 1.0)
-	bg_s.border_color = COL_HAIRLINE
-	bg_s.set_border_width_all(1)
-	bg_s.set_corner_radius_all(3)
-	var fg_s := StyleBoxFlat.new()
-	fg_s.bg_color = COL_ACCENT
-	fg_s.set_corner_radius_all(3)
-	_bar.add_theme_stylebox_override("background", bg_s)
-	_bar.add_theme_stylebox_override("fill", fg_s)
-	box.add_child(_bar)
-
-	var meta := HBoxContainer.new()
-	box.add_child(meta)
+	var vb := VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_END
+	vb.add_theme_constant_override("separation", 10)
+	bot.add_child(vb)
 
 	_stage_lbl = Label.new()
-	_stage_lbl.text = "Loading terrain & textures..."
-	_stage_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stage_lbl.add_theme_font_size_override("font_size", 11)
-	_stage_lbl.add_theme_color_override("font_color", COL_MUTED)
-	meta.add_child(_stage_lbl)
+	_stage_lbl.text = "Entering Kessara sector  ·  0%"
+	_stage_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stage_lbl.add_theme_font_size_override("font_size", 15)
+	_stage_lbl.add_theme_color_override("font_color", FrontierTheme.COL_INK)
+	vb.add_child(_stage_lbl)
 
-	_pct_lbl = Label.new()
-	_pct_lbl.text = "0%"
-	_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_pct_lbl.add_theme_font_size_override("font_size", 11)
-	_pct_lbl.add_theme_color_override("font_color", COL_ACCENT)
-	meta.add_child(_pct_lbl)
+	vb.add_child(FrontierTheme.make_ornate_divider(FrontierTheme.COL_BRASS_DIM, false))
+
+	_bar_draw = _ChamferProgressBar.new()
+	vb.add_child(_bar_draw)
+
+	_tip_lbl = Label.new()
+	_tip_lbl.text = TIPS[0]
+	_tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tip_lbl.add_theme_font_size_override("font_size", 12)
+	_tip_lbl.add_theme_color_override("font_color", FrontierTheme.COL_INK_MUTED)
+	vb.add_child(_tip_lbl)
+
+	var btn_row := CenterContainer.new()
+	vb.add_child(btn_row)
+	_cancel_btn = Button.new()
+	_cancel_btn.text = "Cancel"
+	_cancel_btn.custom_minimum_size = Vector2(124, 34)
+	FrontierTheme.apply_button(_cancel_btn, false, 16, 6)
+	_cancel_btn.pressed.connect(func() -> void:
+		_done = true
+		get_tree().change_scene_to_file("res://scenes/ui/main_menu.tscn"))
+	btn_row.add_child(_cancel_btn)
 
 
 func _process(delta: float) -> void:
+	# Smooth Ken Burns drift & crossfading painted slideshow
+	if not _slides.is_empty():
+		_slide_timer += delta
+		if _slide_timer >= 5.5 and _slides.size() > 1:
+			_slide_timer = 0.0
+			_slide_idx = (_slide_idx + 1) % _slides.size()
+		for i in _slides.size():
+			var tr: TextureRect = _slides[i]
+			var target_a: float = 1.0 if i == _slide_idx else 0.0
+			tr.modulate.a = move_toward(tr.modulate.a, target_a, delta * 0.9)
+			var zoom: float = 1.0 + clampf(_slide_timer / 5.5, 0.0, 1.0) * 0.055 if i == _slide_idx else tr.scale.x
+			tr.scale = Vector2(zoom, zoom)
+			tr.pivot_offset = tr.size * 0.5
+
+	_tip_timer += delta
+	if _tip_timer >= 5.0 and _tip_lbl != null:
+		_tip_timer = 0.0
+		_tip_idx = (_tip_idx + 1) % TIPS.size()
+		_tip_lbl.text = TIPS[_tip_idx]
+
 	if _done:
 		return
 	var status: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(_target_path, _progress_arr)
@@ -121,17 +258,15 @@ func _process(delta: float) -> void:
 	var raw_pct: float = 100.0 if loaded_now else (float(_progress_arr[0]) * 100.0 if not _progress_arr.is_empty() else 0.0)
 	var ramp_spd: float = 420.0 if loaded_now else maxf(65.0, (raw_pct - _display_pct) * 6.0)
 	_display_pct = move_toward(_display_pct, maxf(_display_pct, raw_pct), ramp_spd * delta)
-	if _bar != null:
-		_bar.value = _display_pct
-	if _pct_lbl != null:
-		_pct_lbl.text = "%d%%" % int(round(_display_pct))
+	if _bar_draw != null:
+		_bar_draw.ratio = _display_pct / 100.0
 	if _stage_lbl != null:
-		if _display_pct < 38.0:
-			_stage_lbl.text = "Loading scene resources..."
-		elif _display_pct < 78.0:
-			_stage_lbl.text = "Preparing Kessara sector..."
-		else:
-			_stage_lbl.text = "Initializing world builder..."
+		var stage_txt: String = "Loading frontier worlds"
+		if _display_pct >= 38.0 and _display_pct < 78.0:
+			stage_txt = "Preparing starship hangars & towns"
+		elif _display_pct >= 78.0:
+			stage_txt = "Entering Kessara sector"
+		_stage_lbl.text = "%s  ·  %d%%" % [stage_txt, int(round(_display_pct))]
 
 	if loaded_now and _display_pct >= 99.0:
 		_done = true

@@ -9,16 +9,16 @@ extends Control
 signal jump_requested(planet_id: String)
 signal closed()
 
-const COL_BACKDROP := Color(0.024, 0.032, 0.045, 0.88)
-const COL_FRAME := Color(0.068, 0.075, 0.086, 0.98)
+const COL_BACKDROP := Color(0.025, 0.036, 0.056, 0.90)
+const COL_FRAME := FrontierTheme.COL_BG_DEEP
 const COL_CHART_BG := Color(0.038, 0.055, 0.082, 1.0)
-const COL_HAIRLINE := Color(0.76, 0.84, 0.92, 0.16)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.64, 0.69, 0.75, 0.90)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
-const COL_CYAN := Color(0.32, 0.82, 0.96, 0.92)
-const COL_LAVA := Color(0.98, 0.38, 0.14, 0.95)
-const COL_EMERALD := Color(0.28, 0.84, 0.68, 0.95)
+const COL_HAIRLINE := FrontierTheme.COL_BRASS_DIM
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
+const COL_CYAN := Color(0.32, 0.78, 0.96, 0.92)
+const COL_LAVA := Color(0.96, 0.38, 0.16, 0.95)
+const COL_EMERALD := FrontierTheme.COL_OK
 
 const PLANET_DATA: Dictionary = {
 	"kessara": {
@@ -134,17 +134,9 @@ func grab_initial_focus() -> void:
 		_close_btn.grab_focus()
 
 
-func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 8, pad: int = 12) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = pad
-	sb.content_margin_bottom = pad
-	return sb
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 8, pad: int = 12) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.5, pad, pad, bg)
 
 
 func _make_btn(label_text: String, primary: bool = false) -> Button:
@@ -152,20 +144,12 @@ func _make_btn(label_text: String, primary: bool = false) -> Button:
 	b.text = label_text
 	b.custom_minimum_size = Vector2(0, 36)
 	b.add_theme_font_size_override("font_size", 12)
-	var bg: Color = COL_ACCENT if primary else Color(0.11, 0.13, 0.16, 0.96)
-	var fg: Color = Color(0.08, 0.06, 0.03) if primary else COL_INK
-	b.add_theme_color_override("font_color", fg)
-	b.add_theme_color_override("font_hover_color", fg)
-	b.add_theme_color_override("font_focus_color", fg)
-	b.add_theme_color_override("font_disabled_color", COL_MUTED)
-	b.add_theme_stylebox_override("normal", _make_style(bg, COL_ACCENT if primary else COL_HAIRLINE, 6, 10))
-	b.add_theme_stylebox_override("hover", _make_style(bg.lightened(0.08), COL_ACCENT, 6, 10))
-	b.add_theme_stylebox_override("focus", _make_style(bg.lightened(0.10), COL_ACCENT, 6, 10))
-	b.add_theme_stylebox_override("disabled", _make_style(Color(0.09, 0.10, 0.12, 0.85), COL_HAIRLINE, 6, 10))
+	FrontierTheme.apply_button(b, primary, 12, 8)
 	return b
 
 
 func _build_ui() -> void:
+	theme = FrontierTheme.build_global_theme()
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = COL_BACKDROP

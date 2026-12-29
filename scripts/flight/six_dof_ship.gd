@@ -1420,15 +1420,15 @@ func _physics_process(delta: float) -> void:
 
 			var key_yaw: float = Input.get_axis("move_right", "move_left") * (1.15 if use_roll_mode else 0.75)
 			var bank_turn_yaw: float = 0.0
+			var horiz_stability: float = clampf(1.0 - absf((-global_basis.z).y) * 1.25, 0.0, 1.0)
 			if use_roll_mode:
-				# Basis-derived roll damped near vertical pitch so straight-up orbit climbs never gimbal-spin!
-				var horiz_stability: float = clampf(1.0 - absf((-global_basis.z).y) * 1.25, 0.0, 1.0)
+				# Coordinated mouse-X & bank turn around stabilized world up so horizontal turning NEVER climbs!
 				var roll_sin: float = clampf(-global_basis.x.y, -1.0, 1.0)
-				bank_turn_yaw = clampf(roll_sin * 0.68 * horiz_stability * clampf(velocity.length() / 20.0, 0.25, 1.15), -0.95, 0.95)
+				bank_turn_yaw = clampf((roll_sin * 0.48 - _aim_cursor.x * 0.92) * horiz_stability, -1.35, 1.35)
 			var target_yaw: float = (key_yaw + bank_turn_yaw + (0.0 if use_roll_mode else -_aim_cursor.x * 1.15)) * turn_rate
 			var target_pitch: float = (_pitch_input - _aim_cursor.y * 1.15) * turn_rate
 
-			var target_roll: float = (-_aim_cursor.x * 1.25 * turn_rate) if use_roll_mode else 0.0
+			var target_roll: float = (-_aim_cursor.x * 1.15 * turn_rate) if use_roll_mode else 0.0
 			if Input.is_action_pressed("weapon_swap"):
 				target_roll += 2.2 * turn_rate
 			if Input.is_action_pressed("interact"):
@@ -1449,7 +1449,11 @@ func _physics_process(delta: float) -> void:
 			_roll_input = move_toward(_roll_input, 0.0, delta * 10.5)
 
 			rotate_object_local(Vector3.RIGHT, _pitch_vel * delta)
-			rotate_object_local(Vector3.UP, _yaw_vel * delta)
+			# Apply yaw around stabilized world up when near level so banked turns stay flat (no unintended climb!)
+			if horiz_stability > 0.35:
+				global_basis = (Basis(Vector3.UP, _yaw_vel * delta) * global_basis).orthonormalized()
+			else:
+				rotate_object_local(Vector3.UP, _yaw_vel * delta)
 			rotate_object_local(Vector3.BACK, _roll_vel * delta)
 
 			boosting = Input.is_action_pressed("sprint") and boost_fuel > 4.0
@@ -1556,7 +1560,7 @@ func _physics_process(delta: float) -> void:
 				if _air_density > 0.15 and not gear_down:
 					var stalled: bool = absf(_aoa_deg) > 19.0 and spd_now < 20.0
 					_stall_warning = stalled
-					if absf(_aoa_deg) >= 2.5 or stalled:
+					if absf(_aoa_deg) >= 6.0 or stalled:
 						var aoa_rad: float = deg_to_rad(_aoa_deg)
 						var cl: float = clampf(aoa_rad * 2.1, -1.2, 1.2) * (0.35 if stalled else 1.0)
 						var cd: float = 0.018 + 0.055 * cl * cl
@@ -1584,10 +1588,29 @@ func _physics_process(delta: float) -> void:
 							collider.call("receive_projectile_hit", clampf(impact_spd * 3.5, 25.0, 220.0), col.get_position(), "heavy_cannon")
 						apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
 						break
-				var is_soft_ground: bool = (gear_down and cn.y > 0.65 and impact_spd < 16.0) or (cn.y > 0.65 and impact_spd < 12.0)
-				if is_soft_ground:
+				# Planet ground contact: NEVER bounce off planets! Either land softly or take real damage & skid/settle.
+				if cn.y > 0.55:
+					velocity.y = minf(velocity.y, 0.0)
+					if impact_spd < 18.0:
+						gear_down = true
+						velocity.x *= 0.72
+						velocity.z *= 0.72
+						rotation.x = lerp_angle(rotation.x, 0.0, 0.35)
+						rotation.z = lerp_angle(rotation.z, 0.0, 0.35)
+						if velocity.length() <= 14.0:
+							rotation = Vector3(0.0, rotation.y, 0.0)
+							velocity = Vector3.ZERO
+							forward_speed = 0.0
+							throttle = 0.0
+							is_landed = true
+							landed_changed.emit(true)
+							GameEvents.toast_message.emit("Touchdown — press F to exit seat")
+						break
+					if _crash_cooldown <= 0.0:
+						apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
+						break
 					continue
-				if _crash_cooldown <= 0.0 and (impact_spd >= 12.5 or (cn.y < 0.65 and impact_spd >= 9.5)):
+				if _crash_cooldown <= 0.0 and impact_spd >= 9.5:
 					apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
 					break
 			_check_touchdown()
@@ -1639,17 +1662,28 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	var wing_thresh: float = 12.0 if is_cap_c else (4.2 if bool(ship_spec.get("walkable", false)) else 2.1)
 	var is_wing_scrape: bool = absf(loc_hit.x) >= wing_thresh or head_on < 0.42
 
-	velocity = in_vel.bounce(n) * (0.62 if is_wing_scrape else 0.42) + n * (4.0 if is_wing_scrape else 5.5)
-	forward_speed *= (0.72 if is_wing_scrape else 0.35)
-	throttle *= (0.72 if is_wing_scrape else 0.35)
-	if is_wing_scrape:
-		var side_s: float = signf(loc_hit.x) if absf(loc_hit.x) > 0.1 else 1.0
-		_roll_vel += side_s * 3.6
-		_yaw_vel -= side_s * 2.0
+	if n.y > 0.55:
+		# Planet ground impact: absorb vertical velocity completely — never bounce skyward!
+		velocity = Vector3(in_vel.x, 0.0, in_vel.z) * 0.32
+		forward_speed *= 0.25
+		throttle *= 0.25
+		rotation.x = lerp_angle(rotation.x, 0.0, 0.45)
+		rotation.z = lerp_angle(rotation.z, 0.0, 0.45)
+		_pitch_vel = 0.0
+		_roll_vel = 0.0
 	else:
-		_pitch_vel += randf_range(-1.8, 1.8)
-		_yaw_vel += randf_range(-1.6, 1.6)
-		_roll_vel += randf_range(-2.6, 2.6)
+		velocity = in_vel.bounce(n) * (0.28 if is_wing_scrape else 0.22)
+		velocity.y = minf(velocity.y, 0.0)
+		forward_speed *= (0.62 if is_wing_scrape else 0.30)
+		throttle *= (0.62 if is_wing_scrape else 0.30)
+		if is_wing_scrape:
+			var side_s: float = signf(loc_hit.x) if absf(loc_hit.x) > 0.1 else 1.0
+			_roll_vel += side_s * 3.0
+			_yaw_vel -= side_s * 1.6
+		else:
+			_pitch_vel += randf_range(-1.2, 1.2)
+			_yaw_vel += randf_range(-1.2, 1.2)
+			_roll_vel += randf_range(-1.8, 1.8)
 	_cam_shake = clampf(impact_speed / (42.0 if is_wing_scrape else 32.0), 0.28, 1.0)
 
 	var base_dmg: float = clampf((impact_speed - 8.0) * 2.6, 8.0, 180.0)

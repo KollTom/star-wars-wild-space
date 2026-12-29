@@ -6,11 +6,11 @@ extends PanelContainer
 
 signal closed()
 
-const COL_BG := Color(0.06, 0.068, 0.082, 0.98)
-const COL_CYAN := Color(0.28, 0.84, 1.0, 1.0)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
+const COL_BG := FrontierTheme.COL_BG_DEEP
+const COL_CYAN := Color(0.32, 0.78, 0.96, 1.0)
+const COL_ACCENT := FrontierTheme.COL_BRASS
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
 
 var _hero_ref: HeroController
 var _shrine_ref: ForceShrine
@@ -30,21 +30,15 @@ func _ready() -> void:
 	_build_ui()
 
 
-func _make_style(bg: Color, border: Color, rad: int = 10, pad: int = 18) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(rad)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = pad * 0.85
-	sb.content_margin_bottom = pad * 0.85
-	return sb
+func _make_style(bg: Color, border: Color, rad: int = 10, pad: int = 18) -> StyleBoxTexture:
+	var _unused_r: int = rad
+	var _unused_b: Color = border
+	return FrontierTheme.panel_style(true, pad, int(pad * 0.85), bg)
 
 
 func _build_ui() -> void:
-	add_theme_stylebox_override("panel", _make_style(COL_BG, COL_CYAN))
+	theme = FrontierTheme.build_global_theme()
+	FrontierTheme.apply_panel(self, true, 22, 18)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	add_child(v)
@@ -59,10 +53,12 @@ func _build_ui() -> void:
 	head.add_child(title)
 	var close_b := Button.new()
 	close_b.text = "Close [Esc]"
+	FrontierTheme.apply_button(close_b, false, 12, 6)
 	close_b.pressed.connect(func() -> void:
 		visible = false
 		closed.emit())
 	head.add_child(close_b)
+	v.add_child(FrontierTheme.make_ornate_divider())
 
 	_rank_lbl = Label.new()
 	_rank_lbl.add_theme_font_size_override("font_size", 14)
@@ -73,14 +69,7 @@ func _build_ui() -> void:
 	_xp_bar.custom_minimum_size = Vector2(0, 12)
 	_xp_bar.max_value = ForceTraining.MAX_MASTERY
 	_xp_bar.show_percentage = false
-	var bar_bg := StyleBoxFlat.new()
-	bar_bg.bg_color = Color(1.0, 1.0, 1.0, 0.08)
-	bar_bg.set_corner_radius_all(6)
-	var bar_fill := StyleBoxFlat.new()
-	bar_fill.bg_color = COL_CYAN
-	bar_fill.set_corner_radius_all(6)
-	_xp_bar.add_theme_stylebox_override("background", bar_bg)
-	_xp_bar.add_theme_stylebox_override("fill", bar_fill)
+	FrontierTheme.apply_bar(_xp_bar, COL_CYAN)
 	v.add_child(_xp_bar)
 
 	_xp_lbl = Label.new()

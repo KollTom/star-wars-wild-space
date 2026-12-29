@@ -7,12 +7,12 @@ extends Control
 
 signal loadout_applied(category: String, loadout_dict: Dictionary, computed_stats: Dictionary)
 
-const COL_PANEL := Color(0.085, 0.082, 0.076, 0.98)
-const COL_RAISED := Color(0.13, 0.124, 0.114, 1.0)
-const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.14)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
+const COL_PANEL := FrontierTheme.COL_SURFACE
+const COL_RAISED := FrontierTheme.COL_SURFACE_RAISED
+const COL_HAIRLINE := FrontierTheme.COL_BRASS_DIM
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
 
 var active_category: String = "weapon"
 var active_template_id: String = "dl44_pistol"
@@ -79,20 +79,13 @@ func _is_unlocked(req_level: int) -> bool:
 	return _effective_eng_level() >= req_level
 
 
-func _make_style(bg: Color, border: Color = COL_HAIRLINE, rad: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(rad)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
-	return sb
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, rad: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxTexture:
+	var _unused_r: int = rad
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.6, pad_x, pad_y, bg)
 
 
 func _build_ui() -> void:
+	theme = FrontierTheme.build_global_theme()
 	var cols := HBoxContainer.new()
 	cols.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	cols.add_theme_constant_override("separation", 8)
@@ -498,8 +491,7 @@ func _spawn_snap_spark(local_pos: Vector3) -> void:
 func _refresh_all() -> void:
 	for k in _cat_btns.keys():
 		var active: bool = (k == active_category)
-		(_cat_btns[k] as Button).add_theme_stylebox_override("normal", _make_style(COL_ACCENT if active else COL_RAISED, COL_ACCENT if active else COL_HAIRLINE, 5, 6, 4))
-		(_cat_btns[k] as Button).add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if active else COL_INK)
+		FrontierTheme.apply_button(_cat_btns[k] as Button, active, 12, 5)
 
 	for ch in _tpl_box.get_children():
 		ch.queue_free()
@@ -514,7 +506,7 @@ func _refresh_all() -> void:
 		b.add_theme_font_size_override("font_size", 11)
 		b.modulate.a = 1.0 if ok else 0.55
 		var active_t: bool = (tid == active_template_id)
-		b.add_theme_stylebox_override("normal", _make_style(Color(0.20, 0.16, 0.10) if active_t else COL_RAISED, COL_ACCENT if active_t else COL_HAIRLINE, 5, 8, 4))
+		FrontierTheme.apply_button(b, active_t, 14, 5)
 		b.pressed.connect(func() -> void: select_template(tid))
 		_tpl_box.add_child(b)
 
@@ -544,7 +536,7 @@ func _refresh_slots_and_stats() -> void:
 			b.add_theme_font_size_override("font_size", 11)
 			b.modulate.a = 1.0 if ok else 0.55
 			var sel: bool = (oid == cur_id)
-			b.add_theme_stylebox_override("normal", _make_style(Color(0.22, 0.17, 0.10) if sel else COL_RAISED, COL_ACCENT if sel else COL_HAIRLINE, 5, 8, 3))
+			FrontierTheme.apply_button(b, sel, 14, 4)
 			b.pressed.connect(func() -> void: attach_part(slot, oid, true))
 			_slots_box.add_child(b)
 

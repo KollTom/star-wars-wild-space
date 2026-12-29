@@ -13,14 +13,14 @@ extends CanvasLayer
 signal studio_closed()
 signal fabricate_requested(bp_dict: Dictionary, solved_stats: Dictionary)
 
-const COL_BG := Color(0.055, 0.052, 0.048, 0.96)
-const COL_PANEL := Color(0.085, 0.082, 0.076, 0.98)
-const COL_RAISED := Color(0.13, 0.124, 0.114, 1.0)
-const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.14)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
-const COL_WARN := Color(0.88, 0.36, 0.28, 1.0)
+const COL_BG := FrontierTheme.COL_BG_DEEP
+const COL_PANEL := FrontierTheme.COL_SURFACE
+const COL_RAISED := FrontierTheme.COL_SURFACE_RAISED
+const COL_HAIRLINE := FrontierTheme.COL_BRASS_DIM
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
+const COL_WARN := FrontierTheme.COL_ERR
 
 var blueprint: VoxelBlueprintData
 var sandbox_free_materials: bool = true
@@ -86,6 +86,7 @@ func _ready() -> void:
 	_refresh_category_cores()
 	_refresh_canvas_and_preview()
 	_refresh_saved_list()
+	_sync_preview_update_modes(visible)
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -137,17 +138,9 @@ func open_mode(workbench_mode: bool) -> void:
 			_guide_backdrop.visible = true
 
 
-func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
-	return sb
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.6, pad_x, pad_y, bg)
 
 
 func _make_btn(text: String, primary: bool = false, min_w: float = 0.0) -> Button:
@@ -156,15 +149,7 @@ func _make_btn(text: String, primary: bool = false, min_w: float = 0.0) -> Butto
 	b.custom_minimum_size = Vector2(min_w, 28)
 	b.focus_mode = Control.FOCUS_ALL
 	b.add_theme_font_size_override("font_size", 11)
-	var bg: Color = COL_ACCENT if primary else COL_RAISED
-	var fg: Color = Color(0.08, 0.06, 0.04) if primary else COL_INK
-	b.add_theme_color_override("font_color", fg)
-	b.add_theme_color_override("font_hover_color", fg)
-	b.add_theme_color_override("font_focus_color", fg)
-	b.add_theme_stylebox_override("normal", _make_style(bg, COL_ACCENT if primary else COL_HAIRLINE, 5, 8, 4))
-	b.add_theme_stylebox_override("hover", _make_style(bg.lightened(0.08), COL_ACCENT if primary else Color(0.92, 0.87, 0.79, 0.28), 5, 8, 4))
-	b.add_theme_stylebox_override("focus", _make_style(bg.lightened(0.10), COL_ACCENT, 5, 8, 4))
-	b.add_theme_stylebox_override("pressed", _make_style(bg.lightened(0.14), COL_ACCENT, 5, 8, 4))
+	FrontierTheme.apply_button(b, primary, 10, 4)
 	return b
 
 
@@ -179,6 +164,7 @@ func _make_section_label(text: String) -> Label:
 func _build_ui() -> void:
 	_root = Control.new()
 	_root.name = "StudioRoot"
+	_root.theme = FrontierTheme.build_global_theme()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
 

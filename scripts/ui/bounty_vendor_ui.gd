@@ -7,10 +7,10 @@ signal closed()
 signal droid_purchased()
 signal heat_bribe_requested()
 
-const COL_BG := Color(0.075, 0.070, 0.064, 0.98)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
+const COL_BG := FrontierTheme.COL_BG_DEEP
+const COL_ACCENT := FrontierTheme.COL_BRASS
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
 
 const PRICES: Dictionary = {
 	"durasteel": 15,
@@ -35,16 +35,8 @@ func _ready() -> void:
 
 
 func _build_ui() -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = COL_BG
-	sb.border_color = COL_ACCENT
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 14
-	sb.content_margin_bottom = 14
-	add_theme_stylebox_override("panel", sb)
+	theme = FrontierTheme.build_global_theme()
+	FrontierTheme.apply_panel(self, true, 22, 18)
 
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
@@ -59,10 +51,12 @@ func _build_ui() -> void:
 	head.add_child(_title_lbl)
 	var cb := Button.new()
 	cb.text = "Close [Esc]"
+	FrontierTheme.apply_button(cb, false, 12, 6)
 	cb.pressed.connect(func() -> void:
 		visible = false
 		closed.emit())
 	head.add_child(cb)
+	v.add_child(FrontierTheme.make_ornate_divider())
 
 	_sub_lbl = Label.new()
 	_sub_lbl.add_theme_font_size_override("font_size", 12)

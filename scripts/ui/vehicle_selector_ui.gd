@@ -7,15 +7,15 @@ extends PanelContainer
 signal deploy_vehicle_requested(vehicle_id: String)
 signal closed()
 
-const BG_PANEL := Color(0.075, 0.080, 0.090, 0.97)
-const BG_SURFACE := Color(0.105, 0.112, 0.125, 1.0)
-const BG_ROW_ACTIVE := Color(0.155, 0.162, 0.178, 1.0)
-const BORDER_HAIR := Color(1.0, 1.0, 1.0, 0.08)
-const BORDER_STRONG := Color(1.0, 1.0, 1.0, 0.14)
-const TEXT_PRIMARY := Color(0.93, 0.93, 0.94, 1.0)
-const TEXT_SECONDARY := Color(0.68, 0.70, 0.73, 1.0)
-const TEXT_MUTED := Color(0.48, 0.50, 0.54, 1.0)
-const ACCENT_AMBER := Color(0.85, 0.59, 0.24, 1.0)
+const BG_PANEL := FrontierTheme.COL_BG_DEEP
+const BG_SURFACE := FrontierTheme.COL_SURFACE
+const BG_ROW_ACTIVE := FrontierTheme.COL_SURFACE_RAISED
+const BORDER_HAIR := FrontierTheme.COL_BRASS_DIM
+const BORDER_STRONG := FrontierTheme.COL_BRASS
+const TEXT_PRIMARY := FrontierTheme.COL_INK
+const TEXT_SECONDARY := FrontierTheme.COL_INK_MUTED
+const TEXT_MUTED := FrontierTheme.COL_INK_SUBTLE
+const ACCENT_AMBER := FrontierTheme.COL_BRASS
 
 var _selected_id: String = "speeder_74z"
 var _current_id: String = "speeder_74z"
@@ -31,21 +31,15 @@ var _header_sub_lbl: Label
 
 func _init() -> void:
 	custom_minimum_size = Vector2(760, 460)
-	add_theme_stylebox_override("panel", _make_box(BG_PANEL, BORDER_HAIR, 12, 20))
+	theme = FrontierTheme.build_global_theme()
+	FrontierTheme.apply_panel(self, true, 24, 20)
 	_build_ui()
 
 
-func _make_box(bg: Color, border: Color, radius: int, pad: int = 12, border_w: int = 1) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = pad
-	sb.content_margin_bottom = pad
-	return sb
+func _make_box(bg: Color, border: Color, radius: int, pad: int = 12, border_w: int = 1) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	var _unused_w: int = border_w
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.5, pad, pad, bg)
 
 
 func _build_ui() -> void:

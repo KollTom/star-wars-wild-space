@@ -9,12 +9,12 @@ signal closed()
 signal switch_to_galaxy_requested()
 signal waypoint_changed(active: bool, planet_id: String, world_xz: Vector2)
 
-const COL_BG := Color(0.032, 0.028, 0.024, 0.94)
-const COL_PANEL := Color(0.088, 0.078, 0.066, 0.98)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.72, 0.66, 0.56, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
-const COL_CYAN := Color(0.28, 0.86, 1.0, 0.96)
+const COL_BG := Color(0.032, 0.044, 0.068, 0.94)
+const COL_PANEL := FrontierTheme.COL_SURFACE
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
+const COL_CYAN := Color(0.32, 0.78, 0.96, 0.96)
 const COL_SEPIA := Color(0.22, 0.14, 0.08, 0.95)
 
 const MIN_ZOOM: float = 0.85
@@ -123,20 +123,13 @@ func uv_to_world(uv: Vector2) -> Vector2:
 	)
 
 
-func _make_style(bg: Color, border: Color, rad: int = 6, pad_x: int = 10, pad_y: int = 6) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(rad)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
-	return sb
+func _make_style(bg: Color, border: Color, rad: int = 6, pad_x: int = 10, pad_y: int = 6) -> StyleBoxTexture:
+	var _unused_r: int = rad
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.4, pad_x, pad_y, bg)
 
 
 func _build_ui() -> void:
+	theme = FrontierTheme.build_global_theme()
 	var bg := ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = COL_BG

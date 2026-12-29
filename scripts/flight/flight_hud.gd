@@ -10,14 +10,14 @@ signal reset_character_requested()
 signal dev_action_requested(action_id: String)
 signal surface_map_requested()
 
-const COL_BG := Color(0.06, 0.058, 0.055, 0.72)
-const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.16)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
+const COL_BG := FrontierTheme.COL_SURFACE
+const COL_HAIRLINE := FrontierTheme.COL_BRASS_DIM
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
 const COL_CYAN := Color(0.28, 0.84, 1.0, 0.90)
-const COL_RED := Color(0.96, 0.28, 0.22, 0.95)
-const COL_SHD := Color(0.30, 0.72, 0.95, 0.95)
+const COL_RED := FrontierTheme.COL_HP
+const COL_SHD := FrontierTheme.COL_SHIELD
 
 var _root: Control
 var _vector_layer: Control
@@ -149,34 +149,22 @@ func play_hyperspace_effect(duration: float = 2.2) -> void:
 	tw.tween_callback(func() -> void: _hyperspace_rect.visible = false)
 
 
-func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 8, pad: int = 12) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = pad * 0.7
-	sb.content_margin_bottom = pad * 0.7
-	return sb
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 8, pad: int = 12) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	var _unused_b: Color = border
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.6, pad, int(maxf(4.0, pad * 0.7)), bg)
 
 
 func _make_bar(col: Color, w: float, h: float) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
 	bar.custom_minimum_size = Vector2(w, h)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.06, 0.06, 0.06, 0.65)
-	bg.border_color = COL_HAIRLINE
-	bg.set_border_width_all(1)
-	bg.set_corner_radius_all(2)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = col
-	fg.set_corner_radius_all(2)
-	bar.add_theme_stylebox_override("background", bg)
-	bar.add_theme_stylebox_override("fill", fg)
+	FrontierTheme.apply_bar(bar, col)
 	return bar
+
+
+func _make_keycap_unused() -> void:
+	pass
 
 
 func _make_menu_btn(text: String) -> Button:
@@ -185,19 +173,14 @@ func _make_menu_btn(text: String) -> Button:
 	btn.custom_minimum_size = Vector2(248, 36)
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.add_theme_font_size_override("font_size", 13)
-	btn.add_theme_color_override("font_color", COL_INK)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_focus_color", Color.WHITE)
-	btn.add_theme_stylebox_override("normal", _make_style(Color(0.11, 0.105, 0.10, 0.90), COL_HAIRLINE, 6, 12))
-	btn.add_theme_stylebox_override("hover", _make_style(Color(0.17, 0.16, 0.145, 0.96), Color(0.92, 0.87, 0.79, 0.28), 6, 12))
-	btn.add_theme_stylebox_override("focus", _make_style(Color(0.18, 0.15, 0.11, 0.98), COL_ACCENT, 6, 12))
-	btn.add_theme_stylebox_override("pressed", _make_style(Color(0.18, 0.15, 0.11, 0.98), COL_ACCENT, 6, 12))
+	FrontierTheme.apply_button(btn, false, 14, 7)
 	return btn
 
 
 func _build_ui() -> void:
 	_root = Control.new()
 	_root.name = "FlightHUDRoot"
+	_root.theme = FrontierTheme.build_global_theme()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
@@ -526,7 +509,7 @@ func _build_pause_menu() -> void:
 	_pause_backdrop.add_child(pcenter)
 
 	_pause_panel = PanelContainer.new()
-	_pause_panel.add_theme_stylebox_override("panel", _make_style(Color(0.085, 0.082, 0.078, 0.97), Color(0.92, 0.87, 0.79, 0.18), 10, 18))
+	FrontierTheme.apply_panel(_pause_panel, true, 24, 20)
 	pcenter.add_child(_pause_panel)
 
 	var pv := VBoxContainer.new()
@@ -539,6 +522,7 @@ func _build_pause_menu() -> void:
 	ptitle.add_theme_font_size_override("font_size", 18)
 	ptitle.add_theme_color_override("font_color", COL_INK)
 	pv.add_child(ptitle)
+	pv.add_child(FrontierTheme.make_ornate_divider())
 
 	_pause_resume_btn = _make_menu_btn("Resume flight")
 	_pause_resume_btn.pressed.connect(func() -> void: _set_paused(false))
@@ -589,7 +573,7 @@ func _build_pause_menu() -> void:
 
 	_dev_panel = PanelContainer.new()
 	_dev_panel.visible = false
-	_dev_panel.add_theme_stylebox_override("panel", _make_style(Color(0.09, 0.08, 0.06, 0.98), COL_ACCENT, 10, 14))
+	FrontierTheme.apply_panel(_dev_panel, true, 20, 16)
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 6)
 	_dev_panel.add_child(dv)

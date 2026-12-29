@@ -10,11 +10,11 @@ signal appearance_changed(appearance: Dictionary)
 signal confirmed(appearance: Dictionary)
 signal cancelled()
 
-const COL_BG := Color(0.075, 0.070, 0.064, 0.96)
-const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.16)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
+const COL_BG := FrontierTheme.COL_BG_DEEP
+const COL_HAIRLINE := FrontierTheme.COL_BRASS_DIM
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
 
 var standalone_modal: bool = false
 var _draft: Dictionary = HeroAppearance.default_appearance()
@@ -31,24 +31,17 @@ func _init(is_modal: bool = false) -> void:
 
 
 func _ready() -> void:
-	add_theme_stylebox_override("panel", _make_style(COL_BG, COL_HAIRLINE, 10, 14 if standalone_modal else 10))
+	theme = FrontierTheme.build_global_theme()
+	FrontierTheme.apply_panel(self, standalone_modal, 18 if standalone_modal else 14, 14 if standalone_modal else 10)
 	if standalone_modal:
 		custom_minimum_size = Vector2(760, 490)
 	_build_ui()
 	set_appearance(_draft, false)
 
 
-func _make_style(bg: Color, border: Color, radius: int, pad: int) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = pad
-	sb.content_margin_bottom = pad
-	return sb
+func _make_style(bg: Color, border: Color, radius: int, pad: int) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.5, pad, pad, bg)
 
 
 func _build_ui() -> void:
@@ -252,16 +245,21 @@ func _refresh_active_highlights() -> void:
 			var btn: Button = entry["btn"]
 			var col: Color = entry["col"]
 			var active: bool = (str(entry["key"]) == cur_k)
-			var sb := _make_style(col, COL_ACCENT if active else COL_HAIRLINE, 5, 2)
-			if active:
-				sb.set_border_width_all(2)
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = col
+			sb.border_color = FrontierTheme.COL_BRASS_BRIGHT if active else FrontierTheme.COL_BRASS_DIM
+			sb.set_border_width_all(2 if active else 1)
+			sb.set_corner_radius_all(3)
+			sb.content_margin_left = 2
+			sb.content_margin_right = 2
+			sb.content_margin_top = 2
+			sb.content_margin_bottom = 2
 			btn.add_theme_stylebox_override("normal", sb)
 	var cur_style: String = str(_draft.get("hair_style", "frontier"))
 	for sk in _style_buttons.keys():
 		var btn: Button = _style_buttons[sk]
 		var active: bool = (str(sk) == cur_style)
-		var sb := _make_style(Color(0.20, 0.16, 0.10, 0.96) if active else Color(0.11, 0.105, 0.10, 0.92), COL_ACCENT if active else COL_HAIRLINE, 5, 6)
-		btn.add_theme_stylebox_override("normal", sb)
+		FrontierTheme.apply_button(btn, active, 10, 5)
 
 
 func _notify_changed() -> void:

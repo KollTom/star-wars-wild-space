@@ -8,13 +8,13 @@ extends PanelContainer
 
 signal closed()
 
-const COL_BG := Color(0.075, 0.072, 0.068, 0.97)
-const COL_SURFACE := Color(0.115, 0.110, 0.104, 0.96)
-const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.12)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.66, 0.61, 0.54, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
-const COL_KEYCAP := Color(0.145, 0.138, 0.130, 0.98)
+const COL_BG := FrontierTheme.COL_BG_DEEP
+const COL_SURFACE := FrontierTheme.COL_SURFACE_RAISED
+const COL_HAIRLINE := FrontierTheme.COL_BRASS_DIM
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
+const COL_KEYCAP := Color(0.11, 0.145, 0.21, 0.96)
 
 var _tabs: TabContainer
 var _tab_buttons: Array[Button] = []
@@ -73,10 +73,7 @@ func set_active_tab(idx: int) -> void:
 	for i in _tab_buttons.size():
 		var active: bool = (i == _active_tab)
 		var b: Button = _tab_buttons[i]
-		b.add_theme_stylebox_override("normal", _make_style(
-			Color(0.18, 0.145, 0.10, 0.96) if active else COL_SURFACE,
-			COL_ACCENT if active else COL_HAIRLINE, 6, 10))
-		b.add_theme_color_override("font_color", COL_INK if active else COL_MUTED)
+		FrontierTheme.apply_button(b, active, 12, 6)
 
 
 func _input(event: InputEvent) -> void:
@@ -128,21 +125,14 @@ func _cancel_listening(msg: String) -> void:
 		_bind_status_lbl.text = msg
 
 
-func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 8, pad: int = 12) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = maxf(4.0, pad * 0.65)
-	sb.content_margin_bottom = maxf(4.0, pad * 0.65)
-	return sb
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 8, pad: int = 12) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.6, pad, int(maxf(4.0, pad * 0.65)), bg)
 
 
 func _build_ui() -> void:
-	add_theme_stylebox_override("panel", _make_style(COL_BG, COL_HAIRLINE, 12, 20))
+	theme = FrontierTheme.build_global_theme()
+	FrontierTheme.apply_panel(self, true, 24, 20)
 	var root_v := VBoxContainer.new()
 	root_v.add_theme_constant_override("separation", 12)
 	add_child(root_v)
@@ -164,6 +154,7 @@ func _build_ui() -> void:
 	meta.add_theme_font_size_override("font_size", 11)
 	meta.add_theme_color_override("font_color", COL_MUTED)
 	head.add_child(meta)
+	root_v.add_child(FrontierTheme.make_ornate_divider())
 
 	# Tab Bar
 	var tab_row := HBoxContainer.new()
@@ -312,9 +303,9 @@ func _build_keybindings_tab() -> void:
 		kb.custom_minimum_size = Vector2(148, 28)
 		kb.add_theme_font_size_override("font_size", 12)
 		kb.add_theme_color_override("font_color", COL_INK)
-		kb.add_theme_stylebox_override("normal", _make_style(COL_KEYCAP, COL_HAIRLINE, 5, 8))
-		kb.add_theme_stylebox_override("hover", _make_style(COL_KEYCAP.lightened(0.08), COL_ACCENT, 5, 8))
-		kb.add_theme_stylebox_override("focus", _make_style(COL_KEYCAP.lightened(0.10), COL_ACCENT, 5, 8))
+		kb.add_theme_stylebox_override("normal", FrontierTheme.keycap_style())
+		kb.add_theme_stylebox_override("hover", FrontierTheme.button_style("hover", false, 8, 4))
+		kb.add_theme_stylebox_override("focus", FrontierTheme.button_style("focus", false, 8, 4))
 		var act_cap: StringName = act
 		kb.pressed.connect(func() -> void:
 			_listening_action = act_cap
@@ -442,14 +433,7 @@ func _make_btn(label_text: String, primary: bool) -> Button:
 	btn.text = label_text
 	btn.custom_minimum_size = Vector2(0, 32)
 	btn.add_theme_font_size_override("font_size", 12)
-	var bg: Color = COL_ACCENT if primary else COL_SURFACE
-	var fg: Color = Color(0.08, 0.06, 0.04) if primary else COL_INK
-	btn.add_theme_color_override("font_color", fg)
-	btn.add_theme_color_override("font_hover_color", fg)
-	btn.add_theme_color_override("font_focus_color", fg)
-	btn.add_theme_stylebox_override("normal", _make_style(bg, COL_ACCENT if primary else COL_HAIRLINE, 6, 10))
-	btn.add_theme_stylebox_override("hover", _make_style(bg.lightened(0.08), COL_ACCENT, 6, 10))
-	btn.add_theme_stylebox_override("focus", _make_style(bg.lightened(0.10), COL_ACCENT, 6, 10))
+	FrontierTheme.apply_button(btn, primary, 12, 6)
 	return btn
 
 
@@ -481,9 +465,7 @@ func _refresh_preset_buttons() -> void:
 	for pid in _preset_buttons.keys():
 		var active: bool = (str(pid) == cur)
 		var b: Button = _preset_buttons[pid]
-		b.add_theme_stylebox_override("normal", _make_style(
-			Color(0.20, 0.16, 0.10, 0.96) if active else COL_SURFACE,
-			COL_ACCENT if active else COL_HAIRLINE, 6, 10))
+		FrontierTheme.apply_button(b, active, 12, 6)
 
 
 func _refresh_binding_labels() -> void:
@@ -491,10 +473,10 @@ func _refresh_binding_labels() -> void:
 		var b: Button = _bind_buttons[act]
 		if act == _listening_action:
 			b.text = "Press key..."
-			b.add_theme_stylebox_override("normal", _make_style(Color(0.22, 0.17, 0.10, 0.98), COL_ACCENT, 5, 8))
+			b.add_theme_stylebox_override("normal", FrontierTheme.button_style("focus", false, 8, 4))
 		else:
 			b.text = GameSettings.get_action_binding_label(act) if GameSettings != null else "—"
-			b.add_theme_stylebox_override("normal", _make_style(COL_KEYCAP, COL_HAIRLINE, 5, 8))
+			b.add_theme_stylebox_override("normal", FrontierTheme.keycap_style())
 
 
 func _update_labels() -> void:

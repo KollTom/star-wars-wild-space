@@ -41,6 +41,7 @@ var _rider: Node3D = null
 
 func _ready() -> void:
 	add_to_group("force_telekinesis_vehicles")
+	add_to_group("targetable_vehicles")
 	is_cockpit_cam = GameSettings.prefer_first_person if GameSettings != null else true
 	collision_layer = 1 << 0
 	collision_mask = 1 << 0
@@ -371,6 +372,29 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 		pilot_active = false
 		vehicle_destroyed.emit(false)
 	return {"severity": sev, "hull_damage": dmg, "pilot_damage": p_dmg}
+
+
+func receive_projectile_hit(dmg: float, hit_pos: Vector3, source_kind: String = "small_arms") -> void:
+	if is_destroyed or dmg <= 0.0:
+		return
+	hull = maxf(0.0, hull - dmg)
+	GameEvents.damage_dealt.emit(hit_pos, int(round(dmg)), false, source_kind)
+	if is_inside_tree():
+		var parent_n: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+		VehicleCrashFX.spawn_impact_vfx(parent_n, hit_pos, "light" if hull > 0.0 else "catastrophic")
+	if hull > 0.0 and hull < max_hull * 0.55:
+		VehicleCrashFX.attach_fire_plume(self, Vector3(0.0, 0.65, 0.0))
+	AudioDirector.play_sfx_3d("blaster_impact" if hull > 0.0 else "ship_explosion", hit_pos, -2.0, 0.08)
+	if hull <= 0.0:
+		if _model_root != null:
+			_model_root.visible = false
+		if is_inside_tree():
+			var p_brk: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else get_tree().root
+			if p_brk != null:
+				VehicleCrashFX.spawn_wreckage_breakup(p_brk, global_transform, velocity, Color(0.55, 0.34, 0.22), 0.58)
+		is_destroyed = true
+		pilot_active = false
+		vehicle_destroyed.emit(false)
 
 
 func _physics_process(delta: float) -> void:

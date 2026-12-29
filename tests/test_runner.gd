@@ -118,6 +118,7 @@ func run_all() -> void:
 		"test_batch6_crash_pool_mp_sync_and_post_death_torpedo_lock",
 		"test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel",
 		"test_batch7_fixes_and_features",
+		"test_batch8_and_m65",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -3541,6 +3542,109 @@ func test_batch7_fixes_and_features() -> bool:
 	assert_true(mv_txt.contains("func _sync_docked_hangar_ships"), "mos_vespera has unified _sync_docked_hangar_ships")
 	assert_true(mv_txt.contains("_sync_docked_hangar_ships(true)"), "hyperspace & wrap immediately sync docked hangar ships")
 	assert_true(mv_txt.contains("func _clamp_above_surface"), "mos_vespera clamps surface exits above terrain")
+
+	await process_frame
+	return true
+
+
+func test_batch8_and_m65() -> bool:
+	print("-- test_batch8_and_m65 --")
+	# 1. Jetpacks faster (Batch 8 #5) & Defeated screen respawn fix (Batch 8 #6)
+	var hc_scr := load("res://scripts/player/hero_controller.gd") as GDScript
+	assert_true(float(hc_scr.get("JETPACK_ACCEL")) >= 50.0, "JETPACK_ACCEL boosted >= 50.0")
+	assert_true(float(hc_scr.get("JETPACK_MAX_UP")) >= 14.0, "JETPACK_MAX_UP boosted >= 14.0")
+	var hc_f := FileAccess.open("res://scripts/player/hero_controller.gd", FileAccess.READ)
+	var hc_txt: String = hc_f.get_as_text() if hc_f != null else ""
+	if hc_f != null:
+		hc_f.close()
+	assert_true(not hc_txt.contains("Vector3.UP * 0.18"), "jetpack flight has no forced climb bias")
+	var died_idx: int = hc_txt.find("func _on_died()")
+	assert_true(died_idx >= 0, "hero_controller has _on_died")
+	var died_block: String = hc_txt.substr(died_idx, 900)
+	assert_true(died_block.contains("studio_open = false"), "_on_died clears studio_open so R/Space respawn works")
+	assert_true(died_block.contains("_mounted_vehicle = false"), "_on_died clears _mounted_vehicle")
+
+	# 2. No planet bouncing + level flying turns (Batch 8 #1 & #2)
+	var ship_f := FileAccess.open("res://scripts/flight/six_dof_ship.gd", FileAccess.READ)
+	var ship_txt: String = ship_f.get_as_text() if ship_f != null else ""
+	if ship_f != null:
+		ship_f.close()
+	assert_true(ship_txt.contains("velocity.y = minf(velocity.y, 0.0)"), "ship collision clamps upward bounce velocity")
+	assert_true(not ship_txt.contains("in_vel.bounce(n) + n * 5.5"), "apply_crash_impact no longer bounces ship skyward")
+
+	# 3. Weapons usable on speeders (Batch 8 #3)
+	var mv_f := FileAccess.open("res://scripts/worlds/mos_vespera.gd", FileAccess.READ)
+	var mv_txt: String = mv_f.get_as_text() if mv_f != null else ""
+	if mv_f != null:
+		mv_f.close()
+	var esm_idx: int = mv_txt.find("func _enter_speeder_mode()")
+	assert_true(esm_idx >= 0, "mos_vespera has _enter_speeder_mode")
+	var esm_block: String = mv_txt.substr(esm_idx, 420)
+	assert_true(esm_block.contains("_hero.studio_open = false"), "_enter_speeder_mode keeps hero input active for weapons")
+
+	# 4. Shootable & destructible speeder (Batch 8 #4)
+	var hv_scr := load("res://scripts/vehicles/hover_vehicle.gd") as GDScript
+	var hv: Node3D = hv_scr.new()
+	root.add_child(hv)
+	await process_frame
+	assert_true(hv.is_in_group("targetable_vehicles"), "HoverVehicle registers in targetable_vehicles group")
+	var h0: float = float(hv.get("hull"))
+	hv.call("receive_projectile_hit", 25.0, hv.global_position, "small_arms")
+	assert_true(float(hv.get("hull")) < h0, "receive_projectile_hit reduces speeder hull")
+	hv.call("receive_projectile_hit", 999.0, hv.global_position, "heavy")
+	assert_true(bool(hv.get("is_destroyed")), "speeder breaks down / explodes at 0 hull")
+	hv.queue_free()
+
+	# 5. FrontierTheme design system (M6.5)
+	var ft_scr := load("res://scripts/ui/frontier_theme.gd") as GDScript
+	assert_true(ft_scr != null, "FrontierTheme script loads cleanly")
+	var th: Theme = ft_scr.call("build_global_theme")
+	assert_true(th != null, "FrontierTheme.build_global_theme() returns Theme")
+	var psb: StyleBox = ft_scr.call("panel_style", true, 16, 12)
+	assert_true(psb is StyleBoxTexture, "FrontierTheme.panel_style returns 9-patch StyleBoxTexture")
+	var bsb: StyleBox = ft_scr.call("button_style", "normal", true)
+	assert_true(bsb is StyleBoxTexture, "FrontierTheme.button_style returns 9-patch StyleBoxTexture")
+	var div: Control = ft_scr.call("make_ornate_divider")
+	var badge: Control = ft_scr.call("make_callsign_badge", "Vek", "Pilot")
+	assert_true(div != null and badge != null, "FrontierTheme divider and callsign badge build cleanly")
+	div.free()
+	badge.free()
+
+	# 6. HUD Defeated card has clickable RespawnNowButton & releases mouse
+	var hud_scr := load("res://scripts/ui/hud.gd") as GDScript
+	var hud: CanvasLayer = hud_scr.new()
+	root.add_child(hud)
+	await process_frame
+	var rbtn: Button = hud.find_child("RespawnNowButton", true, false) as Button
+	assert_true(rbtn != null, "WildSpaceHUD Defeated card contains clickable RespawnNowButton")
+	hud.call("_on_player_death_state_changed", true, 4.0, false)
+	var d_ov: ColorRect = hud.find_child("DeathOverlay", true, false) as ColorRect
+	assert_true(d_ov != null and d_ov.visible and d_ov.mouse_filter == Control.MOUSE_FILTER_STOP, "DeathOverlay blocks clicks onto RespawnNowButton when dead")
+	hud.call("_on_player_death_state_changed", false, 0.0, false)
+	assert_true(d_ov != null and not d_ov.visible and d_ov.mouse_filter == Control.MOUSE_FILTER_IGNORE, "DeathOverlay clears on respawn")
+	hud.queue_free()
+
+	# 7. LoadingScreen slideshow slides exist & load cleanly (M6.5)
+	var ls_scr := load("res://scripts/ui/loading_screen.gd") as GDScript
+	var slides: PackedStringArray = ls_scr.get("SLIDE_PATHS")
+	assert_true(slides.size() >= 4, "LoadingScreen configures >= 4 painted slideshow slides")
+	for sp in slides:
+		assert_true(ResourceLoader.exists(sp), "Loading slide exists: %s" % sp)
+
+	# 8. MainMenuUI Field Manual & Galaxy Codex modals (M6.5)
+	var mm_scr := load("res://scripts/ui/main_menu.gd") as GDScript
+	var mm: Control = mm_scr.new()
+	root.add_child(mm)
+	await process_frame
+	var fm: ColorRect = mm.find_child("FieldManualOverlay", true, false) as ColorRect
+	var cx: ColorRect = mm.find_child("GalaxyCodexOverlay", true, false) as ColorRect
+	assert_true(fm != null, "MainMenuUI includes FieldManualOverlay quick text tutorial")
+	assert_true(cx != null, "MainMenuUI includes GalaxyCodexOverlay modal")
+	mm.call("_open_tutorial")
+	assert_true(fm.visible, "FieldManualOverlay opens via _open_tutorial()")
+	mm.call("_open_codex")
+	assert_true(cx.visible, "GalaxyCodexOverlay opens via _open_codex()")
+	mm.queue_free()
 
 	await process_frame
 	return true

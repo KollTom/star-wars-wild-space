@@ -24,8 +24,8 @@ const ROLL_SPEED: float = 11.8
 const JUMP_VEL: float = 7.4
 const DOUBLE_JUMP_VEL: float = 7.8
 const GRAVITY: float = 20.5
-const JETPACK_ACCEL: float = 34.0
-const JETPACK_MAX_UP: float = 8.4
+const JETPACK_ACCEL: float = 54.0
+const JETPACK_MAX_UP: float = 15.0
 const GRAPPLE_RANGE: float = 32.0
 const GRAPPLE_SPEED: float = 24.5
 const GRAPPLE_STAMINA_COST: float = 18.0
@@ -812,6 +812,11 @@ func _on_died() -> void:
 	is_downed = true
 	var is_coop: bool = HolonetNet.is_online_coop()
 	downed_timer = 18.0 if is_coop else 3.2
+	studio_open = false
+	visible = true
+	set_physics_process(true)
+	_mounted_vehicle = false
+	set_ship_gravity_frame(null)
 	is_blocking = false
 	is_rolling = false
 	is_sprinting = false
@@ -888,6 +893,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		apply_look_delta((event as InputEventMouseMotion).screen_relative)
 		return
 
+	if is_downed:
+		var max_t: float = 18.0 if HolonetNet.is_online_coop() else 3.2
+		if (event.is_action_pressed("saber_ignite") or event.is_action_pressed("jump") or event.is_action_pressed("ui_accept")) and downed_timer <= max_t - 0.35:
+			respawn_at_start()
+		return
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera_mode()
 	elif studio_open:
@@ -896,11 +906,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		trigger_sensor_pulse()
 	elif event.is_action_pressed("gadget_cloak"):
 		trigger_thermal_cloak()
-	elif is_downed:
-		var max_t: float = 18.0 if HolonetNet.is_online_coop() else 3.2
-		if (event.is_action_pressed("saber_ignite") or event.is_action_pressed("jump")) and downed_timer <= max_t - 0.8:
-			respawn_at_start()
-		return
 	elif event.is_action_pressed("weapon_saber"):
 		if weapon_mode == WeaponMode.LIGHTSABER:
 			switch_weapon(WeaponMode.UNARMED)
@@ -1855,19 +1860,20 @@ func _physics_process(delta: float) -> void:
 					var flight_mode: bool = (GameSettings == null or GameSettings.jetpack_flight_mode)
 					if flight_mode:
 						var turbo: bool = Input.is_action_pressed("sprint") and jetpack_fuel > 8.0
-						jetpack_fuel = maxf(0.0, jetpack_fuel - (34.0 if turbo else 24.0) * delta)
+						jetpack_fuel = maxf(0.0, jetpack_fuel - (24.0 if turbo else 16.0) * delta)
 						var cam_jp: Camera3D = get_active_camera()
 						var look_fwd: Vector3 = -cam_jp.global_basis.z if cam_jp != null else -global_basis.z
 						var look_right: Vector3 = cam_jp.global_basis.x if cam_jp != null else global_basis.x
 						var iv_jp: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-						var jp_dir: Vector3 = look_fwd * (1.0 if iv_jp.y <= 0.15 else -0.4) + look_right * (iv_jp.x * 0.72) + Vector3.UP * 0.18
+						# Strictly follow camera pitch + strafe (no forced upward climb when flying level!)
+						var jp_dir: Vector3 = look_fwd * (1.0 if iv_jp.y <= 0.15 else -0.45) + look_right * (iv_jp.x * 0.85)
 						if jp_dir.length_squared() < 0.01:
-							jp_dir = Vector3.UP
+							jp_dir = look_fwd
 						jp_dir = jp_dir.normalized()
-						var jp_spd: float = 25.5 if turbo else 18.0
-						velocity = velocity.lerp(jp_dir * jp_spd, 1.0 - exp(-5.2 * delta))
+						var jp_spd: float = 52.0 if turbo else 34.0
+						velocity = velocity.lerp(jp_dir * jp_spd, 1.0 - exp(-8.5 * delta))
 						if model_root != null:
-							model_root.rotation.x = lerpf(model_root.rotation.x, deg_to_rad(-24.0), 1.0 - exp(-8.0 * delta))
+							model_root.rotation.x = lerpf(model_root.rotation.x, deg_to_rad(-28.0), 1.0 - exp(-8.0 * delta))
 					else:
 						jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
 						velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)

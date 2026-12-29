@@ -14,14 +14,14 @@ signal planet_map_requested()
 #
 # Controls panel is HIDDEN by default (toggle with H). Zero boxes around vitals or weapon text.
 
-const COL_GRAPHITE := Color(0.07, 0.068, 0.064, 0.72)
-const COL_HAIRLINE := Color(0.92, 0.87, 0.79, 0.14)
-const COL_INK_PRIMARY := Color(0.93, 0.90, 0.85, 1.0)
-const COL_INK_MUTED := Color(0.68, 0.63, 0.56, 0.90)
-const COL_INK_SUBTLE := Color(0.50, 0.46, 0.41, 0.85)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
-const COL_HP := Color(0.79, 0.27, 0.22, 0.95)
-const COL_STAMINA := Color(0.30, 0.66, 0.81, 0.95)
+const COL_GRAPHITE := FrontierTheme.COL_SURFACE
+const COL_HAIRLINE := FrontierTheme.COL_BRASS_DIM
+const COL_INK_PRIMARY := FrontierTheme.COL_INK
+const COL_INK_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_INK_SUBTLE := FrontierTheme.COL_INK_SUBTLE
+const COL_ACCENT := FrontierTheme.COL_BRASS
+const COL_HP := FrontierTheme.COL_HP
+const COL_STAMINA := FrontierTheme.COL_STAM
 
 var _root: Control
 var _popup_layer: Control
@@ -117,6 +117,7 @@ var _bounty_lbl: Label
 var _build_bar: Label
 var _death_overlay: ColorRect
 var _death_sub_lbl: Label
+var _death_respawn_btn: Button
 var _death_timer: float = 0.0
 var _death_coop: bool = false
 var _hero_ref: HeroController
@@ -176,17 +177,9 @@ func set_surface_waypoint(active: bool, world_pos: Vector3, label: String = "Pin
 		_chip_overlay.queue_redraw()
 
 
-func _make_panel_style(bg: Color = COL_GRAPHITE, border: Color = COL_HAIRLINE, radius: int = 8) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = 16
-	sb.content_margin_right = 16
-	sb.content_margin_top = 12
-	sb.content_margin_bottom = 12
-	return sb
+func _make_panel_style(bg: Color = COL_GRAPHITE, border: Color = COL_HAIRLINE, radius: int = 8) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.6, 16, 12, bg)
 
 
 func _make_slim_bar(fill_col: Color, width: float, height: float, max_v: float = 100.0) -> ProgressBar:
@@ -196,17 +189,7 @@ func _make_slim_bar(fill_col: Color, width: float, height: float, max_v: float =
 	bar.show_percentage = false
 	bar.custom_minimum_size = Vector2(width, height)
 	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	if _bar_bg_style == null:
-		_bar_bg_style = StyleBoxFlat.new()
-		_bar_bg_style.bg_color = Color(0.06, 0.06, 0.055, 0.56)
-		_bar_bg_style.border_color = Color(0.92, 0.87, 0.79, 0.14)
-		_bar_bg_style.set_border_width_all(1)
-		_bar_bg_style.set_corner_radius_all(2)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = fill_col
-	fg.set_corner_radius_all(2)
-	bar.add_theme_stylebox_override("background", _bar_bg_style)
-	bar.add_theme_stylebox_override("fill", fg)
+	FrontierTheme.apply_bar(bar, fill_col)
 	return bar
 
 
@@ -218,17 +201,7 @@ func _make_keycap(key_text: String) -> Label:
 	lbl.custom_minimum_size = Vector2(20, 18)
 	lbl.add_theme_font_size_override("font_size", 10)
 	lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	if _keycap_style == null:
-		_keycap_style = StyleBoxFlat.new()
-		_keycap_style.bg_color = Color(0.09, 0.085, 0.08, 0.70)
-		_keycap_style.border_color = Color(0.92, 0.87, 0.79, 0.22)
-		_keycap_style.set_border_width_all(1)
-		_keycap_style.set_corner_radius_all(4)
-		_keycap_style.content_margin_left = 4
-		_keycap_style.content_margin_right = 4
-		_keycap_style.content_margin_top = 1
-		_keycap_style.content_margin_bottom = 1
-	lbl.add_theme_stylebox_override("normal", _keycap_style)
+	lbl.add_theme_stylebox_override("normal", FrontierTheme.keycap_style())
 	return lbl
 
 
@@ -238,28 +211,14 @@ func _make_menu_btn(text: String) -> Button:
 	btn.custom_minimum_size = Vector2(240, 36)
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.add_theme_font_size_override("font_size", 13)
-	btn.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_focus_color", Color.WHITE)
-	var normal := _make_panel_style(Color(0.11, 0.105, 0.10, 0.90), COL_HAIRLINE, 6)
-	normal.content_margin_top = 6
-	normal.content_margin_bottom = 6
-	var hover := _make_panel_style(Color(0.17, 0.16, 0.145, 0.96), Color(0.92, 0.87, 0.79, 0.28), 6)
-	hover.content_margin_top = 6
-	hover.content_margin_bottom = 6
-	var focus := _make_panel_style(Color(0.18, 0.15, 0.11, 0.98), COL_ACCENT, 6)
-	focus.content_margin_top = 6
-	focus.content_margin_bottom = 6
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", focus)
-	btn.add_theme_stylebox_override("focus", focus)
+	FrontierTheme.apply_button(btn, false, 14, 7)
 	return btn
 
 
 func _build_ui() -> void:
 	_root = Control.new()
 	_root.name = "HUDRoot"
+	_root.theme = FrontierTheme.build_global_theme()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
@@ -385,7 +344,7 @@ func _build_ui() -> void:
 	_controls_drawer.name = "ControlsDrawer"
 	_controls_drawer.visible = false  # HIDDEN BY DEFAULT per user request!
 	_controls_drawer.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_controls_drawer.add_theme_stylebox_override("panel", _make_panel_style(COL_GRAPHITE, COL_HAIRLINE, 8))
+	FrontierTheme.apply_panel(_controls_drawer, false, 16, 12)
 	mid_row.add_child(_controls_drawer)
 
 	var cbox := VBoxContainer.new()
@@ -635,7 +594,7 @@ func _build_ui() -> void:
 	_pause_backdrop.add_child(pcenter)
 
 	_pause_panel = PanelContainer.new()
-	_pause_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.09, 0.085, 0.08, 0.96), Color(0.92, 0.87, 0.79, 0.18), 10))
+	FrontierTheme.apply_panel(_pause_panel, true, 24, 20)
 	pcenter.add_child(_pause_panel)
 
 	var pv := VBoxContainer.new()
@@ -648,6 +607,7 @@ func _build_ui() -> void:
 	ptitle.add_theme_font_size_override("font_size", 18)
 	ptitle.add_theme_color_override("font_color", COL_INK_PRIMARY)
 	pv.add_child(ptitle)
+	pv.add_child(FrontierTheme.make_ornate_divider())
 
 	_pause_code_row = HBoxContainer.new()
 	_pause_code_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -732,11 +692,11 @@ func _build_ui() -> void:
 	_sniper_scope_layer.draw.connect(_draw_sniper_scope)
 	_root.add_child(_sniper_scope_layer)
 
-	# Full-screen Death Overlay ("DEFEATED" + live countdown)
+	# Full-screen Death Overlay ("Defeated" + live countdown + clickable Respawn button)
 	_death_overlay = ColorRect.new()
 	_death_overlay.name = "DeathOverlay"
 	_death_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_death_overlay.color = Color(0.16, 0.02, 0.02, 0.72)
+	_death_overlay.color = Color(0.11, 0.03, 0.03, 0.76)
 	_death_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_death_overlay.visible = false
 	_root.add_child(_death_overlay)
@@ -744,22 +704,36 @@ func _build_ui() -> void:
 	d_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	d_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_death_overlay.add_child(d_center)
+	var d_card := PanelContainer.new()
+	d_card.custom_minimum_size = Vector2(360, 0)
+	FrontierTheme.apply_panel(d_card, true, 28, 24)
+	d_center.add_child(d_card)
 	var d_vb := VBoxContainer.new()
-	d_vb.add_theme_constant_override("separation", 10)
-	d_center.add_child(d_vb)
+	d_vb.add_theme_constant_override("separation", 12)
+	d_card.add_child(d_vb)
 	var d_title := Label.new()
-	d_title.text = "DEFEATED"
+	d_title.text = "Defeated"
 	d_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	d_title.add_theme_font_size_override("font_size", 46)
-	d_title.add_theme_color_override("font_color", Color(0.95, 0.24, 0.20, 1.0))
-	d_title.add_theme_color_override("font_outline_color", Color(0.05, 0.01, 0.01, 0.92))
-	d_title.add_theme_constant_override("outline_size", 6)
+	d_title.add_theme_font_size_override("font_size", 36)
+	d_title.add_theme_color_override("font_color", FrontierTheme.COL_HP.lightened(0.18))
+	d_title.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.02, 0.92))
+	d_title.add_theme_constant_override("outline_size", 4)
 	d_vb.add_child(d_title)
+	d_vb.add_child(FrontierTheme.make_ornate_divider(FrontierTheme.COL_BRASS_DIM, true))
 	_death_sub_lbl = Label.new()
 	_death_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_death_sub_lbl.add_theme_font_size_override("font_size", 16)
+	_death_sub_lbl.add_theme_font_size_override("font_size", 14)
 	_death_sub_lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
 	d_vb.add_child(_death_sub_lbl)
+	_death_respawn_btn = Button.new()
+	_death_respawn_btn.name = "RespawnNowButton"
+	_death_respawn_btn.text = "Respawn now"
+	_death_respawn_btn.custom_minimum_size = Vector2(200, 40)
+	_death_respawn_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_death_respawn_btn.add_theme_font_size_override("font_size", 14)
+	FrontierTheme.apply_button(_death_respawn_btn, true, 20, 10)
+	_death_respawn_btn.pressed.connect(_on_death_respawn_pressed)
+	d_vb.add_child(_death_respawn_btn)
 
 
 func _build_dev_panel() -> PanelContainer:
@@ -767,7 +741,7 @@ func _build_dev_panel() -> PanelContainer:
 	dp.name = "DevToolsPanel"
 	dp.visible = false
 	dp.custom_minimum_size = Vector2(360, 0)
-	dp.add_theme_stylebox_override("panel", _make_panel_style(Color(0.09, 0.08, 0.06, 0.98), COL_ACCENT, 10))
+	FrontierTheme.apply_panel(dp, true, 20, 16)
 	var dv := VBoxContainer.new()
 	dv.add_theme_constant_override("separation", 6)
 	dp.add_child(dv)
@@ -818,7 +792,7 @@ func _build_character_sheet() -> void:
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(460, 0)
-	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.085, 0.080, 0.074, 0.97), Color(0.92, 0.87, 0.79, 0.18), 10))
+	FrontierTheme.apply_panel(panel, true, 22, 18)
 	center.add_child(panel)
 
 	var sv := VBoxContainer.new()
@@ -1785,13 +1759,28 @@ func _on_damage_dealt(world_pos: Vector3, amount: int, is_crit: bool, _src: Stri
 	tw.chain().tween_callback(lbl.queue_free)
 
 
+func _on_death_respawn_pressed() -> void:
+	if _hero_ref != null and _hero_ref.has_method("respawn_at_start"):
+		_hero_ref.respawn_at_start()
+	else:
+		_on_player_death_state_changed(false, 0.0, false)
+
+
 func _on_player_death_state_changed(is_dead: bool, timer_sec: float, is_coop: bool) -> void:
 	_death_coop = is_coop
 	_death_timer = maxf(0.0, timer_sec)
 	if _death_overlay != null:
 		_death_overlay.visible = is_dead
+		_death_overlay.mouse_filter = Control.MOUSE_FILTER_STOP if is_dead else Control.MOUSE_FILTER_IGNORE
+	if _death_respawn_btn != null:
+		_death_respawn_btn.text = "Extract now" if is_coop else "Respawn now"
+	if not DisplayServer.get_name().begins_with("headless"):
+		if is_dead:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif not _paused and not _sheet_open and not _weapon_wheel_open and not _wheel_open:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if is_dead and _death_sub_lbl != null:
-		var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] to extract" if is_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
+		var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] or Space" if is_coop else "Respawning in %.1fs · Press [R] or Space") % _death_timer
 		_last_death_text = dtxt
 		_death_sub_lbl.text = dtxt
 
@@ -1810,7 +1799,7 @@ func _process(delta: float) -> void:
 	if _death_overlay != null and _death_overlay.visible:
 		_death_timer = maxf(0.0, _death_timer - delta)
 		if _death_sub_lbl != null:
-			var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] to extract" if _death_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
+			var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] or Space" if _death_coop else "Respawning in %.1fs · Press [R] or Space") % _death_timer
 			if dtxt != _last_death_text:
 				_last_death_text = dtxt
 				_death_sub_lbl.text = dtxt

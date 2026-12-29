@@ -98,10 +98,14 @@ func _draw() -> void:
 	var slice_ang: float = TAU / float(n)
 	var font: Font = ThemeDB.fallback_font
 
-	# Subtle warm dark vignette behind wheel
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.028, 0.026, 0.42), true)
-	draw_circle(ctr, WHEEL_OUTER_R + 10.0, Color(0.055, 0.052, 0.048, 0.90))
-	draw_arc(ctr, WHEEL_OUTER_R + 10.0, 0.0, TAU, 56, Color(0.92, 0.87, 0.79, 0.22), 1.5)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.04, 0.06, 0.48), true)
+	draw_circle(ctr, WHEEL_OUTER_R + 12.0, FrontierTheme.COL_BG_DEEP)
+	draw_arc(ctr, WHEEL_OUTER_R + 12.0, 0.0, TAU, 64, FrontierTheme.COL_BRASS, 2.0)
+	draw_arc(ctr, WHEEL_OUTER_R + 7.0, 0.0, TAU, 64, FrontierTheme.COL_HAIRLINE, 1.0)
+	for k in 4:
+		var ang_pin: float = float(k) * PI * 0.5
+		var pp: Vector2 = ctr + Vector2(cos(ang_pin), sin(ang_pin)) * (WHEEL_OUTER_R + 12.0)
+		draw_colored_polygon(PackedVector2Array([pp + Vector2(0, -4), pp + Vector2(4, 0), pp + Vector2(0, 4), pp + Vector2(-4, 0)]), FrontierTheme.COL_BRASS_BRIGHT)
 
 	for i in n:
 		var def: Dictionary = SLICE_DEFS[i]
@@ -114,11 +118,11 @@ func _draw() -> void:
 		var base_col: Color = def["color"]
 		var fill_col: Color
 		if not has_chip:
-			fill_col = Color(0.11, 0.11, 0.12, 0.88)
+			fill_col = Color(0.06, 0.075, 0.105, 0.90)
 		elif is_on:
-			fill_col = Color(base_col.r, base_col.g, base_col.b, 0.42 if hovered else 0.26)
+			fill_col = Color(base_col.r, base_col.g, base_col.b, 0.44 if hovered else 0.28)
 		else:
-			fill_col = Color(0.18, 0.18, 0.20, 0.92 if hovered else 0.82)
+			fill_col = FrontierTheme.COL_SURFACE_RAISED if hovered else FrontierTheme.COL_SURFACE
 
 		var segs: int = 16
 		var pts := PackedVector2Array()
@@ -129,7 +133,7 @@ func _draw() -> void:
 			var a: float = lerpf(a0, a1, float(s) / float(segs))
 			pts.append(ctr + Vector2(cos(a), sin(a)) * WHEEL_INNER_R)
 		draw_colored_polygon(pts, fill_col)
-		var border_col: Color = base_col if (hovered and has_chip) else (Color(0.92, 0.87, 0.79, 0.30) if is_on else Color(0.92, 0.87, 0.79, 0.12))
+		var border_col: Color = FrontierTheme.COL_BRASS_BRIGHT if (hovered and has_chip) else (base_col if is_on else FrontierTheme.COL_BRASS_DIM)
 		pts.append(pts[0])
 		draw_polyline(pts, border_col, 2.2 if hovered else 1.2)
 
@@ -139,14 +143,15 @@ func _draw() -> void:
 			var short_lbl: String = str(def["label"]).replace("Tactical ", "").replace("Thermal ", "").replace("Holo ", "").replace(" Scan", "")
 			var st_txt: String = "ON" if is_on else ("OFF" if has_chip else "LOCKED")
 			var lsz: Vector2 = font.get_string_size(short_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-			draw_string(font, lbl_p + Vector2(-lsz.x * 0.5, -2.0), short_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.96, 0.94, 0.90) if has_chip else Color(0.54, 0.52, 0.50))
+			draw_string(font, lbl_p + Vector2(-lsz.x * 0.5, -2.0), short_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, FrontierTheme.COL_INK if has_chip else FrontierTheme.COL_INK_SUBTLE)
 			var ssz: Vector2 = font.get_string_size(st_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-			var scol: Color = base_col.lightened(0.25) if is_on else (Color(0.75, 0.70, 0.64) if has_chip else Color(0.42, 0.40, 0.38))
+			var scol: Color = FrontierTheme.COL_BRASS_BRIGHT if is_on else (FrontierTheme.COL_INK_MUTED if has_chip else FrontierTheme.COL_INK_SUBTLE)
 			draw_string(font, lbl_p + Vector2(-ssz.x * 0.5, 12.0), st_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, scol)
 
 	# Center readout hub
-	draw_circle(ctr, WHEEL_INNER_R - 2.0, Color(0.065, 0.062, 0.058, 0.96))
-	draw_arc(ctr, WHEEL_INNER_R - 2.0, 0.0, TAU, 36, Color(0.88, 0.61, 0.24, 0.65), 1.6)
+	draw_circle(ctr, WHEEL_INNER_R - 2.0, FrontierTheme.COL_BG_DEEP)
+	draw_arc(ctr, WHEEL_INNER_R - 2.0, 0.0, TAU, 40, FrontierTheme.COL_BRASS_BRIGHT, 2.0)
+	draw_arc(ctr, WHEEL_INNER_R - 6.0, 0.0, TAU, 36, FrontierTheme.COL_HAIRLINE, 1.0)
 	if font != null:
 		var hub_title: String = "HELMET"
 		var hub_sub: String = "Release [Y]"
@@ -160,5 +165,5 @@ func _draw() -> void:
 				hub_sub = "Disable" if bool(enabled_map.get(hid, true)) else "Enable"
 		var tsz: Vector2 = font.get_string_size(hub_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
 		var ssz2: Vector2 = font.get_string_size(hub_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 9)
-		draw_string(font, ctr + Vector2(-tsz.x * 0.5, -2.0), hub_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.95, 0.92, 0.86))
-		draw_string(font, ctr + Vector2(-ssz2.x * 0.5, 12.0), hub_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.88, 0.61, 0.24))
+		draw_string(font, ctr + Vector2(-tsz.x * 0.5, -2.0), hub_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, FrontierTheme.COL_INK)
+		draw_string(font, ctr + Vector2(-ssz2.x * 0.5, 12.0), hub_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, FrontierTheme.COL_BRASS)

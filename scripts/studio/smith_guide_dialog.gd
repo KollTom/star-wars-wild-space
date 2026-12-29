@@ -83,21 +83,14 @@ func _ready() -> void:
 	_build_ui()
 
 
-func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 10, pad: int = 18) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(radius)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = pad * 0.85
-	sb.content_margin_bottom = pad * 0.85
-	return sb
+func _make_style(bg: Color, border: Color = COL_HAIRLINE, radius: int = 10, pad: int = 18) -> StyleBoxTexture:
+	var _unused_r: int = radius
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.6, pad, int(pad * 0.85), bg)
 
 
 func _build_ui() -> void:
-	add_theme_stylebox_override("panel", _make_style(COL_BG, COL_ACCENT, 10, 20))
+	theme = FrontierTheme.build_global_theme()
+	FrontierTheme.apply_panel(self, true, 24, 20)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 12)
 	add_child(v)

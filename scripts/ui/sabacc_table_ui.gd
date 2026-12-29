@@ -6,14 +6,14 @@ extends PanelContainer
 signal closed()
 signal match_finished(net_credits: int, won: bool)
 
-const COL_BG := Color(0.065, 0.062, 0.058, 0.98)
-const COL_CARD := Color(0.14, 0.13, 0.12, 1.0)
+const COL_BG := FrontierTheme.COL_BG_DEEP
+const COL_CARD := FrontierTheme.COL_SURFACE_RAISED
 const COL_CARD_POS := Color(0.24, 0.56, 0.72, 1.0)
 const COL_CARD_NEG := Color(0.76, 0.30, 0.24, 1.0)
-const COL_CARD_ZERO := Color(0.88, 0.61, 0.24, 1.0)
-const COL_INK := Color(0.93, 0.90, 0.85, 1.0)
-const COL_MUTED := Color(0.68, 0.63, 0.56, 0.92)
-const COL_ACCENT := Color(0.88, 0.61, 0.24, 1.0)
+const COL_CARD_ZERO := FrontierTheme.COL_BRASS
+const COL_INK := FrontierTheme.COL_INK
+const COL_MUTED := FrontierTheme.COL_INK_MUTED
+const COL_ACCENT := FrontierTheme.COL_BRASS
 
 var rules: CorellianSabaccRules = CorellianSabaccRules.new()
 var _selected_swap_idx: int = -1
@@ -40,21 +40,14 @@ func _ready() -> void:
 	_build_ui()
 
 
-func _make_style(bg: Color, border: Color, rad: int = 8, pad: int = 16) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(rad)
-	sb.content_margin_left = pad
-	sb.content_margin_right = pad
-	sb.content_margin_top = pad * 0.75
-	sb.content_margin_bottom = pad * 0.75
-	return sb
+func _make_style(bg: Color, border: Color, rad: int = 8, pad: int = 16) -> StyleBoxTexture:
+	var _unused_r: int = rad
+	return FrontierTheme.panel_style(border.r > 0.72 and border.a > 0.4, pad, int(pad * 0.75), bg)
 
 
 func _build_ui() -> void:
-	add_theme_stylebox_override("panel", _make_style(COL_BG, COL_ACCENT, 10, 20))
+	theme = FrontierTheme.build_global_theme()
+	FrontierTheme.apply_panel(self, true, 24, 20)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	add_child(v)
@@ -69,16 +62,19 @@ func _build_ui() -> void:
 	head.add_child(title)
 	var rules_btn := Button.new()
 	rules_btn.text = "? Rules"
+	FrontierTheme.apply_button(rules_btn, false, 12, 6)
 	rules_btn.pressed.connect(func() -> void:
 		if _tutorial_panel != null:
 			_tutorial_panel.visible = not _tutorial_panel.visible)
 	head.add_child(rules_btn)
 	var leave_btn := Button.new()
 	leave_btn.text = "Leave [Esc]"
+	FrontierTheme.apply_button(leave_btn, false, 12, 6)
 	leave_btn.pressed.connect(func() -> void:
 		visible = false
 		closed.emit())
 	head.add_child(leave_btn)
+	v.add_child(FrontierTheme.make_ornate_divider())
 
 	# Collapsible quick-learn Corellian Spike Sabacc tutorial (auto-opens on first match!)
 	_tutorial_panel = PanelContainer.new()

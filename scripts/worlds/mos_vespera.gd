@@ -3804,7 +3804,7 @@ func _enter_speeder_mode() -> void:
 	_player_mode = "vehicle"
 	_hero.visible = true
 	_hero.set_physics_process(false)
-	_hero.studio_open = true
+	_hero.studio_open = false
 	_hero.set_mounted_vehicle_pose(true)
 	_active_speeder.attach_rider(_hero)
 	_active_speeder.enter_vehicle()
