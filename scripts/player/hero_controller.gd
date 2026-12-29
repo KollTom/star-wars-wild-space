@@ -175,6 +175,18 @@ var _shake_time: float = 0.0
 var _spawn_pos: Vector3 = Vector3.ZERO
 var _last_deflect_dir: StringName = &"high_left"
 var _deflect_count: int = 0
+var _last_ui_hp: float = -1.0
+var _last_ui_max_hp: float = -1.0
+var _last_ui_stam: float = -1.0
+var _last_ui_max_stam: float = -1.0
+var _last_ui_fuel: float = -1.0
+var _last_ui_max_fuel: float = -1.0
+var _last_ui_wname: String = ""
+var _last_ui_ignited: bool = false
+var _last_ui_blocking: bool = false
+var _last_ui_perfect: bool = false
+var _last_ui_grenade_count: int = -1
+var _last_ui_grenade_name: String = ""
 
 var health: HealthComponent
 var collision_shape: CollisionShape3D
@@ -216,7 +228,7 @@ func _ready() -> void:
 	GameEvents.request_shake.connect(add_trauma)
 	GameEvents.blueprint_equipped.connect(_on_blueprint_equipped)
 	GameEvents.modular_loadout_applied.connect(_on_modular_loadout_applied)
-	_emit_ui_state()
+	_emit_ui_state(true)
 	_emit_progression_state()
 	call_deferred("_ensure_mouse_captured")
 
@@ -467,7 +479,19 @@ func _apply_camera_mode() -> void:
 	if cam_3p != null:
 		cam_3p.current = not is_first_person
 	if fp_rig != null:
-		fp_rig.visible = is_first_person
+		fp_rig.visible = is_first_person and not _mounted_vehicle and not _climb_weapon_holstered
+	_sync_saber_lights()
+
+
+func _sync_saber_lights() -> void:
+	var holstered: bool = _climb_weapon_holstered or weapon_mode == WeaponMode.UNARMED
+	var saber_equipped: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered and not _mounted_vehicle
+	var show_3p_light: bool = (not is_first_person) and saber_equipped and saber_3p != null and saber_3p.ignited
+	var show_1p_light: bool = is_first_person and saber_equipped and fp_rig != null and fp_rig.visible and fp_rig.saber != null and fp_rig.saber.ignited
+	if saber_3p != null and saber_3p.glow_light != null:
+		saber_3p.glow_light.visible = show_3p_light
+	if fp_rig != null and fp_rig.saber != null and fp_rig.saber.glow_light != null:
+		fp_rig.saber.glow_light.visible = show_1p_light
 
 
 func apply_hero_profile(hero_data: Dictionary) -> void:
@@ -542,7 +566,7 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 		fp_rig.set_weapon_mode(int(weapon_mode))
 		fp_rig.set_blocking(false)
 	_sync_weapon_visibility()
-	_emit_ui_state()
+	_emit_ui_state(true)
 	_emit_progression_state()
 
 
@@ -797,6 +821,7 @@ func _on_died() -> void:
 	if fp_rig != null:
 		fp_rig.set_saber_ignited(false)
 		fp_rig.set_blocking(false)
+	_sync_saber_lights()
 	if animator != null:
 		animator.cancel_action_and_override()
 		animator.update_locomotion(&"crouch_idle")
@@ -939,7 +964,7 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 	if fp_rig != null:
 		fp_rig.set_weapon_mode(int(weapon_mode))
 		fp_rig.set_blocking(false)
-	_emit_ui_state()
+	_emit_ui_state(true)
 
 
 func _sync_weapon_visibility() -> void:
@@ -958,6 +983,7 @@ func _sync_weapon_visibility() -> void:
 		_custom_weapon_mesh.visible = (show_custom_saber or show_custom_blaster) and _custom_weapon_root_3p == null
 	if _custom_weapon_root_3p != null:
 		_custom_weapon_root_3p.visible = show_custom_saber or show_custom_blaster
+	_sync_saber_lights()
 
 
 func set_mounted_vehicle_pose(mounted: bool) -> void:
@@ -986,9 +1012,10 @@ func toggle_saber_ignition() -> void:
 	saber_3p.set_ignited(next)
 	if fp_rig != null:
 		fp_rig.set_saber_ignited(next)
+	_sync_saber_lights()
 	if next and animator != null:
 		animator.play_action_oneshot(&"saber_ignite")
-	_emit_ui_state()
+	_emit_ui_state(true)
 
 
 func _handle_primary_attack() -> void:
@@ -1026,6 +1053,7 @@ func trigger_aerial_plunge() -> bool:
 		saber_3p.set_ignited(true)
 		if fp_rig != null:
 			fp_rig.set_saber_ignited(true)
+		_sync_saber_lights()
 	is_plunging = true
 	is_blocking = false
 	is_jetpacking = false
@@ -1119,6 +1147,7 @@ func _execute_saber_swing() -> void:
 		saber_3p.set_ignited(true)
 		if fp_rig != null:
 			fp_rig.set_saber_ignited(true)
+		_sync_saber_lights()
 	is_blocking = false
 	if fp_rig != null:
 		fp_rig.set_blocking(false)
@@ -1194,20 +1223,21 @@ func _start_block() -> void:
 			saber_3p.set_ignited(true)
 			if fp_rig != null:
 				fp_rig.set_saber_ignited(true)
+			_sync_saber_lights()
 		var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 		_deflect_window_timer = float(fspec["deflect_window"])
 		if animator != null:
 			animator.update_locomotion(&"saber_block_idle")
 	if fp_rig != null:
 		fp_rig.set_blocking(true)
-	_emit_ui_state()
+	_emit_ui_state(true)
 
 
 func _end_block() -> void:
 	is_blocking = false
 	if fp_rig != null:
 		fp_rig.set_blocking(false)
-	_emit_ui_state()
+	_emit_ui_state(true)
 
 
 func get_aim_point(max_dist: float = 120.0) -> Vector3:
@@ -1431,7 +1461,7 @@ func try_throw_grenade() -> bool:
 	if animator != null:
 		animator.play_action_oneshot(&"force_push", false, 0.04, 0.14)
 	AudioDirector.play_sfx("jump_whoosh", -3.0, 0.06, 1.15)
-	_emit_ui_state()
+	_emit_ui_state(true)
 	return true
 
 
@@ -1638,7 +1668,7 @@ func _physics_process(delta: float) -> void:
 		if _grenade_regen_t >= 25.0:
 			_grenade_regen_t = 0.0
 			grenade_count += 1
-			_emit_ui_state()
+			_emit_ui_state(true)
 	if _double_jump_hint_cd > 0.0:
 		_double_jump_hint_cd = maxf(0.0, _double_jump_hint_cd - delta)
 	if _tk_hint_cd > 0.0:
@@ -1956,7 +1986,7 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 				commit_hero_progress()
 			switch_weapon(WeaponMode.LIGHTSABER if kind == "lightsaber" else WeaponMode.BLASTER)
 			_sync_weapon_visibility()
-			_emit_ui_state()
+			_emit_ui_state(true)
 			GameEvents.toast_message.emit("Equipped %s (%.0f DPS · %.0f m/s)" % [_custom_weapon_name, float(sd.get("dps", 28.0)), _custom_bolt_speed])
 		"grenade":
 			equipped_grenade = {
@@ -1973,7 +2003,7 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 				stats.grenade_count = grenade_count
 				stats.modular_loadouts["grenade"] = loadout.duplicate(true)
 			commit_hero_progress()
-			_emit_ui_state()
+			_emit_ui_state(true)
 			GameEvents.toast_message.emit("Equipped %s x%d [Press 6]" % [str(equipped_grenade["name"]), grenade_count])
 		"helmet":
 			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
@@ -2245,7 +2275,7 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 			else:
 				switch_weapon(WeaponMode.LIGHTSABER)
 			_sync_weapon_visibility()
-			_emit_ui_state()
+			_emit_ui_state(true)
 			GameEvents.toast_message.emit("Equipped weapon '%s' (%.0f DPS · %.0f m/s)" % [bp.name, float(stats_dict["dps"]), _custom_bolt_speed])
 		"grenade":
 			equipped_grenade = {
@@ -2257,7 +2287,7 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 				"impact_fuse": bool(stats_dict.get("impact_fuse", false)),
 			}
 			grenade_count = max_grenades
-			_emit_ui_state()
+			_emit_ui_state(true)
 			GameEvents.toast_message.emit("Equipped grenade '%s' x%d [Press 6]" % [bp.name, grenade_count])
 		"droid":
 			stats.has_companion_droid = true
@@ -2538,16 +2568,34 @@ func _process(delta: float) -> void:
 	_emit_ui_state()
 
 
-func _emit_ui_state() -> void:
+func _emit_ui_state(force: bool = false) -> void:
 	if health != null:
-		GameEvents.player_vitals_changed.emit(health.hp, health.max_hp, stamina, max_stamina, jetpack_fuel, max_jetpack_fuel)
+		var hp: float = health.hp
+		var mhp: float = health.max_hp
+		if force or absf(hp - _last_ui_hp) > 0.05 or absf(mhp - _last_ui_max_hp) > 0.05 or absf(stamina - _last_ui_stam) > 0.05 or absf(max_stamina - _last_ui_max_stam) > 0.05 or absf(jetpack_fuel - _last_ui_fuel) > 0.05 or absf(max_jetpack_fuel - _last_ui_max_fuel) > 0.05:
+			_last_ui_hp = hp
+			_last_ui_max_hp = mhp
+			_last_ui_stam = stamina
+			_last_ui_max_stam = max_stamina
+			_last_ui_fuel = jetpack_fuel
+			_last_ui_max_fuel = max_jetpack_fuel
+			GameEvents.player_vitals_changed.emit(hp, mhp, stamina, max_stamina, jetpack_fuel, max_jetpack_fuel)
 	var wname: String = "UNARMED"
 	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access():
 		wname = _custom_weapon_name if (_custom_weapon_name != "" and _custom_weapon_kind == "lightsaber") else "LIGHTSABER"
 	elif weapon_mode == WeaponMode.BLASTER:
 		wname = _custom_weapon_name if (_custom_weapon_name != "" and _custom_weapon_kind == "blaster") else "DL-44 BLASTER"
 	var ignited: bool = weapon_mode == WeaponMode.LIGHTSABER and has_force_access() and saber_3p != null and saber_3p.ignited
-	GameEvents.player_weapon_changed.emit(wname, ignited, is_blocking, _deflect_window_timer > 0.0)
+	var perfect: bool = _deflect_window_timer > 0.0
+	var gname: String = str(equipped_grenade.get("name", "Thermal"))
+	if force or wname != _last_ui_wname or ignited != _last_ui_ignited or is_blocking != _last_ui_blocking or perfect != _last_ui_perfect or grenade_count != _last_ui_grenade_count or gname != _last_ui_grenade_name:
+		_last_ui_wname = wname
+		_last_ui_ignited = ignited
+		_last_ui_blocking = is_blocking
+		_last_ui_perfect = perfect
+		_last_ui_grenade_count = grenade_count
+		_last_ui_grenade_name = gname
+		GameEvents.player_weapon_changed.emit(wname, ignited, is_blocking, perfect)
 
 
 func try_slide(dir_override: Vector3 = Vector3.ZERO) -> bool:

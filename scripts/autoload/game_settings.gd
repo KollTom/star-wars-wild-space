@@ -153,14 +153,17 @@ func apply_graphics_preset(preset: String, persist: bool = true) -> void:
 		match p:
 			"igpu":
 				vp.msaa_3d = Viewport.MSAA_DISABLED
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 				vp.scaling_3d_scale = 0.85
 				RenderingServer.directional_shadow_atlas_set_size(1024, true)
 			"balanced":
 				vp.msaa_3d = Viewport.MSAA_2X
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 				vp.scaling_3d_scale = 1.0
 				RenderingServer.directional_shadow_atlas_set_size(2048, true)
 			"cinematic":
 				vp.msaa_3d = Viewport.MSAA_4X
+				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 				vp.scaling_3d_scale = 1.0
 				RenderingServer.directional_shadow_atlas_set_size(4096, true)
 	settings_changed.emit()

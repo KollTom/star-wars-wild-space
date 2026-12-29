@@ -59,6 +59,15 @@ var _range_lbl: Label
 const TRACKER_MAX_RANGE: float = 95.0
 const TRACKER_SHIP_MAX_RANGE: float = 200.0
 const XRAY_MAX_RANGE: float = 38.0
+const HUD_POLL_INTERVAL: float = 0.066
+const FPS_UPDATE_INTERVAL: float = 0.5
+
+var _crosshair_dirty: bool = true
+var _fps_accum: float = FPS_UPDATE_INTERVAL
+var _hud_tick_accum: float = 0.0
+var _keycap_style: StyleBoxFlat
+var _bar_bg_style: StyleBoxFlat
+var _last_death_text: String = ""
 
 var _hud_chips: PackedStringArray = PackedStringArray()
 var _chip_enabled: Dictionary = {
@@ -162,7 +171,8 @@ func set_surface_waypoint(active: bool, world_pos: Vector3, label: String = "Pin
 	_surface_wp_active = active
 	_surface_wp_pos = world_pos
 	_surface_wp_label = label
-	if _chip_overlay != null:
+	_update_chip_overlay_visibility()
+	if _chip_overlay != null and _chip_overlay.visible:
 		_chip_overlay.queue_redraw()
 
 
@@ -186,15 +196,16 @@ func _make_slim_bar(fill_col: Color, width: float, height: float, max_v: float =
 	bar.show_percentage = false
 	bar.custom_minimum_size = Vector2(width, height)
 	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.06, 0.06, 0.055, 0.56)
-	bg.border_color = Color(0.92, 0.87, 0.79, 0.14)
-	bg.set_border_width_all(1)
-	bg.set_corner_radius_all(2)
+	if _bar_bg_style == null:
+		_bar_bg_style = StyleBoxFlat.new()
+		_bar_bg_style.bg_color = Color(0.06, 0.06, 0.055, 0.56)
+		_bar_bg_style.border_color = Color(0.92, 0.87, 0.79, 0.14)
+		_bar_bg_style.set_border_width_all(1)
+		_bar_bg_style.set_corner_radius_all(2)
 	var fg := StyleBoxFlat.new()
 	fg.bg_color = fill_col
 	fg.set_corner_radius_all(2)
-	bar.add_theme_stylebox_override("background", bg)
+	bar.add_theme_stylebox_override("background", _bar_bg_style)
 	bar.add_theme_stylebox_override("fill", fg)
 	return bar
 
@@ -207,16 +218,17 @@ func _make_keycap(key_text: String) -> Label:
 	lbl.custom_minimum_size = Vector2(20, 18)
 	lbl.add_theme_font_size_override("font_size", 10)
 	lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.085, 0.08, 0.70)
-	sb.border_color = Color(0.92, 0.87, 0.79, 0.22)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 4
-	sb.content_margin_right = 4
-	sb.content_margin_top = 1
-	sb.content_margin_bottom = 1
-	lbl.add_theme_stylebox_override("normal", sb)
+	if _keycap_style == null:
+		_keycap_style = StyleBoxFlat.new()
+		_keycap_style.bg_color = Color(0.09, 0.085, 0.08, 0.70)
+		_keycap_style.border_color = Color(0.92, 0.87, 0.79, 0.22)
+		_keycap_style.set_border_width_all(1)
+		_keycap_style.set_corner_radius_all(4)
+		_keycap_style.content_margin_left = 4
+		_keycap_style.content_margin_right = 4
+		_keycap_style.content_margin_top = 1
+		_keycap_style.content_margin_bottom = 1
+	lbl.add_theme_stylebox_override("normal", _keycap_style)
 	return lbl
 
 
@@ -264,6 +276,7 @@ func _build_ui() -> void:
 	_chip_overlay.name = "ChipOverlay"
 	_chip_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_chip_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chip_overlay.visible = false
 	_chip_overlay.draw.connect(_draw_chip_overlay)
 	_root.add_child(_chip_overlay)
 
@@ -510,6 +523,7 @@ func _build_ui() -> void:
 	_fuel_bar = _make_slim_bar(COL_ACCENT, 120.0, 4.0, 100.0)
 	_fuel_bar.name = "JetpackBar"
 	_fuel_bar.modulate.a = 0.0  # Contextual: hidden when full!
+	_fuel_bar.visible = false
 	bot_center.add_child(_fuel_bar)
 
 	_build_bar = Label.new()
@@ -604,6 +618,7 @@ func _build_ui() -> void:
 	_toast_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.70))
 	_toast_label.add_theme_constant_override("shadow_offset_y", 1)
 	_toast_label.modulate.a = 0.0
+	_toast_label.visible = false
 	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_toast_label)
 
@@ -1272,46 +1287,63 @@ func _on_quit() -> void:
 
 
 func _on_vitals(hp: float, max_hp: float, stam: float, max_stam: float, fuel: float, max_fuel: float) -> void:
-	_hp_bar.max_value = max_hp
-	_hp_bar.value = hp
-	_stamina_bar.max_value = max_stam
-	_stamina_bar.value = stam
-	_fuel_bar.max_value = max_fuel
-	_fuel_bar.value = fuel
+	if absf(_hp_bar.max_value - max_hp) > 0.05:
+		_hp_bar.max_value = max_hp
+	if absf(_hp_bar.value - hp) > 0.05:
+		_hp_bar.value = hp
+	if absf(_stamina_bar.max_value - max_stam) > 0.05:
+		_stamina_bar.max_value = max_stam
+	if absf(_stamina_bar.value - stam) > 0.05:
+		_stamina_bar.value = stam
+	if absf(_fuel_bar.max_value - max_fuel) > 0.05:
+		_fuel_bar.max_value = max_fuel
+	if absf(_fuel_bar.value - fuel) > 0.05:
+		_fuel_bar.value = fuel
 	_fuel_ratio_current = fuel / maxf(1.0, max_fuel)
 
 
 func _on_weapon(wname: String, ignited: bool, blocking: bool, perfect: bool) -> void:
+	var next_label: String = wname
+	var next_state: String = ""
+	var next_crosshair_col: Color = _crosshair_color
 	if wname == "LIGHTSABER":
-		_weapon_label.text = "Lightsaber"
+		next_label = "Lightsaber"
 		if perfect:
-			_weapon_state_label.text = "Perfect deflect"
-			_crosshair_color = COL_ACCENT
+			next_state = "Perfect deflect"
+			next_crosshair_col = COL_ACCENT
 		elif blocking:
-			_weapon_state_label.text = "Guard raised"
-			_crosshair_color = COL_STAMINA
+			next_state = "Guard raised"
+			next_crosshair_col = COL_STAMINA
 		elif ignited:
-			_weapon_state_label.text = "Ignited · Guard ready"
-			_crosshair_color = Color(0.93, 0.90, 0.85, 0.78)
+			next_state = "Ignited · Guard ready"
+			next_crosshair_col = Color(0.93, 0.90, 0.85, 0.78)
 		else:
-			_weapon_state_label.text = "Stowed"
-			_crosshair_color = Color(0.68, 0.63, 0.56, 0.68)
+			next_state = "Stowed"
+			next_crosshair_col = Color(0.68, 0.63, 0.56, 0.68)
 	elif wname == "UNARMED":
-		_weapon_label.text = "Unarmed"
-		_weapon_state_label.text = "Holstered"
-		_crosshair_color = Color(0.76, 0.72, 0.66, 0.60)
+		next_label = "Unarmed"
+		next_state = "Holstered"
+		next_crosshair_col = Color(0.76, 0.72, 0.66, 0.60)
 	elif wname == "DL-44 BLASTER":
-		_weapon_label.text = "DL-44 Blaster"
-		_weapon_state_label.text = "Ready · ADS on RMB"
-		_crosshair_color = Color(0.88, 0.44, 0.28, 0.88)
+		next_label = "DL-44 Blaster"
+		next_state = "Ready · ADS on RMB"
+		next_crosshair_col = Color(0.88, 0.44, 0.28, 0.88)
 	else:
-		_weapon_label.text = wname
 		var spd_tag: String = ("%.0f m/s" % _hero_ref._custom_bolt_speed) if (_hero_ref != null and _hero_ref._custom_weapon_kind == "blaster") else "Custom"
-		_weapon_state_label.text = ("ADS Zoom · %s" % spd_tag) if blocking else ("Ready · %s" % spd_tag)
-		_crosshair_color = Color(0.28, 0.86, 1.0, 0.90) if (_hero_ref != null and _hero_ref._custom_stun_bolts) else Color(0.95, 0.56, 0.22, 0.90)
+		next_state = ("ADS Zoom · %s" % spd_tag) if blocking else ("Ready · %s" % spd_tag)
+		next_crosshair_col = Color(0.28, 0.86, 1.0, 0.90) if (_hero_ref != null and _hero_ref._custom_stun_bolts) else Color(0.95, 0.56, 0.22, 0.90)
+	if _weapon_label.text != next_label:
+		_weapon_label.text = next_label
+	if _weapon_state_label.text != next_state:
+		_weapon_state_label.text = next_state
+	if _crosshair_color != next_crosshair_col:
+		_crosshair_color = next_crosshair_col
+		_crosshair_dirty = true
 	if _grenade_lbl != null and _hero_ref != null:
 		var gname: String = str(_hero_ref.equipped_grenade.get("name", "Thermal")).split(" ")[0]
-		_grenade_lbl.text = "· [6] %s x%d" % [gname, _hero_ref.grenade_count]
+		var gtxt: String = "· [6] %s x%d" % [gname, _hero_ref.grenade_count]
+		if _grenade_lbl.text != gtxt:
+			_grenade_lbl.text = gtxt
 
 
 func _on_cam_mode(is_1p: bool) -> void:
@@ -1339,6 +1371,7 @@ func _on_revive_prompt(show: bool, ally_name: String, progress: float) -> void:
 
 func _on_hit_confirmed(_is_crit: bool) -> void:
 	_hit_marker_timer = 0.18
+	_crosshair_dirty = true
 
 
 func is_chip_active(chip_id: String) -> bool:
@@ -1350,12 +1383,18 @@ func set_chip_enabled(chip_id: String, enabled: bool) -> void:
 	_refresh_chip_visibility()
 
 
+func _update_chip_overlay_visibility() -> void:
+	if _chip_overlay != null:
+		_chip_overlay.visible = _surface_wp_active or is_chip_active("threat_tracker") or is_chip_active("thermal_xray") or _pulse_reveal_timer > 0.0
+
+
 func _refresh_chip_visibility() -> void:
 	if _radar != null:
 		_radar.visible = is_chip_active("minimap")
 	if _range_lbl != null:
 		_range_lbl.visible = is_chip_active("rangefinder")
-	if _chip_overlay != null:
+	_update_chip_overlay_visibility()
+	if _chip_overlay != null and _chip_overlay.visible:
 		_chip_overlay.queue_redraw()
 
 
@@ -1499,6 +1538,9 @@ func _on_interact_prompt(show: bool, prompt_text: String) -> void:
 
 func _on_sensor_pulse(_origin: Vector3, _radius: float) -> void:
 	_pulse_reveal_timer = 5.5
+	_update_chip_overlay_visibility()
+	if _chip_overlay != null and _chip_overlay.visible:
+		_chip_overlay.queue_redraw()
 
 
 func _draw_tracker_marker(sp: Vector2, col: Color, tag: String, shape_kind: String, occluded: bool, font: Font) -> void:
@@ -1715,6 +1757,7 @@ func _draw_radar() -> void:
 func _show_toast(text: String) -> void:
 	_toast_label.text = text
 	_toast_label.modulate.a = 1.0
+	_toast_label.visible = true
 	_toast_timer = 1.65
 
 
@@ -1748,7 +1791,9 @@ func _on_player_death_state_changed(is_dead: bool, timer_sec: float, is_coop: bo
 	if _death_overlay != null:
 		_death_overlay.visible = is_dead
 	if is_dead and _death_sub_lbl != null:
-		_death_sub_lbl.text = ("Waiting for squad revive · %.1fs · Press [R] to extract" if is_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
+		var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] to extract" if is_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
+		_last_death_text = dtxt
+		_death_sub_lbl.text = dtxt
 
 
 func _process(delta: float) -> void:
@@ -1756,30 +1801,53 @@ func _process(delta: float) -> void:
 		_swap_hold_t += delta
 		if _swap_hold_t >= 0.18:
 			_open_weapon_wheel()
-	_fps_label.text = "%d fps" % Engine.get_frames_per_second()
+	_fps_accum += delta
+	if _fps_accum >= FPS_UPDATE_INTERVAL:
+		_fps_accum = 0.0
+		var fps_txt: String = "%d fps" % Engine.get_frames_per_second()
+		if _fps_label.text != fps_txt:
+			_fps_label.text = fps_txt
 	if _death_overlay != null and _death_overlay.visible:
 		_death_timer = maxf(0.0, _death_timer - delta)
 		if _death_sub_lbl != null:
-			_death_sub_lbl.text = ("Waiting for squad revive · %.1fs · Press [R] to extract" if _death_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
+			var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] to extract" if _death_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
+			if dtxt != _last_death_text:
+				_last_death_text = dtxt
+				_death_sub_lbl.text = dtxt
 	if _pulse_reveal_timer > 0.0:
 		_pulse_reveal_timer = maxf(0.0, _pulse_reveal_timer - delta)
-	if _surface_wp_active and _chip_overlay != null:
-		_chip_overlay.queue_redraw()
+		if _pulse_reveal_timer <= 0.0:
+			_update_chip_overlay_visibility()
 	# Contextual jetpack fuel gauge: fade in only when below 99%
 	var target_a: float = 1.0 if _fuel_ratio_current < 0.99 else 0.0
-	_fuel_bar.modulate.a = move_toward(_fuel_bar.modulate.a, target_a, delta * 3.8)
+	if absf(_fuel_bar.modulate.a - target_a) > 0.001:
+		var next_a: float = move_toward(_fuel_bar.modulate.a, target_a, delta * 3.8)
+		_fuel_bar.modulate.a = next_a
+		var should_vis: bool = next_a > 0.005
+		if _fuel_bar.visible != should_vis:
+			_fuel_bar.visible = should_vis
 	if _hit_marker_timer > 0.0:
 		_hit_marker_timer = maxf(0.0, _hit_marker_timer - delta)
+		_crosshair_dirty = true
 	if _toast_timer > 0.0:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
 		if _toast_timer < 0.4:
 			_toast_label.modulate.a = clampf(_toast_timer / 0.4, 0.0, 1.0)
-	_crosshair.queue_redraw()
-	if _chip_overlay != null and (is_chip_active("threat_tracker") or is_chip_active("thermal_xray") or _pulse_reveal_timer > 0.0):
-		_chip_overlay.queue_redraw()
-	if _radar != null and _radar.visible:
-		_radar.queue_redraw()
-	if _range_lbl != null and _range_lbl.visible and _hero_ref != null:
-		var aim_p: Vector3 = _hero_ref.get_aim_point(120.0)
-		var dist: float = _hero_ref.get_eye_position().distance_to(aim_p)
-		_range_lbl.text = "%.1f m" % dist
+		if _toast_timer <= 0.0:
+			_toast_label.visible = false
+	if _crosshair_dirty and _crosshair != null:
+		_crosshair_dirty = false
+		_crosshair.queue_redraw()
+	_hud_tick_accum += delta
+	if _hud_tick_accum >= HUD_POLL_INTERVAL:
+		_hud_tick_accum = 0.0
+		if _chip_overlay != null and _chip_overlay.visible:
+			_chip_overlay.queue_redraw()
+		if _radar != null and _radar.visible:
+			_radar.queue_redraw()
+		if _range_lbl != null and _range_lbl.visible and _hero_ref != null:
+			var aim_p: Vector3 = _hero_ref.get_aim_point(120.0)
+			var dist: float = _hero_ref.get_eye_position().distance_to(aim_p)
+			var rtxt: String = "%.1f m" % dist
+			if _range_lbl.text != rtxt:
+				_range_lbl.text = rtxt
