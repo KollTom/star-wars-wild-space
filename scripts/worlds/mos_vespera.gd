@@ -18,9 +18,11 @@ const PAD_TERMINAL_POS := Vector3(18.5, 0.9, 9.0)
 const PAD_SHIP_POS := Vector3(26.8, 0.12, 10.6)
 const SPEEDER_TERM_POS := Vector3(-8.8, 0.0, 14.0)
 const SPEEDER_BAY_POS := Vector3(-6.0, 0.85, 16.4)
-const ORBIT_ALT_START: float = 110.0
-const ORBIT_ALT_FULL: float = 440.0
-const ORBIT_CENTER_Y: float = 600.0
+const ORBIT_ALT_START: float = 520.0
+const ORBIT_ALT_FULL: float = 1280.0
+const ORBIT_CENTER_Y: float = 1750.0
+const ATMO_SWAP_UP_Y: float = 920.0
+const ATMO_SWAP_DOWN_Y: float = 780.0
 const INTERPLANETARY_PLANET_DIST: float = 4200.0
 const INTERPLANETARY_JUMP_DIST: float = 1950.0
 const INTERPLANETARY_FALLBACK_DIST: float = 2600.0
@@ -117,8 +119,17 @@ var _shrine_ui: ForceShrineUI
 var _bv_ui: BountyVendorUI
 var _wardrobe_ui: CharacterCustomizerPanel
 var _shipyard_ui: ShipyardSelectorUI
+var _vehicle_ui: VehicleSelectorUI
 var _surface_map: PlanetSurfaceMap
 var _surface_map_layer: CanvasLayer
+var _in_orbit_view: bool = false
+var _waypoint_beacon_3d: MeshInstance3D
+var _wp_active: bool = false
+var _wp_planet: String = ""
+var _wp_world_pos := Vector3.ZERO
+var _vehicle_terminals: Array[Dictionary] = []
+var _active_vehicle_bay_pos := SPEEDER_BAY_POS
+var _active_vehicle_bay_label: String = "Mos Vespera"
 var _near_resource: ResourceNode
 var _near_shrine: ForceShrine
 var _near_house_node: Node3D
@@ -1086,7 +1097,9 @@ func _build_orbital_layer() -> void:
 				shard.rotation = Vector3(rng.randf_range(-0.6, 0.6), rng.randf_range(0, TAU), rng.randf_range(-0.6, 0.6))
 				shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				body.add_child(shard)
+		body.visible = false
 		_orbit_group.add_child(body)
+		_orbital_moons.append(body)
 
 	# 2. 160-instance decorative wide tilted Asteroid Belt (single GPU MultiMesh draw call!)
 	var belt_mm := MultiMesh.new()
@@ -1353,7 +1366,7 @@ func _build_orbital_layer() -> void:
 	_orbital_planet_sphere = MeshInstance3D.new()
 	_orbital_planet_sphere.name = "OrbitalPlanetSphere"
 	var osp := SphereMesh.new()
-	osp.radius = 900.0; osp.height = 1800.0; osp.radial_segments = 64; osp.rings = 36
+	osp.radius = 1050.0; osp.height = 2100.0; osp.radial_segments = 64; osp.rings = 36
 	if _orbital_planet_shader != null:
 		var o_smat := ShaderMaterial.new()
 		o_smat.shader = _orbital_planet_shader
@@ -1366,14 +1379,14 @@ func _build_orbital_layer() -> void:
 		omat.roughness = 0.92
 		osp.material = omat
 	_orbital_planet_sphere.mesh = osp
-	_orbital_planet_sphere.position = Vector3(0.0, -540.0, -80.0)
+	_orbital_planet_sphere.position = Vector3(0.0, 220.0, -80.0)
 	_orbital_planet_sphere.visible = false
 	_orbit_group.add_child(_orbital_planet_sphere)
 
 	_orbital_planet_atmo = MeshInstance3D.new()
 	_orbital_planet_atmo.name = "OrbitalPlanetAtmoRim"
 	var oasp := SphereMesh.new()
-	oasp.radius = 932.0; oasp.height = 1864.0; oasp.radial_segments = 64; oasp.rings = 36
+	oasp.radius = 1086.0; oasp.height = 2172.0; oasp.radial_segments = 64; oasp.rings = 36
 	if _orbital_atmo_shader != null:
 		var oa_smat := ShaderMaterial.new()
 		oa_smat.shader = _orbital_atmo_shader
@@ -1546,7 +1559,26 @@ func _spawn_player_and_hud() -> void:
 			_flight_hud._set_map_open(true)
 		else:
 			GameEvents.toast_message.emit("Board your ship to plot hyperspace jumps"))
+	_surface_map.waypoint_changed.connect(_on_surface_waypoint_changed)
 	_surface_map_layer.add_child(_surface_map)
+
+	_waypoint_beacon_3d = MeshInstance3D.new()
+	_waypoint_beacon_3d.name = "TemporaryWaypointBeacon"
+	var wcm := CylinderMesh.new()
+	wcm.top_radius = 0.42
+	wcm.bottom_radius = 0.85
+	wcm.height = 140.0
+	wcm.radial_segments = 12
+	var wmat := StandardMaterial3D.new()
+	wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	wmat.albedo_color = Color(0.95, 0.66, 0.24, 0.28)
+	wcm.material = wmat
+	_waypoint_beacon_3d.mesh = wcm
+	_waypoint_beacon_3d.visible = false
+	_waypoint_beacon_3d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_waypoint_beacon_3d)
 
 	if HolonetNet.is_online_coop():
 		GameEvents.session_info_changed.emit("Co-op", HolonetNet.current_room_code, HolonetNet.current_room_peers.size() + 1)
@@ -1638,6 +1670,7 @@ func _spawn_active_ship(ship_id: String) -> void:
 			if "custom:" + str(d.get("blueprint_id", "")) == ship_id:
 				chosen_spec = ShipCatalog.from_custom_blueprint(d)
 				break
+	_active_ship.pilot_active = false
 	_active_ship.load_ship_spec(chosen_spec)
 	var is_cap: bool = bool(chosen_spec.get("capital_class", false))
 	_active_ship.pilot_active = false
@@ -1658,6 +1691,7 @@ func _spawn_active_ship(ship_id: String) -> void:
 		_active_ship.global_position = Vector3(PAD_SHIP_POS.x, PAD_SHIP_POS.y + _active_ship.bottom_offset + 0.02, PAD_SHIP_POS.z)
 		CurvedWorldHelper.apply_recursive(_active_ship)
 		CurvedWorldHelper.set_curvature_enabled(_active_ship, true)
+	_active_ship.set_parked_collision_state()
 	if _flight_hud != null:
 		_active_ship.set_radar_texture(_flight_hud.get_radar_texture())
 
@@ -1727,16 +1761,54 @@ func _on_dev_action(action_id: String) -> void:
 			GameEvents.toast_message.emit("DEV: Ship repaired & recalled to pad")
 
 
+func _gather_teammate_map_markers() -> Array:
+	var list: Array = []
+	for pid in _remote_heroes.keys():
+		var rh: RemoteHero = _remote_heroes[pid]
+		if rh == null or not is_instance_valid(rh):
+			continue
+		list.append({
+			"peer_id": int(pid),
+			"name": rh.display_name,
+			"pos": rh.global_position,
+			"yaw": rh.rotation.y,
+		})
+	return list
+
+
+func _on_surface_waypoint_changed(active: bool, planet_id: String, world_xz: Vector2) -> void:
+	_wp_active = active
+	_wp_planet = planet_id if active else ""
+	var gy: float = 0.0
+	if active and planet_id == "kessara":
+		gy = KessaraTerrainBuilder.sample_height(world_xz.x, world_xz.y)
+	_wp_world_pos = Vector3(world_xz.x, gy + 1.2, world_xz.y)
+	_sync_waypoint_visuals()
+
+
+func _sync_waypoint_visuals() -> void:
+	var show_wp: bool = _wp_active and _wp_planet == _current_system_planet and not _in_orbit_view
+	if _waypoint_beacon_3d != null:
+		_waypoint_beacon_3d.visible = show_wp
+		if show_wp:
+			_waypoint_beacon_3d.global_position = Vector3(_wp_world_pos.x, _wp_world_pos.y + 68.0, _wp_world_pos.z)
+	if _hud != null:
+		_hud.set_surface_waypoint(show_wp, _wp_world_pos, "Pin")
+	if _flight_hud != null:
+		_flight_hud.set_surface_waypoint(show_wp, _wp_world_pos, "Pin")
+
+
 func _open_surface_map() -> void:
 	if _surface_map == null:
 		return
 	var ppos: Vector3 = _active_ship.global_position if _player_mode in ["pilot", "turret"] else (_active_speeder.global_position if _player_mode == "vehicle" and _active_speeder != null else _hero.global_position)
-	var pyaw: float = _active_ship.rotation.y if _player_mode in ["pilot", "turret"] else _hero.rotation.y
+	var pyaw: float = _active_ship.rotation.y if _player_mode in ["pilot", "turret"] else (_active_speeder.rotation.y if _player_mode == "vehicle" and _active_speeder != null else _hero.rotation.y)
 	_surface_map.set_markers(
 		ppos, pyaw,
 		_active_ship.global_position if _active_ship != null else Vector3.ZERO, _active_ship != null,
 		_active_speeder.global_position if _active_speeder != null else Vector3.ZERO, _active_speeder != null and not _active_speeder.is_destroyed,
-		_current_system_planet
+		_current_system_planet,
+		_gather_teammate_map_markers()
 	)
 	_surface_map.visible = true
 	if _hero != null:
@@ -2029,10 +2101,34 @@ func _process(delta: float) -> void:
 	if _heat_sys != null and _heat_sys.heat_pips > 0:
 		_heat_sys.tick(delta, false)
 
-	# Seamless atmosphere <-> space sky & fog blending based on real observer altitude!
+	if _player_mode == "vehicle" and _active_speeder != null and is_instance_valid(_active_speeder) and _hero != null:
+		_hero.global_transform = _active_speeder.get_rider_seat_transform()
+
+	# Seamless atmosphere <-> space sky & fog blending with hysteresis so players never flicker between orbit & surface!
 	var obs_pos: Vector3 = _active_ship.global_position if _player_mode != "foot" else _hero.global_position
 	var alt: float = maxf(0.0, obs_pos.y)
+	if not _in_orbit_view and alt >= ATMO_SWAP_UP_Y:
+		_in_orbit_view = true
+	elif _in_orbit_view and alt <= ATMO_SWAP_DOWN_Y:
+		_in_orbit_view = false
 	var space_blend: float = smoothstep(ORBIT_ALT_START, ORBIT_ALT_FULL, alt)
+	var show_orbit_sphere: bool = _in_orbit_view
+	_sync_waypoint_visuals()
+	if _wp_active and _wp_planet == _current_system_planet and not _in_orbit_view:
+		if Vector2(obs_pos.x, obs_pos.z).distance_to(Vector2(_wp_world_pos.x, _wp_world_pos.z)) <= 14.0:
+			if _surface_map != null:
+				_surface_map.clear_waypoint()
+			else:
+				_on_surface_waypoint_changed(false, "", Vector2.ZERO)
+	if _surface_map != null and _surface_map.visible:
+		var m_yaw: float = _active_ship.rotation.y if _player_mode in ["pilot", "turret"] else (_active_speeder.rotation.y if _player_mode == "vehicle" and _active_speeder != null else _hero.rotation.y)
+		_surface_map.set_markers(
+			obs_pos, m_yaw,
+			_active_ship.global_position if _active_ship != null else Vector3.ZERO, _active_ship != null,
+			_active_speeder.global_position if _active_speeder != null else Vector3.ZERO, _active_speeder != null and not _active_speeder.is_destroyed,
+			_current_system_planet,
+			_gather_teammate_map_markers()
+		)
 	var use_kessara_pano: bool = (_current_system_planet == "kessara" and _pano_sky_mat != null and space_blend < 0.75)
 	if _sky_res != null:
 		if use_kessara_pano:
@@ -2066,8 +2162,7 @@ func _process(delta: float) -> void:
 	_stars_mesh.visible = space_blend > 0.12
 	_stars_mesh.global_position = obs_pos
 
-	# Seamless surface <-> 3D curved Orbital Planet Sphere swap at peak atmospheric cloud veil (Y = 260m)!
-	var show_orbit_sphere: bool = (alt >= 260.0)
+	# Seamless surface <-> 3D curved Orbital Planet Sphere swap (hysteresis prevents flicker!)
 	if _orbital_planet_sphere != null:
 		_orbital_planet_sphere.visible = show_orbit_sphere
 		_orbital_planet_atmo.visible = show_orbit_sphere
@@ -2110,7 +2205,7 @@ func _process(delta: float) -> void:
 
 	# Seamless Interplanetary Deep-Space Flight Corridor Check (fly straight to Ignis/Virelia/Kessara!)
 	if _flight_hud != null:
-		if _player_mode != "foot" and alt >= 280.0 and not _jumping and not _planet_beacons.is_empty():
+		if _player_mode != "foot" and alt >= 1040.0 and not _jumping and not _planet_beacons.is_empty():
 			var ship_pos: Vector3 = _active_ship.global_position
 			var wps: Array[Dictionary] = []
 			var best_id: String = ""
@@ -2226,15 +2321,19 @@ func _process(delta: float) -> void:
 	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(11.5, 0.0, -18.5)) <= 3.0:
 		next_near = "relay"
 		prompt = "Slice Imperial Relay (clear Heat)"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.0 and (_active_ship.is_landed or bool(_active_ship.get_meta("capital_moored", false))):
+	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.4:
 		next_near = "terminal"
-		prompt = "Open Shipyard Terminal (%s)" % str(_active_ship.ship_spec.get("name", "Ship"))
+		var cur_sname: String = str(_active_ship.ship_spec.get("name", "Ship")) if _active_ship != null else "None"
+		prompt = "Open Shipyard Terminal (%s)" % cur_sname
 	elif _active_speeder != null and not _active_speeder.is_destroyed and _hero.global_position.distance_to(_active_speeder.global_position) <= 3.2:
 		next_near = "speeder"
 		prompt = "Mount %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(SPEEDER_TERM_POS) <= 2.6:
+	elif _find_near_vehicle_terminal(_hero.global_position) != null:
+		var vt: Dictionary = _find_near_vehicle_terminal(_hero.global_position)
+		_active_vehicle_bay_pos = vt["bay_pos"]
+		_active_vehicle_bay_label = str(vt["label"])
 		next_near = "speeder_terminal"
-		prompt = "Cycle speeder (%s)" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
+		prompt = "Open Vehicle Spawner (%s)" % _active_vehicle_bay_label
 	else:
 		# Check Moisture Vaporators, Living Droids (R4-K7 / GNK-7), and Enterable House Interior Lockers!
 		_near_vap_idx = -1
@@ -2422,7 +2521,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				GameEvents.interact_prompt_changed.emit(false, "")
 				_enter_speeder_mode()
 			"speeder_terminal":
-				_cycle_speeder()
+				if _vehicle_ui != null:
+					_vehicle_ui.open_terminal(_selected_speeder_id, _active_vehicle_bay_label)
+					_open_m5_modal(_vehicle_ui)
+				else:
+					_cycle_speeder()
 			"pilot":
 				GameEvents.interact_prompt_changed.emit(false, "")
 				_enter_pilot_mode()
@@ -2698,6 +2801,15 @@ func _setup_m5_systems_and_modals() -> void:
 			_enter_pilot_mode())
 	mc.add_child(_shipyard_ui)
 
+	_vehicle_ui = VehicleSelectorUI.new()
+	_vehicle_ui.name = "VehicleSelectorUI"
+	_vehicle_ui.visible = false
+	_vehicle_ui.closed.connect(_close_m5_modals)
+	_vehicle_ui.deploy_vehicle_requested.connect(func(vid: String) -> void:
+		_close_m5_modals()
+		_deploy_speeder_by_id(vid, _active_vehicle_bay_pos))
+	mc.add_child(_vehicle_ui)
+
 	_sync_companion_droid()
 
 
@@ -2709,6 +2821,8 @@ func _open_m5_modal(target: Control) -> void:
 		_wardrobe_ui.visible = false
 	if _shipyard_ui != null:
 		_shipyard_ui.visible = false
+	if _vehicle_ui != null:
+		_vehicle_ui.visible = false
 	target.visible = true
 	_modal_backdrop.visible = true
 	if _hero != null:
@@ -2725,6 +2839,8 @@ func _close_m5_modals() -> void:
 		_wardrobe_ui.visible = false
 	if _shipyard_ui != null:
 		_shipyard_ui.visible = false
+	if _vehicle_ui != null:
+		_vehicle_ui.visible = false
 	_modal_backdrop.visible = false
 	if _hero != null:
 		_hero.studio_open = false
@@ -2743,10 +2859,13 @@ func _sync_companion_droid() -> void:
 	CurvedWorldHelper.apply_recursive(_companion_droid)
 
 
-func _setup_speeder_bay() -> void:
+func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String) -> void:
+	if parent == null:
+		return
 	var term := StaticBody3D.new()
-	term.name = "SpeederTerminal"
-	term.position = SPEEDER_TERM_POS
+	term.name = node_name
+	term.position = pos
+	term.collision_layer = 1 << 0
 	var tcol := CollisionShape3D.new()
 	var tbs := BoxShape3D.new()
 	tbs.size = Vector3(0.85, 1.55, 0.55)
@@ -2774,7 +2893,27 @@ func _setup_speeder_bay() -> void:
 	scr.mesh = sm
 	scr.position = Vector3(0.0, 1.10, -0.25)
 	term.add_child(scr)
-	_mos_vespera_hub.add_child(term)
+	parent.add_child(term)
+
+
+func _find_near_vehicle_terminal(pos: Vector3) -> Variant:
+	for vt in _vehicle_terminals:
+		if str(vt["planet"]) == _current_system_planet and pos.distance_to(vt["term_pos"]) <= 3.0:
+			return vt
+	return null
+
+
+func _setup_speeder_bay() -> void:
+	_vehicle_terminals = [
+		{"planet": "kessara", "label": "Mos Vespera Plaza",     "term_pos": SPEEDER_TERM_POS,            "bay_pos": SPEEDER_BAY_POS},
+		{"planet": "kessara", "label": "Mos Vespera North Gate", "term_pos": Vector3(6.8, 0.0, -14.8),   "bay_pos": Vector3(10.5, 0.85, -16.5)},
+		{"planet": "ignis",   "label": "Ignis Foundry Outpost",  "term_pos": Vector3(-10.0, 0.0, 8.0),   "bay_pos": Vector3(-6.2, 0.85, 8.0)},
+		{"planet": "virelia", "label": "Virelia Canopy Outpost", "term_pos": Vector3(-10.0, 0.0, 8.0),   "bay_pos": Vector3(-6.2, 0.85, 8.0)},
+	]
+	_build_vehicle_terminal_prop(_mos_vespera_hub, SPEEDER_TERM_POS, "SpeederTerminal")
+	_build_vehicle_terminal_prop(_mos_vespera_hub, Vector3(6.8, 0.0, -14.8), "SpeederTerminal_NorthGate")
+	_build_vehicle_terminal_prop(_ignis_group, Vector3(-10.0, 0.0, 8.0), "SpeederTerminal_Ignis")
+	_build_vehicle_terminal_prop(_virelia_group, Vector3(-10.0, 0.0, 8.0), "SpeederTerminal_Virelia")
 
 	_active_speeder = HoverVehicle.new()
 	_active_speeder.name = "ActiveHoverSpeeder"
@@ -2787,25 +2926,30 @@ func _setup_speeder_bay() -> void:
 	CurvedWorldHelper.apply_recursive(_active_speeder)
 
 
-func _cycle_speeder() -> void:
+func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
 	if _active_speeder == null:
 		return
-	_selected_speeder_id = VehicleCatalog.get_next_vehicle_id(_selected_speeder_id)
+	_selected_speeder_id = vid
 	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
-	CurvedWorldHelper.apply_recursive(_active_speeder)
-	_active_speeder.global_position = SPEEDER_BAY_POS
+	_active_speeder.global_position = bay_pos
 	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 	CurvedWorldHelper.apply_recursive(_active_speeder)
-	GameEvents.toast_message.emit("Speeder ready: %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")))
+	GameEvents.toast_message.emit("Speeder deployed: %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")))
+
+
+func _cycle_speeder() -> void:
+	_deploy_speeder_by_id(VehicleCatalog.get_next_vehicle_id(_selected_speeder_id), SPEEDER_BAY_POS)
 
 
 func _enter_speeder_mode() -> void:
 	if _active_speeder == null or _active_speeder.is_destroyed:
 		return
 	_player_mode = "vehicle"
-	_hero.visible = false
+	_hero.visible = true
 	_hero.set_physics_process(false)
 	_hero.studio_open = true
+	_hero.set_mounted_vehicle_pose(true)
+	_hero.global_transform = _active_speeder.get_rider_seat_transform()
 	_active_speeder.enter_vehicle()
 
 
@@ -2813,6 +2957,7 @@ func _exit_speeder_mode() -> void:
 	if _active_speeder != null:
 		_hero.global_position = _active_speeder.exit_vehicle()
 	_player_mode = "foot"
+	_hero.set_mounted_vehicle_pose(false)
 	_hero.visible = true
 	_hero.set_physics_process(true)
 	_hero.studio_open = false

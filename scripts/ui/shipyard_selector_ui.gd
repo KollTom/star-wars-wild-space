@@ -33,12 +33,13 @@ var _class_lbl: Label
 var _meta_lbl: Label
 var _deploy_note_lbl: Label
 var _stats_vbox: VBoxContainer
+var _preview: ModelPreviewViewport
 var _deploy_btn: Button
 var _header_sub_lbl: Label
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(820, 520)
+	custom_minimum_size = Vector2(860, 560)
 	add_theme_stylebox_override("panel", _make_box(BG_PANEL, BORDER_HAIR, 12, 20))
 	_build_ui()
 
@@ -121,8 +122,18 @@ func _build_ui() -> void:
 	body.add_child(detail_card)
 
 	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 12)
+	dv.add_theme_constant_override("separation", 10)
 	detail_card.add_child(dv)
+
+	var pv_frame := PanelContainer.new()
+	pv_frame.custom_minimum_size = Vector2(0, 168)
+	pv_frame.add_theme_stylebox_override("panel", _make_box(Color(0.055, 0.058, 0.066), BORDER_HAIR, 6, 4))
+	dv.add_child(pv_frame)
+
+	_preview = ModelPreviewViewport.new()
+	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pv_frame.add_child(_preview)
 
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", 12)
@@ -353,6 +364,13 @@ func _select_ship(sid: String) -> void:
 
 	_title_lbl.text = str(spec.get("name", sid))
 	_class_lbl.text = str(spec.get("class_label", "Vessel"))
+	if _preview != null:
+		if spec.has("custom_bp_dict"):
+			var bp := VoxelBlueprintData.from_dict(spec["custom_bp_dict"])
+			var mres: Dictionary = VoxelPlateMesher.build_mesh(bp)
+			_preview.show_mesh(mres.get("mesh", null))
+		else:
+			_preview.show_glb(str(spec.get("model_path", "")))
 	var meta_parts: PackedStringArray = []
 	if length_m > 0.0:
 		meta_parts.append("Length %dm" % int(round(length_m)))
@@ -381,8 +399,8 @@ func _select_ship(sid: String) -> void:
 		_deploy_note_lbl.text = "Stages directly on Mos Vespera Pad 1"
 
 	if sid == _current_ship_id:
-		_deploy_btn.text = "Active vessel"
-		_deploy_btn.disabled = true
+		_deploy_btn.text = "Recall to pad" if not is_cap else "Active capital ship"
+		_deploy_btn.disabled = false
 	else:
 		_deploy_btn.text = "Deploy capital ship" if is_cap else "Deploy to pad"
 		_deploy_btn.disabled = false

@@ -31,6 +31,7 @@ var _cockpit_cam: Camera3D
 var _thruster_fx: GPUParticles3D
 var _crash_cooldown: float = 0.0
 var _fire_cd: float = 0.0
+var _mouse_dx: float = 0.0
 var _yaw_input: float = 0.0
 var _bank_rad: float = 0.0
 var _cam_shake: float = 0.0
@@ -54,6 +55,7 @@ func _ready() -> void:
 	_chase_cam.fov = 72.0
 	_chase_cam.far = 1600.0
 	_chase_cam.position = Vector3(0.0, 2.35, 6.4)
+	_chase_cam.cull_mask = (1 << 0) | (1 << 2)
 	_chase_cam.current = false
 	add_child(_chase_cam)
 
@@ -62,6 +64,7 @@ func _ready() -> void:
 	_cockpit_cam.fov = 80.0
 	_cockpit_cam.far = 1600.0
 	_cockpit_cam.position = Vector3(0.0, 1.05, -0.35)
+	_cockpit_cam.cull_mask = (1 << 0) | (1 << 1)
 	_cockpit_cam.current = false
 	add_child(_cockpit_cam)
 
@@ -221,11 +224,20 @@ func apply_modular_upgrades(upgrades: Dictionary) -> void:
 	hull = minf(hull + maxf(0.0, max_hull - base_hull), max_hull)
 
 
+func get_rider_seat_transform() -> Transform3D:
+	var off: Vector3 = vehicle_spec.get("rider_seat_offset", Vector3(0.0, 0.24, 0.35))
+	var seat_xf := Transform3D(Basis(), off)
+	if _model_root != null:
+		seat_xf.basis = Basis(Vector3.BACK, _bank_rad)
+	return global_transform * seat_xf
+
+
 func enter_vehicle() -> void:
 	if is_destroyed:
 		return
 	pilot_active = true
 	controls_locked = false
+	_mouse_dx = 0.0
 	collision_layer = 1 << 1
 	sync_camera_preference()
 	if not DisplayServer.get_name().begins_with("headless"):
@@ -266,10 +278,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		_yaw_input = clampf(_yaw_input - mm.screen_relative.x * 0.0085, -2.0, 2.0)
+		_mouse_dx += mm.screen_relative.x
 	elif event.is_action_pressed("camera_toggle"):
 		toggle_camera()
-	elif event.is_action_pressed("attack_primary") and has_weapon:
+	elif event.is_action_pressed("attack_primary") and not event.is_echo() and has_weapon:
 		fire_cannon()
 
 
@@ -371,10 +383,12 @@ func _physics_process(delta: float) -> void:
 	var boosting: bool = false
 	if pilot_active and not controls_locked:
 		var fwd_in: float = Input.get_axis("move_back", "move_forward")
-		var turn_in: float = Input.get_axis("move_right", "move_left") * 1.15 + _yaw_input
-		_yaw_input = move_toward(_yaw_input, 0.0, delta * 9.0)
+		var turn_in: float = Input.get_axis("move_right", "move_left") * 1.15
+		var mdx: float = _mouse_dx
+		_mouse_dx = 0.0
+		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
 		var turn_rate: float = float(vehicle_spec.get("turn_rate", 2.4))
-		rotation.y += turn_in * turn_rate * delta
+		rotation.y += turn_in * turn_rate * delta - mdx * 0.0028 * g_sens
 
 		boosting = Input.is_action_pressed("sprint") and boost_fuel > 4.0 and fwd_in > 0.0
 		if boosting:

@@ -14,9 +14,7 @@ signal landed_changed(is_landed: bool)
 signal ship_destroyed()
 signal pilot_impact_damage(amount: float, lethal: bool)
 
-const BASE_PITCH_SENS: float = 0.0135
-const BASE_YAW_SENS: float = 0.0068
-const BASE_ROLL_SENS: float = 0.0145
+const BASE_MOUSE_RAD_PER_PX: float = 0.0032
 const LOW_SPEED_GRAV_FULL: float = 14.0
 const LOW_SPEED_GRAV_ZERO: float = 34.0
 const CANOPY_KEYWORDS: PackedStringArray = [
@@ -95,7 +93,9 @@ var _clock: float = 0.0
 var _locked_target: Node3D
 var _liftoff_grace: float = 0.0
 
-# Smooth angular velocities for snappy yet weighty Star Wars flight feel
+# Direct per-frame mouse delta accumulators (guarantees 100% consistent user sensitivity!)
+var _mouse_dx: float = 0.0
+var _mouse_dy: float = 0.0
 var _pitch_input: float = 0.0
 var _yaw_input: float = 0.0
 var _pitch_vel: float = 0.0
@@ -220,6 +220,7 @@ func load_ship_spec(spec: Dictionary) -> void:
 		(_outer_col_shape.shape as SphereShape3D).radius = col_r
 	var mpath: String = str(spec.get("model_path", ""))
 	var min_y: float = 0.0
+	var max_y: float = 0.0
 	var has_bounds: bool = false
 
 	if spec.has("custom_bp_dict"):
@@ -245,6 +246,7 @@ func load_ship_spec(spec: Dictionary) -> void:
 		_solid_hull_bodies.append(sb)
 		var b: AABB = mres["bounds"]
 		min_y = b.position.y
+		max_y = b.end.y
 		has_bounds = true
 		_model_root = root_c
 		add_child(_model_root)
@@ -278,7 +280,9 @@ func load_ship_spec(spec: Dictionary) -> void:
 									)
 									if not has_bounds or pt.y < min_y:
 										min_y = pt.y
-										has_bounds = true
+									if not has_bounds or pt.y > max_y:
+										max_y = pt.y
+									has_bounds = true
 						# Skip expensive trimesh on massive capital hulls (instant spawn!)
 						if not is_capital:
 							mi.create_trimesh_collision()
@@ -308,6 +312,12 @@ func load_ship_spec(spec: Dictionary) -> void:
 		_solid_hull_bodies.append(cap_sb)
 
 	bottom_offset = maxf(0.0, -min_y) if has_bounds else 0.0
+	if _outer_col_shape != null and _outer_col_shape.shape is SphereShape3D:
+		var eff_r: float = col_r if is_capital else minf(col_r, maxf(1.8, bottom_offset + 0.6))
+		(_outer_col_shape.shape as SphereShape3D).radius = eff_r
+		_outer_col_shape.position.y = eff_r - bottom_offset
+	if _model_root != null:
+		_model_root.visible = true
 
 	# Interior warm/accent lighting & thick solid cabin floor collider travel WITH the ship!
 	if is_hollow_yt:
@@ -342,13 +352,18 @@ func load_ship_spec(spec: Dictionary) -> void:
 			ol.shadow_enabled = false
 			_cabin_lights.add_child(ol)
 
-	# Mount multi-crew turrets defined on this ship
+	# Mount multi-crew turrets defined on this ship — clamp dorsal turrets strictly ON TOP of hull AABB!
 	var tlist: Array = spec.get("turret_seats", [])
 	for i in tlist.size():
 		var ts := ShipTurretStation.new()
 		ts.name = "TurretStation_%d" % i
 		add_child(ts)
-		ts.configure(i, tlist[i])
+		var tspec: Dictionary = (tlist[i] as Dictionary).duplicate(true)
+		var tpos: Vector3 = tspec.get("pos", Vector3(0.0, 2.2, 0.0))
+		if int(tspec.get("dir", 1)) >= 0 and has_bounds and not is_capital:
+			tpos.y = maxf(tpos.y, max_y - 0.55)
+		tspec["pos"] = tpos
+		ts.configure(i, tspec)
 		turrets.append(ts)
 
 	_chase_base_pos = Vector3(0.0, float(spec.get("chase_height", 4.4)), float(spec.get("chase_dist", 15.5)))
@@ -533,12 +548,30 @@ func _sync_collision_mode() -> void:
 			sb.collision_layer = 0 if use_flight_col else (1 << 0)
 
 
+func set_parked_collision_state() -> void:
+	pilot_active = false
+	controls_locked = false
+	_mouse_dx = 0.0
+	_mouse_dy = 0.0
+	_pitch_input = 0.0
+	_yaw_input = 0.0
+	_roll_input = 0.0
+	_pitch_vel = 0.0
+	_yaw_vel = 0.0
+	_roll_vel = 0.0
+	if _model_root != null:
+		_model_root.visible = true
+	_sync_collision_mode()
+
+
 func enter_pilot_seat() -> void:
 	pilot_active = true
 	controls_locked = false
 	if cruise_active:
 		velocity = cruise_velocity
 		cruise_active = false
+	_mouse_dx = 0.0
+	_mouse_dy = 0.0
 	_pitch_input = 0.0
 	_yaw_input = 0.0
 	_roll_input = 0.0
@@ -558,9 +591,30 @@ func enter_pilot_seat() -> void:
 func exit_pilot_seat() -> Dictionary:
 	var is_walkable: bool = bool(ship_spec.get("walkable", false))
 	if not is_walkable and not is_landed:
-		return {"ok": false, "reason": "Land ship before exiting fighter cockpit", "exit_pos": global_position}
+		# Fail-safe ground check: if resting nearly still right above solid ground, finalize touchdown and exit!
+		var space := get_world_3d().direct_space_state if is_inside_tree() else null
+		if space != null and velocity.length() <= 5.5:
+			var excl: Array[RID] = [get_rid()]
+			for sb in _solid_hull_bodies:
+				if is_instance_valid(sb):
+					excl.append(sb.get_rid())
+			var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.5, 0.0), global_position + Vector3(0.0, -(bottom_offset + 3.2), 0.0), 1 << 0, excl)
+			var h: Dictionary = space.intersect_ray(q)
+			if not h.is_empty():
+				var keep_yaw: float = rotation.y
+				rotation = Vector3(0.0, keep_yaw, 0.0)
+				global_position.y = (h["position"] as Vector3).y + bottom_offset + 0.02
+				velocity = Vector3.ZERO
+				throttle = 0.0
+				gear_down = true
+				is_landed = true
+				landed_changed.emit(true)
+		if not is_landed:
+			return {"ok": false, "reason": "Land ship before exiting fighter cockpit", "exit_pos": global_position}
 	pilot_active = false
 	controls_locked = false
+	_mouse_dx = 0.0
+	_mouse_dy = 0.0
 	_pitch_input = 0.0
 	_yaw_input = 0.0
 	_roll_input = 0.0
@@ -661,14 +715,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
 		var mm := event as InputEventMouseMotion
-		var sens_mult: float = GameSettings.flight_sensitivity if GameSettings != null else 0.65
-		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
-		var use_roll: bool = (GameSettings == null or GameSettings.flight_mouse_roll)
-		if use_roll:
-			_roll_input = clampf(_roll_input - mm.screen_relative.x * BASE_ROLL_SENS * sens_mult, -2.6, 2.6)
-		else:
-			_yaw_input = clampf(_yaw_input - mm.screen_relative.x * BASE_YAW_SENS * sens_mult, -2.2, 2.2)
-		_pitch_input = clampf(_pitch_input - mm.screen_relative.y * BASE_PITCH_SENS * sens_mult * inv_y, -2.2, 2.2)
+		_mouse_dx += mm.screen_relative.x
+		_mouse_dy += mm.screen_relative.y
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).physical_keycode == KEY_P:
 		toggle_autopilot()
@@ -697,7 +745,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _clock - _last_tap_e < 0.30:
 			trigger_barrel_roll(-1.0)
 		_last_tap_e = _clock
-	elif event.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
+	elif event.is_action_pressed("attack_primary") and not event.is_echo() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
 		fire_laser()
 	elif event.is_action_pressed("block_deflect") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
 		fire_torpedo()
@@ -732,16 +780,18 @@ func _check_touchdown() -> void:
 			_gear_hint_shown = true
 			GameEvents.toast_message.emit("Gear auto-retracted — press G to deploy for landing")
 
-	# 3-Point downward raycast landing gear suspension probe (nose, left main, right main)
+	# 5-Point downward raycast landing gear suspension probe (center + 4 hull corners)
 	var space := get_world_3d().direct_space_state
-	var ray_len: float = bottom_offset + 2.35
+	var excl: Array[RID] = [get_rid()]
+	for sb in _solid_hull_bodies:
+		if is_instance_valid(sb):
+			excl.append(sb.get_rid())
+	var ray_len: float = bottom_offset + 6.0
 	var hits: int = 0
 	var max_hit_y: float = -9999.0
-	for pt in [Vector3(0.0, 0.6, -2.4), Vector3(-2.1, 0.6, 1.4), Vector3(2.1, 0.6, 1.4)]:
+	for pt in [Vector3(0.0, 0.6, 0.0), Vector3(-2.1, 0.6, -2.4), Vector3(2.1, 0.6, -2.4), Vector3(-2.1, 0.6, 2.0), Vector3(2.1, 0.6, 2.0)]:
 		var orig: Vector3 = global_transform * pt
-		var q := PhysicsRayQueryParameters3D.create(orig, orig + Vector3(0.0, -ray_len, 0.0))
-		q.collision_mask = 1 << 0
-		q.exclude = [get_rid()]
+		var q := PhysicsRayQueryParameters3D.create(orig, orig + Vector3.DOWN * ray_len, 1 << 0, excl)
 		var hit: Dictionary = space.intersect_ray(q)
 		if not hit.is_empty():
 			hits += 1
@@ -754,21 +804,28 @@ func _check_touchdown() -> void:
 	var bank_deg: float = absf(rad_to_deg(rotation.z))
 	var pitch_deg: float = absf(rad_to_deg(rotation.x))
 
+	# Gentle low-speed arrival auto-deploys landing gear for reliable touchdown
+	if not gear_down and clearance <= 2.2 and velocity.length() <= 10.5 and absf(vsi) <= 6.5 and throttle <= 0.25 and bank_deg <= 32.0 and pitch_deg <= 32.0:
+		gear_down = true
+		GameEvents.toast_message.emit("Landing gear auto-deployed")
+
 	# Gear-down precision spring-damper cushion near ground
-	if gear_down and clearance < 1.35 and vsi < 2.0:
-		if vsi < -12.0 or bank_deg > 28.0 or pitch_deg > 28.0:
+	if gear_down and clearance < 1.85 and vsi < 2.5:
+		if vsi < -12.5 or bank_deg > 34.0 or pitch_deg > 34.0:
 			apply_crash_impact(Vector3.UP, Vector3(global_position.x, max_hit_y, global_position.z), maxf(absf(vsi) * 1.45, velocity.length() * 0.65), velocity)
 			return
 		var comp: float = clampf(1.35 - clearance, 0.0, 1.35)
 		velocity.y += comp * 18.0 * 0.016
 		velocity.x *= 0.88
 		velocity.z *= 0.88
-		if clearance <= 0.35 and absf(vsi) <= 8.5 and (throttle <= 0.25 or Input.is_action_pressed("crouch")):
+		if (clearance <= 1.6 or is_on_floor()) and velocity.length() <= 7.5 and absf(vsi) <= 8.5 and (throttle <= 0.25 or Input.is_action_pressed("crouch")):
 			var keep_yaw: float = rotation.y
 			rotation = Vector3(0.0, keep_yaw, 0.0)
 			global_position.y = max_hit_y + bottom_offset + 0.02
 			velocity = Vector3.ZERO
 			throttle = 0.0
+			_mouse_dx = 0.0
+			_mouse_dy = 0.0
 			_pitch_vel = 0.0
 			_yaw_vel = 0.0
 			_roll_vel = 0.0
@@ -899,14 +956,23 @@ func _physics_process(delta: float) -> void:
 	var boosting: bool = false
 	if not controls_locked:
 		if is_landed:
+			_mouse_dx = 0.0
+			_mouse_dy = 0.0
+			_yaw_input = 0.0
+			_pitch_input = 0.0
+			_roll_input = 0.0
+			_yaw_vel = 0.0
+			_pitch_vel = 0.0
+			_roll_vel = 0.0
+			rotation.x = 0.0
+			rotation.z = 0.0
+			velocity = Vector3.ZERO
 			if Input.is_action_pressed("move_forward"):
 				throttle = minf(1.0, throttle + 0.55 * delta)
 			else:
 				throttle = maxf(0.0, throttle - 0.55 * delta)
 			if Input.is_action_pressed("jump") or throttle >= 0.22:
 				trigger_liftoff()
-			else:
-				velocity = Vector3.ZERO
 		else:
 			# W/S strictly control forward throttle speed (0% to 100%) — ships never fly backwards!
 			if Input.is_action_pressed("move_forward"):
@@ -914,17 +980,33 @@ func _physics_process(delta: float) -> void:
 			if Input.is_action_pressed("move_back"):
 				throttle = maxf(0.0, throttle - 0.72 * delta)
 
-			var sweet_spot: float = 1.0 + 0.30 * (1.0 - clampf(absf(throttle - 0.55) / 0.55, 0.0, 1.0))
+			# Consistent direct per-frame mouse steering (100% independent of FPS, ship class, or throttle!)
 			var use_roll_mode: bool = (GameSettings == null or GameSettings.flight_mouse_roll)
+			var sens_mult: float = GameSettings.flight_sensitivity if GameSettings != null else 0.65
+			var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
+			var rad_per_px: float = BASE_MOUSE_RAD_PER_PX * sens_mult
+			var mdx: float = _mouse_dx
+			var mdy: float = _mouse_dy
+			_mouse_dx = 0.0
+			_mouse_dy = 0.0
+			if absf(mdy) > 0.0001:
+				rotate_object_local(Vector3.RIGHT, -mdy * rad_per_px * inv_y)
+			if use_roll_mode:
+				if absf(mdx) > 0.0001:
+					rotate_object_local(Vector3.BACK, -mdx * rad_per_px)
+			else:
+				if absf(mdx) > 0.0001:
+					rotate_object_local(Vector3.UP, -mdx * rad_per_px)
+
 			var key_yaw: float = Input.get_axis("move_right", "move_left") * (1.15 if use_roll_mode else 0.75)
 			var bank_turn_yaw: float = 0.0
 			if use_roll_mode:
 				# Realistic coordinated bank-to-turn yaw coupling when tilted!
 				bank_turn_yaw = clampf(sin(rotation.z) * 0.72 * clampf(velocity.length() / 20.0, 0.25, 1.15), -0.95, 0.95)
-			var target_yaw: float = ((key_yaw + bank_turn_yaw) if use_roll_mode else (_yaw_input + key_yaw)) * turn_rate * sweet_spot
-			var target_pitch: float = _pitch_input * turn_rate * sweet_spot
+			var target_yaw: float = (key_yaw + bank_turn_yaw) * turn_rate
+			var target_pitch: float = _pitch_input * turn_rate
 
-			var target_roll: float = _roll_input * turn_rate if use_roll_mode else 0.0
+			var target_roll: float = 0.0
 			if Input.is_action_pressed("weapon_swap"):
 				target_roll += 2.2 * turn_rate
 			if Input.is_action_pressed("interact"):
@@ -957,8 +1039,8 @@ func _physics_process(delta: float) -> void:
 
 			var alt_agl: float = maxf(0.0, global_position.y - bottom_offset)
 			var base_spd: float = (float(ship_spec.get("boost_speed", 285.0)) if boosting else float(ship_spec.get("speed", 162.0))) * _upgrade_spd_mult
-			# High-orbit supercruise multiplier so deep-space crossing feels exhilarating!
-			if alt_agl > 280.0:
+			# High-orbit supercruise multiplier above the wide atmosphere band!
+			if alt_agl > 1080.0:
 				base_spd *= 1.45
 			if gear_down and alt_agl < 32.0:
 				base_spd = minf(base_spd, 34.0)
@@ -967,16 +1049,16 @@ func _physics_process(delta: float) -> void:
 			var up_b: Vector3 = global_basis.y
 			var spd_now: float = velocity.length()
 
-			# Atmosphere density, real AoA, Lift, Induced Drag & Re-entry Turbulence!
-			_air_density = clampf(1.0 - smoothstep(45.0, 340.0, alt_agl), 0.0, 1.0)
-			if alt_agl > 350.0:
+			# Atmosphere density, real AoA, Lift, Induced Drag & Re-entry Turbulence (wide atmosphere buffer!)
+			_air_density = clampf(1.0 - smoothstep(140.0, 1080.0, alt_agl), 0.0, 1.0)
+			if alt_agl > 1080.0:
 				_atmo_phase = "orbit"
-			elif alt_agl > 150.0:
+			elif alt_agl > 520.0:
 				_atmo_phase = "reentry" if velocity.y < -8.0 else "exit"
 			else:
 				_atmo_phase = "surface"
 
-			var veil_band: float = 1.0 - clampf(absf(alt_agl - 260.0) / 105.0, 0.0, 1.0)
+			var veil_band: float = 1.0 - clampf(absf(alt_agl - 860.0) / 260.0, 0.0, 1.0)
 			_atmo_veil = smoothstep(0.0, 1.0, veil_band)
 			_reentry_heat = clampf(veil_band * clampf(-velocity.y / 28.0, 0.0, 1.0), 0.0, 1.0) if _atmo_phase == "reentry" else 0.0
 			if _atmo_veil > 0.15:
@@ -1221,7 +1303,8 @@ func fire_laser() -> void:
 	var is_cap_f: bool = bool(ship_spec.get("capital_class", false))
 	var slen_f: float = float(ship_spec.get("ship_length", 10.0))
 	var spread_x: float = (slen_f * 0.16) if is_cap_f else 2.6
-	var fwd_off: float = (slen_f * 0.42) if is_cap_f else 3.8
+	var cp_z: float = absf((ship_spec.get("cockpit_pos", Vector3.ZERO) as Vector3).z)
+	var fwd_off: float = maxf(cp_z + 2.6, (slen_f * 0.42) if is_cap_f else 4.2)
 	var muzzle: Vector3 = global_position + global_basis.x * (spread_x * _laser_side) + fwd * fwd_off
 	var dmg: float = float(ship_spec.get("laser_damage", 24.0)) * float(mults["wep"]) * _upgrade_dmg_mult
 	_spawn_laser_bolt(muzzle, fwd, dmg, is_cap_f)
@@ -1263,7 +1346,8 @@ func _spawn_laser_bolt(origin: Vector3, dir: Vector3, dmg: float, is_heavy: bool
 			best_hit = e
 	var end_p: Vector3 = origin + dir * (best_dist if best_hit != null else 260.0)
 	var tw := bolt.create_tween()
-	tw.tween_property(bolt, "global_position", end_p, maxf(0.06, best_dist / 320.0))
+	var bolt_spd: float = maxf(340.0, velocity.length() + 260.0)
+	tw.tween_property(bolt, "global_position", end_p, maxf(0.06, best_dist / bolt_spd))
 	tw.tween_callback(func() -> void:
 		if best_hit != null and is_instance_valid(best_hit):
 			best_hit.apply_damage(dmg)

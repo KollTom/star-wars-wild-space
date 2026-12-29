@@ -82,7 +82,7 @@ func apply_net_state(pos: Vector3, yaw: float, _pitch: float, loco: StringName, 
 		_saber.visible = show_saber
 		_saber.set_ignited(show_saber and ignited and not downed)
 	if _blaster != null:
-		_blaster.visible = (not _has_force) or (weap == 1)
+		_blaster.visible = (weap == 1) or (not _has_force and weap == 0)
 	if _nameplate != null:
 		if downed:
 			_nameplate.text = "%s · Downed [Hold E]" % display_name

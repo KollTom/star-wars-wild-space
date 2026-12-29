@@ -26,12 +26,15 @@ const DOUBLE_JUMP_VEL: float = 7.8
 const GRAVITY: float = 20.5
 const JETPACK_ACCEL: float = 34.0
 const JETPACK_MAX_UP: float = 8.4
-const GRAPPLE_RANGE: float = 28.0
-const GRAPPLE_SPEED: float = 21.0
+const GRAPPLE_RANGE: float = 32.0
+const GRAPPLE_SPEED: float = 24.5
+const GRAPPLE_STAMINA_COST: float = 18.0
+const GRAPPLE_COOLDOWN: float = 2.6
+const GRAPPLE_MAX_DURATION: float = 1.65
 const PERFECT_DEFLECT_WINDOW: float = 0.26
 const COMBO_WINDOW: float = 0.52
 
-enum WeaponMode { LIGHTSABER = 0, BLASTER = 1 }
+enum WeaponMode { LIGHTSABER = 0, BLASTER = 1, UNARMED = 2 }
 enum ClimbState { NONE = 0, FREE_CLIMB = 1, LEDGE_HANG = 2, LEDGE_MANTLE = 3 }
 
 @export var mouse_sensitivity: float = 0.0024
@@ -133,6 +136,9 @@ var _saber_throw_cooldown: float = 0.0
 var _double_jump_hint_cd: float = 0.0
 var _step_timer: float = 0.0
 var _grapple_point: Vector3 = Vector3.ZERO
+var _grapple_cooldown: float = 0.0
+var _grapple_timer: float = 0.0
+var _mounted_vehicle: bool = false
 var _trauma: float = 0.0
 var _shake_time: float = 0.0
 var _spawn_pos: Vector3 = Vector3.ZERO
@@ -572,6 +578,9 @@ func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
 	_climb_regrab_cd = 0.0
 	is_plunging = false
 	is_grappling = false
+	_grapple_cooldown = 0.0
+	_grapple_timer = 0.0
+	_mounted_vehicle = false
 	is_blocking = false
 	is_jetpacking = false
 	_sprint_exhausted = false
@@ -649,14 +658,26 @@ func _unhandled_input(event: InputEvent) -> void:
 			respawn_at_start()
 		return
 	elif event.is_action_pressed("weapon_saber"):
-		switch_weapon(WeaponMode.LIGHTSABER)
+		if weapon_mode == WeaponMode.LIGHTSABER:
+			switch_weapon(WeaponMode.UNARMED)
+		else:
+			switch_weapon(WeaponMode.LIGHTSABER)
 	elif event.is_action_pressed("weapon_blaster"):
-		switch_weapon(WeaponMode.BLASTER)
+		if weapon_mode == WeaponMode.BLASTER:
+			switch_weapon(WeaponMode.UNARMED)
+		else:
+			switch_weapon(WeaponMode.BLASTER)
+	elif event.is_action_pressed("weapon_unarmed"):
+		switch_weapon(WeaponMode.UNARMED)
 	elif event.is_action_pressed("weapon_swap"):
-		switch_weapon(WeaponMode.BLASTER if weapon_mode == WeaponMode.LIGHTSABER else WeaponMode.LIGHTSABER)
+		if has_force_access():
+			var next_m: int = (int(weapon_mode) + 1) % 3
+			switch_weapon(next_m as WeaponMode)
+		else:
+			switch_weapon(WeaponMode.UNARMED if weapon_mode == WeaponMode.BLASTER else WeaponMode.BLASTER)
 	elif event.is_action_pressed("saber_ignite") and weapon_mode == WeaponMode.LIGHTSABER:
 		toggle_saber_ignition()
-	elif event.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif event.is_action_pressed("attack_primary") and not event.is_echo() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_handle_primary_attack()
 	elif event.is_action_pressed("block_deflect") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_start_block()
@@ -666,12 +687,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		trigger_force_push()
 	elif event.is_action_pressed("saber_throw"):
 		try_saber_throw()
-	elif event.is_action_pressed("dodge_roll"):
-		try_dodge_roll()
-	elif event.is_action_pressed("grapple"):
-		try_grapple()
-	elif event.is_action_released("grapple"):
-		_release_grapple()
+	elif event.is_action_pressed("dodge_roll") and not event.is_echo():
+		var h_spd_alt: float = Vector2(velocity.x, velocity.z).length()
+		if is_on_floor() and h_spd_alt >= 4.2 and not is_sliding and not is_rolling and not is_mantling and not is_climbing:
+			var iv_alt: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+			var wdir_alt: Vector3 = (global_basis * Vector3(iv_alt.x, 0.0, iv_alt.y)).normalized()
+			try_slide(wdir_alt)
+		else:
+			try_dodge_roll()
+	elif event.is_action_pressed("grapple") and not event.is_echo():
+		if is_grappling:
+			_release_grapple()
+		else:
+			try_grapple()
 
 
 func switch_weapon(new_mode: WeaponMode) -> void:
@@ -694,9 +722,9 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 
 
 func _sync_weapon_visibility() -> void:
-	var holstered: bool = _climb_weapon_holstered
+	var holstered: bool = _climb_weapon_holstered or _mounted_vehicle or weapon_mode == WeaponMode.UNARMED
 	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered
-	var show_blaster: bool = (weapon_mode == WeaponMode.BLASTER or not has_force_access()) and not holstered
+	var show_blaster: bool = ((weapon_mode == WeaponMode.BLASTER) or (weapon_mode != WeaponMode.UNARMED and not has_force_access())) and not holstered
 	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and _custom_weapon_mesh != null
 	var show_custom_blaster: bool = show_blaster and _custom_weapon_kind == "blaster" and _custom_weapon_mesh != null
 	if saber_3p != null:
@@ -707,6 +735,21 @@ func _sync_weapon_visibility() -> void:
 		blaster_3p.visible = show_blaster and not show_custom_blaster
 	if _custom_weapon_mesh != null:
 		_custom_weapon_mesh.visible = show_custom_saber or show_custom_blaster
+
+
+func set_mounted_vehicle_pose(mounted: bool) -> void:
+	_mounted_vehicle = mounted
+	if collision_shape != null:
+		collision_shape.disabled = mounted
+	if fp_rig != null:
+		fp_rig.visible = (not mounted) and is_first_person
+	if mounted:
+		_release_grapple()
+		is_blocking = false
+		if animator != null:
+			animator.cancel_action_and_override()
+			animator.update_locomotion(&"crouch_idle")
+	_sync_weapon_visibility()
 
 
 func toggle_saber_ignition() -> void:
@@ -724,6 +767,8 @@ func toggle_saber_ignition() -> void:
 
 
 func _handle_primary_attack() -> void:
+	if weapon_mode == WeaponMode.UNARMED:
+		return
 	if weapon_mode == WeaponMode.LIGHTSABER:
 		if not is_on_floor() and not is_rolling and not is_mantling and not is_plunging and _ground_clearance() >= 1.1:
 			trigger_aerial_plunge()
@@ -899,14 +944,30 @@ func _execute_saber_swing() -> void:
 
 
 func _start_block() -> void:
+	if weapon_mode == WeaponMode.UNARMED:
+		return
+	# Immediately cancel any active attack, plunge, queued combo, or grapple so blocking feels razor-sharp!
+	_attack_timer = 0.0
+	_attack_active_end = 0.0
+	_queued_attack = false
+	if is_plunging:
+		is_plunging = false
+	if is_grappling:
+		_release_grapple()
+	if saber_3p != null:
+		saber_3p.end_swing()
+	if animator != null:
+		animator.cancel_action_and_override()
 	is_blocking = true
-	if weapon_mode == WeaponMode.LIGHTSABER:
+	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access():
 		if saber_3p != null and not saber_3p.ignited:
 			saber_3p.set_ignited(true)
 			if fp_rig != null:
 				fp_rig.set_saber_ignited(true)
 		var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
 		_deflect_window_timer = float(fspec["deflect_window"])
+		if animator != null:
+			animator.update_locomotion(&"saber_block_idle")
 	if fp_rig != null:
 		fp_rig.set_blocking(true)
 	_emit_ui_state()
@@ -1011,11 +1072,18 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 
 
 func fire_blaster() -> void:
-	if _blaster_cooldown > 0.0:
+	if weapon_mode != WeaponMode.BLASTER or _blaster_cooldown > 0.0 or _mounted_vehicle:
+		return
+	var scene_root: Node = get_tree().current_scene if get_tree() != null else null
+	if scene_root == null:
 		return
 	_blaster_cooldown = (0.20 * _blaster_cd_mult) / maxf(0.4, _custom_fire_rate_mult)
 	var cam: Camera3D = get_active_camera()
-	var origin: Vector3 = (cam.global_position if cam != null else global_position + Vector3(0, 1.45, 0)) + (-cam.global_basis.z if cam != null else -global_basis.z) * 0.65
+	var origin: Vector3
+	if is_first_person and cam != null:
+		origin = cam.global_position + (-cam.global_basis.z) * 0.65
+	else:
+		origin = global_position + Vector3(0.0, 1.38, 0.0) + (-global_basis.z) * 0.78
 	var dir: Vector3 = (get_aim_point(100.0) - origin).normalized()
 	var bolt := BlasterBolt.new()
 	var slide_crit: bool = (_slide_strike_timer > 0.0)
@@ -1025,7 +1093,7 @@ func fire_blaster() -> void:
 	var dmg_mult: float = _custom_dps_mult * (1.25 if _custom_overcharge else 1.0) * (1.35 if slide_crit else 1.0)
 	bolt.is_stun = _custom_stun_bolts
 	bolt.is_crit_bolt = slide_crit or _custom_overcharge
-	get_tree().current_scene.add_child(bolt)
+	scene_root.add_child(bolt)
 	bolt.setup(origin, dir, false, 24.0 * dmg_mult, self, 46.0)
 	if animator != null:
 		animator.play_action_oneshot(&"blaster_fire_recoil", false, 0.02, 0.10)
@@ -1189,6 +1257,14 @@ func try_saber_throw() -> bool:
 
 
 func try_grapple() -> bool:
+	if is_downed or is_mantling:
+		return false
+	if _grapple_cooldown > 0.0:
+		GameEvents.toast_message.emit("Grapple recharging (%.1fs)" % _grapple_cooldown)
+		return false
+	if stamina < GRAPPLE_STAMINA_COST:
+		GameEvents.toast_message.emit("Not enough stamina for grapple")
+		return false
 	var cam: Camera3D = get_active_camera()
 	var origin: Vector3 = cam.global_position if cam != null else global_position + Vector3(0, 1.5, 0)
 	var dir: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
@@ -1198,9 +1274,19 @@ func try_grapple() -> bool:
 	q.exclude = [get_rid()]
 	var hit: Dictionary = space.intersect_ray(q)
 	if hit.is_empty():
+		# Slight upward aim-assist ray makes catching ledges & roof lips much smoother!
+		var up_dir: Vector3 = (dir + Vector3(0.0, 0.14, 0.0)).normalized()
+		var q2 := PhysicsRayQueryParameters3D.create(origin, origin + up_dir * GRAPPLE_RANGE)
+		q2.collision_mask = (1 << 0) | (1 << 6)
+		q2.exclude = [get_rid()]
+		hit = space.intersect_ray(q2)
+	if hit.is_empty():
 		return false
 	_grapple_point = hit["position"]
 	is_grappling = true
+	_grapple_timer = GRAPPLE_MAX_DURATION
+	_grapple_cooldown = GRAPPLE_COOLDOWN
+	spend_stamina(GRAPPLE_STAMINA_COST)
 	double_jump_available = true
 	AudioDirector.play_sfx("grapple_fire", -1.5, 0.04)
 	return true
@@ -1208,6 +1294,7 @@ func try_grapple() -> bool:
 
 func _release_grapple() -> void:
 	is_grappling = false
+	_grapple_timer = 0.0
 	if grapple_beam != null:
 		grapple_beam.visible = false
 
@@ -1217,6 +1304,8 @@ func _physics_process(delta: float) -> void:
 		rotation.y = _yaw
 
 	# Timers
+	if _grapple_cooldown > 0.0:
+		_grapple_cooldown = maxf(0.0, _grapple_cooldown - delta)
 	if _climb_regrab_cd > 0.0:
 		_climb_regrab_cd = maxf(0.0, _climb_regrab_cd - delta)
 	if _slide_cooldown > 0.0:
@@ -1318,14 +1407,22 @@ func _physics_process(delta: float) -> void:
 
 	if is_grappling:
 		is_climbing = false
-		var to_anchor: Vector3 = _grapple_point - (global_position + Vector3(0, 1.1, 0))
-		var dist: float = to_anchor.length()
-		if dist < 2.2:
+		_grapple_timer -= delta
+		if Input.is_action_just_pressed("jump"):
 			_release_grapple()
-			velocity.y = maxf(velocity.y, 4.5)
+			velocity.y = maxf(velocity.y, 7.6)
+		elif Input.is_action_just_pressed("crouch") or _grapple_timer <= 0.0:
+			_release_grapple()
 		else:
-			velocity = to_anchor.normalized() * GRAPPLE_SPEED
-			_update_grapple_beam()
+			var to_anchor: Vector3 = _grapple_point - (global_position + Vector3(0, 1.1, 0))
+			var dist: float = to_anchor.length()
+			if dist < 2.2:
+				_release_grapple()
+				velocity.y = maxf(velocity.y, 5.2)
+				try_ledge_mantle()
+			else:
+				velocity = (to_anchor.normalized() + Vector3(0.0, 0.12, 0.0)).normalized() * GRAPPLE_SPEED
+				_update_grapple_beam()
 	elif is_rolling:
 		is_climbing = false
 		_roll_timer -= delta
@@ -1465,6 +1562,8 @@ func _physics_process(delta: float) -> void:
 			_step_timer = clampf(0.46 - h_speed * 0.022, 0.22, 0.44)
 			AudioDirector.play_sfx("footstep_sand", -8.0, 0.12)
 
+	if weapon_mode == WeaponMode.BLASTER and not studio_open and not is_downed and climb_state == ClimbState.NONE and Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		fire_blaster()
 	_update_locomotion_anim(h_speed, want_sprint)
 
 
@@ -1857,7 +1956,7 @@ func _update_locomotion_anim(h_speed: float, sprinting: bool) -> void:
 			target = &"saber_run_hold"
 		else:
 			target = &"saber_idle_hold"
-	elif weapon_mode == WeaponMode.BLASTER or not has_force_access():
+	elif weapon_mode == WeaponMode.BLASTER or (weapon_mode != WeaponMode.UNARMED and not has_force_access()):
 		target = &"run_unarmed" if h_speed > 1.4 else &"blaster_idle_aim"
 	else:
 		if sprinting and h_speed > 5.0:
@@ -1933,8 +2032,12 @@ func _process(delta: float) -> void:
 func _emit_ui_state() -> void:
 	if health != null:
 		GameEvents.player_vitals_changed.emit(health.hp, health.max_hp, stamina, max_stamina, jetpack_fuel, max_jetpack_fuel)
-	var wname: String = "LIGHTSABER" if weapon_mode == WeaponMode.LIGHTSABER else "DL-44 BLASTER"
-	var ignited: bool = saber_3p != null and saber_3p.ignited
+	var wname: String = "UNARMED"
+	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access():
+		wname = "LIGHTSABER"
+	elif weapon_mode == WeaponMode.BLASTER:
+		wname = "DL-44 BLASTER"
+	var ignited: bool = weapon_mode == WeaponMode.LIGHTSABER and has_force_access() and saber_3p != null and saber_3p.ignited
 	GameEvents.player_weapon_changed.emit(wname, ignited, is_blocking, _deflect_window_timer > 0.0)
 
 

@@ -205,6 +205,14 @@ func play_fullbody_override(clip_name: StringName, duration: float) -> void:
 	playback.start(clip_name)
 
 
+func cancel_action_and_override() -> void:
+	if not _initialized:
+		return
+	_override_timer = 0.0
+	if anim_tree != null:
+		anim_tree.set("parameters/ActionShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+
+
 func play_action_oneshot(clip_name: StringName, full_body: bool = false, fade_in: float = 0.03, fade_out: float = 0.14) -> void:
 	if not _initialized or anim_tree == null or not anim_player.has_animation(clip_name):
 		return

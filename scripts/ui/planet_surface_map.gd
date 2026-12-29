@@ -7,6 +7,7 @@ extends Control
 
 signal closed()
 signal switch_to_galaxy_requested()
+signal waypoint_changed(active: bool, planet_id: String, world_xz: Vector2)
 
 const COL_BG := Color(0.032, 0.028, 0.024, 0.94)
 const COL_PANEL := Color(0.088, 0.078, 0.066, 0.98)
@@ -23,7 +24,9 @@ var planet_id: String = "kessara"
 var zoom: float = 1.0
 var pan_offset := Vector2.ZERO
 var waypoint_active: bool = false
+var waypoint_planet: String = ""
 var waypoint_world := Vector2.ZERO
+var _teammates: Array = []
 
 var _map_tex: Texture2D
 var _canvas: Control
@@ -51,7 +54,7 @@ func _ready() -> void:
 	_build_ui()
 
 
-func set_markers(player_pos: Vector3, player_yaw: float, ship_pos: Vector3, has_ship: bool, speeder_pos: Vector3, has_speeder: bool, cur_planet: String = "kessara") -> void:
+func set_markers(player_pos: Vector3, player_yaw: float, ship_pos: Vector3, has_ship: bool, speeder_pos: Vector3, has_speeder: bool, cur_planet: String = "kessara", teammates: Array = []) -> void:
 	_player_pos = player_pos
 	_player_yaw = player_yaw
 	_ship_pos = ship_pos
@@ -59,12 +62,25 @@ func set_markers(player_pos: Vector3, player_yaw: float, ship_pos: Vector3, has_
 	_speeder_pos = speeder_pos
 	_has_speeder = has_speeder
 	planet_id = cur_planet
+	_teammates = teammates
 	if _coord_lbl != null:
 		var wp_txt: String = ""
-		if waypoint_active:
+		if waypoint_active and waypoint_planet == planet_id:
 			var dist: float = Vector2(player_pos.x, player_pos.z).distance_to(waypoint_world)
 			wp_txt = "  ·  Pin: %.0fm" % dist
 		_coord_lbl.text = "%s  ·  X %.0f  Z %.0f%s" % [planet_id.capitalize(), wrapf(player_pos.x, -720.0, 720.0), wrapf(player_pos.z, -720.0, 720.0), wp_txt]
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
+func clear_waypoint() -> void:
+	if not waypoint_active:
+		return
+	waypoint_active = false
+	waypoint_planet = ""
+	waypoint_changed.emit(false, planet_id, Vector2.ZERO)
+	if _hover_lbl != null:
+		_hover_lbl.text = "Waypoint cleared"
 	if _canvas != null:
 		_canvas.queue_redraw()
 
@@ -168,6 +184,11 @@ func _build_ui() -> void:
 	ctr_btn.pressed.connect(func() -> void: center_on_player())
 	trow.add_child(ctr_btn)
 
+	var clr_btn := Button.new()
+	clr_btn.text = "Clear Pin"
+	clr_btn.pressed.connect(func() -> void: clear_waypoint())
+	trow.add_child(clr_btn)
+
 	var close_btn := Button.new()
 	close_btn.text = "Close [M]"
 	close_btn.pressed.connect(func() -> void: closed.emit())
@@ -245,12 +266,13 @@ func _on_canvas_input(event: InputEvent) -> void:
 			if mr.has_point(mb.position):
 				var uv: Vector2 = (mb.position - mr.position) / mr.size
 				var wp: Vector2 = uv_to_world(uv)
-				if waypoint_active and wp.distance_to(waypoint_world) < 42.0:
-					waypoint_active = false
-					_hover_lbl.text = "Waypoint cleared"
+				if waypoint_active and waypoint_planet == planet_id and wp.distance_to(waypoint_world) < 42.0:
+					clear_waypoint()
 				else:
 					waypoint_active = true
+					waypoint_planet = planet_id
 					waypoint_world = wp
+					waypoint_changed.emit(true, planet_id, wp)
 					_hover_lbl.text = "Waypoint pinned at X %.0f, Z %.0f (right-click again to clear)" % [wp.x, wp.y]
 				_canvas.queue_redraw()
 	elif event is InputEventMouseMotion:
@@ -323,18 +345,50 @@ func _draw_map() -> void:
 		var vpp: Vector2 = mr.position + world_to_uv(_speeder_pos.x, _speeder_pos.z) * mr.size
 		_canvas.draw_circle(vpp, 4.0, Color(0.95, 0.72, 0.24))
 
-	# Custom Waypoint Pin
-	if waypoint_active:
+	# Custom temporary Waypoint Pin (only shown on the planet it was pinned on!)
+	if waypoint_active and waypoint_planet == planet_id:
 		var wpp: Vector2 = mr.position + world_to_uv(waypoint_world.x, waypoint_world.y) * mr.size
+		_canvas.draw_circle(wpp, 11.0, Color(0.98, 0.28, 0.18, 0.22))
 		_canvas.draw_polyline(PackedVector2Array([
-			wpp + Vector2(0, -9), wpp + Vector2(7, 0), wpp + Vector2(0, 9), wpp + Vector2(-7, 0), wpp + Vector2(0, -9)
-		]), Color(0.98, 0.28, 0.18), 2.2)
+			wpp + Vector2(0, -10), wpp + Vector2(8, 0), wpp + Vector2(0, 10), wpp + Vector2(-8, 0), wpp + Vector2(0, -10)
+		]), Color(0.98, 0.34, 0.20), 2.4)
+		if font != null:
+			_canvas.draw_string(font, wpp + Vector2(12, 4), "Pin", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.45, 0.32))
 
-	# Player live facing arrow (Beskar amber!)
+	# Co-op Teammate markers (large, bright cyan-emerald chevron + white halo + name badge!)
+	for tm in _teammates:
+		if not (tm is Dictionary):
+			continue
+		var tpos: Vector3 = tm.get("pos", Vector3.ZERO)
+		var tyaw: float = float(tm.get("yaw", 0.0))
+		var tname: String = str(tm.get("name", "Ally"))
+		var tp: Vector2 = mr.position + world_to_uv(tpos.x, tpos.z) * mr.size
+		var tfwd := Vector2(-sin(tyaw), -cos(tyaw)).normalized()
+		var trgt := Vector2(-tfwd.y, tfwd.x)
+		_canvas.draw_circle(tp, 17.5, Color(0.18, 0.92, 0.80, 0.24))
+		var t_halo := PackedVector2Array([tp + tfwd * 18.0, tp - tfwd * 11.0 + trgt * 11.5, tp - tfwd * 6.0, tp - tfwd * 11.0 - trgt * 11.5])
+		_canvas.draw_colored_polygon(t_halo, Color.WHITE)
+		var t_in := PackedVector2Array([tp + tfwd * 14.5, tp - tfwd * 8.5 + trgt * 8.8, tp - tfwd * 4.5, tp - tfwd * 8.5 - trgt * 8.8])
+		_canvas.draw_colored_polygon(t_in, Color(0.16, 0.90, 0.78))
+		if font != null:
+			var tts: Vector2 = font.get_string_size(tname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			var tlp: Vector2 = tp + Vector2(-tts.x * 0.5, -24.0)
+			_canvas.draw_rect(Rect2(tlp + Vector2(-4, -11), Vector2(tts.x + 8, 16)), Color(0.05, 0.14, 0.14, 0.92))
+			_canvas.draw_string(font, tlp, tname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 1.0, 0.92))
+
+	# Player live facing arrow — MUCH larger & unmistakable with white halo + dark outline + Beskar amber!
 	var pp: Vector2 = mr.position + world_to_uv(_player_pos.x, _player_pos.z) * mr.size
 	var fwd2 := Vector2(-sin(_player_yaw), -cos(_player_yaw)).normalized()
 	var rgt2 := Vector2(-fwd2.y, fwd2.x)
-	var tri := PackedVector2Array([pp + fwd2 * 10.0, pp - fwd2 * 6.0 + rgt2 * 6.5, pp - fwd2 * 3.0, pp - fwd2 * 6.0 - rgt2 * 6.5])
+	_canvas.draw_circle(pp, 20.0, Color(0.95, 0.68, 0.24, 0.26))
+	var tri_halo := PackedVector2Array([pp + fwd2 * 20.0, pp - fwd2 * 12.5 + rgt2 * 13.0, pp - fwd2 * 6.5, pp - fwd2 * 12.5 - rgt2 * 13.0])
+	_canvas.draw_colored_polygon(tri_halo, Color.WHITE)
+	var tri := PackedVector2Array([pp + fwd2 * 17.5, pp - fwd2 * 10.5 + rgt2 * 10.8, pp - fwd2 * 5.2, pp - fwd2 * 10.5 - rgt2 * 10.8])
 	_canvas.draw_colored_polygon(tri, COL_SEPIA)
-	var tri_in := PackedVector2Array([pp + fwd2 * 7.5, pp - fwd2 * 4.5 + rgt2 * 4.8, pp - fwd2 * 2.0, pp - fwd2 * 4.5 - rgt2 * 4.8])
+	var tri_in := PackedVector2Array([pp + fwd2 * 14.5, pp - fwd2 * 8.2 + rgt2 * 8.6, pp - fwd2 * 3.8, pp - fwd2 * 8.2 - rgt2 * 8.6])
 	_canvas.draw_colored_polygon(tri_in, COL_ACCENT)
+	if font != null:
+		var ysz: Vector2 = font.get_string_size("You", HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+		var ylp: Vector2 = pp + Vector2(-ysz.x * 0.5, -26.0)
+		_canvas.draw_rect(Rect2(ylp + Vector2(-4, -11), Vector2(ysz.x + 8, 16)), Color(0.08, 0.06, 0.04, 0.92))
+		_canvas.draw_string(font, ylp, "You", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.80, 0.42))

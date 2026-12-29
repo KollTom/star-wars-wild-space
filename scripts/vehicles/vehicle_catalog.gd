@@ -23,6 +23,7 @@ const VEHICLES: Dictionary = {
 		"chase_dist": 6.4,
 		"chase_height": 2.35,
 		"cockpit_pos": Vector3(0.0, 1.32, 0.25),
+		"rider_seat_offset": Vector3(0.0, 0.24, 0.35),
 	},
 	"landspeeder_x34": {
 		"id": "landspeeder_x34",
@@ -41,6 +42,7 @@ const VEHICLES: Dictionary = {
 		"chase_dist": 7.6,
 		"chase_height": 2.65,
 		"cockpit_pos": Vector3(-0.42, 1.38, 0.42),
+		"rider_seat_offset": Vector3(-0.42, 0.24, 0.32),
 	},
 	"repulsor_skiff": {
 		"id": "repulsor_skiff",
@@ -59,6 +61,7 @@ const VEHICLES: Dictionary = {
 		"chase_dist": 9.2,
 		"chase_height": 3.4,
 		"cockpit_pos": Vector3(0.0, 2.05, 2.15),
+		"rider_seat_offset": Vector3(0.0, 0.78, 1.85),
 	},
 }
 

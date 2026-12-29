@@ -59,6 +59,9 @@ var _range_lbl: Label
 var _hud_chips: PackedStringArray = PackedStringArray()
 var _armor_gadgets: PackedStringArray = PackedStringArray()
 var _pulse_reveal_timer: float = 0.0
+var _surface_wp_active: bool = false
+var _surface_wp_pos := Vector3.ZERO
+var _surface_wp_label: String = "Pin"
 var _paused: bool = false
 var _sheet_open: bool = false
 var _lvl_label: Label
@@ -121,6 +124,14 @@ func set_hero(hero: HeroController) -> void:
 func set_location_label(loc_text: String) -> void:
 	if _loc_label != null:
 		_loc_label.text = loc_text
+
+
+func set_surface_waypoint(active: bool, world_pos: Vector3, label: String = "Pin") -> void:
+	_surface_wp_active = active
+	_surface_wp_pos = world_pos
+	_surface_wp_label = label
+	if _chip_overlay != null:
+		_chip_overlay.queue_redraw()
 
 
 func _make_panel_style(bg: Color = COL_GRAPHITE, border: Color = COL_HAIRLINE, radius: int = 8) -> StyleBoxFlat:
@@ -1225,15 +1236,35 @@ func _on_sensor_pulse(_origin: Vector3, _radius: float) -> void:
 
 
 func _draw_chip_overlay() -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var font: Font = ThemeDB.fallback_font
+	if _surface_wp_active:
+		var vsz: Vector2 = _chip_overlay.size
+		var behind_w: bool = cam.is_position_behind(_surface_wp_pos)
+		var spw: Vector2 = cam.unproject_position(_surface_wp_pos)
+		if behind_w:
+			spw = vsz - spw
+		spw.x = clampf(spw.x, 36.0, vsz.x - 36.0)
+		spw.y = clampf(spw.y, 44.0, vsz.y - 84.0)
+		_chip_overlay.draw_circle(spw, 9.0, Color(0.88, 0.61, 0.24, 0.22))
+		_chip_overlay.draw_polyline(PackedVector2Array([
+			spw + Vector2(0, -10), spw + Vector2(10, 0), spw + Vector2(0, 10), spw + Vector2(-10, 0), spw + Vector2(0, -10)
+		]), COL_ACCENT, 2.0)
+		if font != null:
+			var dm: float = cam.global_position.distance_to(_surface_wp_pos)
+			var wtxt: String = "%s · %.0fm" % [_surface_wp_label, dm]
+			var wsz: Vector2 = font.get_string_size(wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			var wtpos: Vector2 = spw + Vector2(-wsz.x * 0.5, -16.0)
+			_chip_overlay.draw_rect(Rect2(wtpos.x - 4.0, wtpos.y - 11.0, wsz.x + 8.0, 15.0), Color(0.06, 0.05, 0.04, 0.84), true)
+			_chip_overlay.draw_string(font, wtpos, wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
+
 	var has_xray: bool = _hud_chips.has("thermal_xray") or _pulse_reveal_timer > 0.0
 	var has_optical: bool = _hud_chips.has("threat_tracker")
 	if not has_optical and not has_xray:
 		return
-	var cam: Camera3D = get_viewport().get_camera_3d()
-	if cam == null:
-		return
 	var space: PhysicsDirectSpaceState3D = cam.get_world_3d().direct_space_state if cam.get_world_3d() != null else null
-	var font: Font = ThemeDB.fallback_font
 	for node in get_tree().get_nodes_in_group("force_pushable"):
 		var npc := node as Node3D
 		if npc == null or (npc is CollisionObject3D and ((npc as CollisionObject3D).collision_layer & (1 << 3)) == 0):
@@ -1336,6 +1367,8 @@ func _process(delta: float) -> void:
 	_fps_label.text = "%d fps" % Engine.get_frames_per_second()
 	if _pulse_reveal_timer > 0.0:
 		_pulse_reveal_timer = maxf(0.0, _pulse_reveal_timer - delta)
+	if _surface_wp_active and _chip_overlay != null:
+		_chip_overlay.queue_redraw()
 	# Contextual jetpack fuel gauge: fade in only when below 99%
 	var target_a: float = 1.0 if _fuel_ratio_current < 0.99 else 0.0
 	_fuel_bar.modulate.a = move_toward(_fuel_bar.modulate.a, target_a, delta * 3.8)

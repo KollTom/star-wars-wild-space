@@ -90,6 +90,9 @@ func run_all() -> void:
 		"test_force_only_lightsaber_gating",
 		"test_auto_step_height_and_climbing_fsm",
 		"test_m63_settings_keybindings_conflict_swap_and_persistence",
+		"test_unarmed_block_cancel_grapple_and_unified_slide",
+		"test_ship_turrets_ground_lock_crash_solid_and_atmo",
+		"test_speeder_rider_spawners_previews_and_map_waypoints",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -876,7 +879,7 @@ func test_ship_sensitivity_cruise_and_crash_physics() -> bool:
 	assert_true(float(gs.get("flight_sensitivity")) < 0.8, "default flight sensitivity lowered from 1.0")
 
 	var ship_cls := load("res://scripts/flight/six_dof_ship.gd") as GDScript
-	assert_true(float(ship_cls.get("BASE_YAW_SENS")) < float(ship_cls.get("BASE_PITCH_SENS")), "horizontal yaw sensitivity balanced lower than pitch")
+	assert_true(float(ship_cls.get("BASE_MOUSE_RAD_PER_PX")) > 0.0 and float(ship_cls.get("BASE_MOUSE_RAD_PER_PX")) < 0.01, "uniform direct mouse sensitivity constant calibrated")
 
 	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
 	root.add_child(ship)
@@ -1287,8 +1290,9 @@ func test_seamless_atmo_transition_and_planet_sphere() -> bool:
 	assert_true(speeder != null, "live HoverVehicle spawned at Mos Vespera Speeder Bay")
 	assert_eq(sphere.visible, false, "planet sphere hidden while on surface")
 
-	# Climb past peak cloud veil (Y = 260m): planet sphere turns ON and flat baseplate turns OFF!
-	(scene.get("_hero") as Node3D).global_position = Vector3(0.0, 320.0, 0.0)
+	# Climb past peak cloud veil (ATMO_SWAP_UP_Y): planet sphere turns ON and flat baseplate turns OFF!
+	var swap_y: float = float(scene.get("ATMO_SWAP_UP_Y"))
+	(scene.get("_hero") as Node3D).global_position = Vector3(0.0, swap_y + 40.0, 0.0)
 	scene.call("_process", 0.016)
 	assert_eq(sphere.visible, true, "curved 3D planet sphere visible above cloud veil")
 	assert_eq((scene.get("_surface_group") as Node3D).visible, false, "flat baseplate hidden above cloud veil (zero floating edge!)")
@@ -1617,13 +1621,14 @@ func test_ship_speeds_gravity_and_rich_orbit_travel() -> bool:
 	ship.set("is_landed", false)
 	ship.set("pilot_active", true)
 	scene.set("_player_mode", "pilot")
+	var ocy: float = float(scene.get("ORBIT_CENTER_Y"))
 	var beacons: Array = scene.get("_planet_beacons")
-	assert_true((beacons[0]["pos"] as Vector3).distance_to(Vector3(0.0, 600.0, 0.0)) >= 4000.0, "neighbor planets placed >= 4000m away")
+	assert_true((beacons[0]["pos"] as Vector3).distance_to(Vector3(0.0, ocy, 0.0)) >= 4000.0, "neighbor planets placed >= 4000m away")
 	var b_dir: Vector3 = (beacons[0]["dir"] as Vector3).normalized()
-	ship.global_position = Vector3(0.0, 600.0, 0.0) + b_dir * 1100.0
+	ship.global_position = Vector3(0.0, ocy, 0.0) + b_dir * 1100.0
 	scene.call("_process", 0.016)
 	assert_eq(bool(scene.get("_jumping")), false, "ship at 1100m does NOT prematurely jump")
-	ship.global_position = Vector3(0.0, 600.0, 0.0) + b_dir * 2050.0
+	ship.global_position = Vector3(0.0, ocy, 0.0) + b_dir * 2050.0
 	scene.call("_process", 0.016)
 	assert_eq(bool(scene.get("_jumping")), true, "flying past 1950m corridor threshold jumps into hyperspeed well before reaching planet")
 	await create_timer(1.25).timeout
@@ -2110,4 +2115,195 @@ func test_m63_settings_keybindings_conflict_swap_and_persistence() -> bool:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_path))
 	await process_frame
 	return true
+
+
+func test_unarmed_block_cancel_grapple_and_unified_slide() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+
+	# 1. Unarmed / Holster mode hides BOTH 3P and 1P weapons and blocks attacks
+	hero.call("switch_weapon", 2)
+	assert_eq(int(hero.get("weapon_mode")), 2, "switches cleanly to WeaponMode.UNARMED")
+	var s3p := hero.get("saber_3p") as Node3D
+	var b3p := hero.get("blaster_3p") as Node3D
+	assert_true(s3p != null and not s3p.visible, "3P lightsaber hidden in UNARMED")
+	assert_true(b3p == null or not b3p.visible, "3P blaster hidden in UNARMED")
+	hero.call("_handle_primary_attack")
+	assert_eq(float(hero.get("_attack_timer")), 0.0, "primary attack does nothing in UNARMED")
+
+	# 2. Block-cancel immediately aborts active saber swing & queued combo
+	hero.call("switch_weapon", 0)
+	hero.call("queue_saber_attack")
+	assert_true(float(hero.get("_attack_timer")) > 0.0, "saber swing started")
+	hero.set("_queued_attack", true)
+	hero.call("_start_block")
+	assert_eq(float(hero.get("_attack_timer")), 0.0, "block immediately cancels active saber swing timer")
+	assert_eq(bool(hero.get("_queued_attack")), false, "block clears queued combo attack")
+	assert_true(bool(hero.get("is_blocking")), "hero enters blocking state immediately")
+
+	# 3. Grapple cooldown & stamina gating
+	var wall := StaticBody3D.new()
+	var wcs := CollisionShape3D.new(); var wbs := BoxShape3D.new(); wbs.size = Vector3(6, 6, 1)
+	wcs.shape = wbs; wall.position = Vector3(0, 3, -12); wall.collision_layer = 1; wall.add_child(wcs)
+	root.add_child(wall)
+	hero.global_position = Vector3(0, 1, 0)
+	hero.set("_yaw", 0.0); hero.set("_pitch", 0.0); hero.rotation.y = 0.0
+	for _i in 3:
+		await physics_frame
+	var st_before: float = float(hero.get("stamina"))
+	var g1: bool = bool(hero.call("try_grapple"))
+	assert_true(g1, "grapple latches onto wall ahead")
+	assert_true(float(hero.get("stamina")) < st_before, "grapple spends stamina")
+	assert_true(float(hero.get("_grapple_cooldown")) > 1.0, "grapple triggers cooldown")
+	hero.call("_release_grapple")
+	var g2: bool = bool(hero.call("try_grapple"))
+	assert_eq(g2, false, "grapple blocked during cooldown")
+
+	# 4. Audio WAV SFX explicitly non-looping
+	var ad := root.get_node_or_null("AudioDirector")
+	if ad != null:
+		var bs := ad.call("get_stream", "blaster_fire") as AudioStream
+		if bs is AudioStreamWAV:
+			assert_eq((bs as AudioStreamWAV).loop_mode, AudioStreamWAV.LOOP_DISABLED, "blaster_fire WAV loop_mode is DISABLED")
+
+	# 5. Speeder mount pose toggles collider & hides weapons cleanly
+	hero.call("set_mounted_vehicle_pose", true)
+	assert_true((hero.get("collision_shape") as CollisionShape3D).disabled, "hero collider disabled while mounted on speeder")
+	hero.call("set_mounted_vehicle_pose", false)
+	assert_eq((hero.get("collision_shape") as CollisionShape3D).disabled, false, "hero collider restored after dismounting")
+
+	# 6. RemoteHero hides both saber & blaster in UNARMED (weap==2)
+	var rh := (load("res://scenes/player/remote_hero.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(rh)
+	rh.call("setup", 99, {"name": "Ally", "archetype": "Force Exile", "kyber_id": "cobalt"})
+	rh.call("apply_net_state", Vector3.ZERO, 0.0, 0.0, &"idle_unarmed", 2, false, false, false, 100.0)
+	var rs := rh.get("_saber") as Node3D
+	var rb := rh.get("_blaster") as Node3D
+	assert_true(rs == null or not rs.visible, "RemoteHero hides saber in UNARMED")
+	assert_true(rb == null or not rb.visible, "RemoteHero hides blaster in UNARMED")
+
+	rh.queue_free()
+	wall.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_ship_turrets_ground_lock_crash_solid_and_atmo() -> bool:
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+
+	# 1. Verify dorsal turrets are clamped strictly ON TOP of hull AABB on all turret ships
+	for sid in ["firespray", "yt1300", "uwing", "wildspace_custom"]:
+		ship.call("load_ship_spec", cat.call("get_spec", sid))
+		var tlist: Array = ship.get("turrets")
+		assert_true(tlist.size() >= 1, "%s has >=1 turret" % sid)
+		for ts in tlist:
+			assert_true((ts as Node3D).position.y >= 2.2, "%s dorsal turret mounted on top (y=%.2f)" % [sid, (ts as Node3D).position.y])
+
+	# 2. Landed ship ground lock prevents ANY mouse/angular rotation
+	ship.call("load_ship_spec", cat.call("get_spec", "xwing"))
+	ship.set("is_landed", true)
+	ship.call("enter_pilot_seat")
+	ship.rotation = Vector3(0.15, 0.5, -0.18)
+	ship.set("_mouse_dx", 120.0)
+	ship.set("_mouse_dy", -80.0)
+	ship.call("_physics_process", 1.0 / 60.0)
+	assert_eq(ship.rotation.x, 0.0, "landed ship locks pitch to 0")
+	assert_eq(ship.rotation.z, 0.0, "landed ship locks roll to 0")
+	assert_true(absf(ship.rotation.y - 0.5) < 0.001, "landed ship does not rotate yaw")
+
+	# 3. Consistent mouse steering delta (independent of throttle/FPS)
+	ship.set("is_landed", false)
+	ship.set("throttle", 0.5)
+	ship.rotation = Vector3.ZERO
+	ship.set("_mouse_dx", 50.0)
+	ship.call("_physics_process", 1.0 / 60.0)
+	var rz_low_fps: float = ship.rotation.z
+	ship.rotation = Vector3.ZERO
+	ship.set("throttle", 0.1)
+	ship.set("_mouse_dx", 50.0)
+	ship.call("_physics_process", 1.0 / 120.0)
+	var rz_high_fps: float = ship.rotation.z
+	assert_true(absf(rz_low_fps - rz_high_fps) < 0.005, "mouse steering angle matches regardless of throttle/FPS (%.4f vs %.4f)" % [rz_low_fps, rz_high_fps])
+
+	# 4. Crash recovery leaves ship solid (all _solid_hull_bodies on layer 1) & visible
+	ship.call("set_parked_collision_state")
+	var bodies: Array = ship.get("_solid_hull_bodies")
+	assert_true(bodies.size() >= 1, "ship has solid hull colliders")
+	for b in bodies:
+		assert_eq((b as StaticBody3D).collision_layer, 1, "parked ship collider is solid layer 1 after reset")
+	assert_true((ship.get("_model_root") as Node3D).visible, "ship model visible after parked reset")
+
+	# 5. Wider atmosphere/orbit bands & hysteresis
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	assert_true(float(mv.get("ORBIT_ALT_FULL")) >= 1000.0, "wider orbit altitude >= 1000m")
+	assert_true(float(mv.get("ATMO_SWAP_UP_Y")) > float(mv.get("ATMO_SWAP_DOWN_Y")) + 80.0, "atmosphere/orbit swap has hysteresis deadband")
+	mv.queue_free()
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_speeder_rider_spawners_previews_and_map_waypoints() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	await process_frame
+
+	# 1. Hero remains visible & mounted when riding speeder
+	mv.call("_enter_speeder_mode")
+	var hero := mv.get("_hero") as CharacterBody3D
+	assert_true(hero.visible, "hero stays VISIBLE while riding speeder!")
+	assert_true(bool(hero.get("_mounted_vehicle")), "hero mounted flag set")
+	mv.call("_exit_speeder_mode")
+	assert_eq(bool(hero.get("_mounted_vehicle")), false, "hero dismounts cleanly")
+
+	# 2. Town vehicle spawners exist across Kessara, Ignis Prime, and Virelia
+	var vterms: Array = mv.get("_vehicle_terminals")
+	assert_true(vterms.size() >= 4, "town vehicle spawners placed across Kessara + Ignis + Virelia (got %d)" % vterms.size())
+
+	# 3. Shipyard terminal interactable even when ship is away / airborne
+	var ship := mv.get("_active_ship") as CharacterBody3D
+	ship.set("is_landed", false)
+	ship.global_position = Vector3(400.0, 200.0, 400.0)
+	hero.global_position = mv.get("PAD_TERMINAL_POS")
+	mv.call("_process", 0.016)
+	assert_eq(str(mv.get("_ship_station_near")), "terminal", "Shipyard terminal stays interactable with NO ship on pad")
+
+	# 4. ShipyardSelectorUI & VehicleSelectorUI both instantiate with live 3D ModelPreviewViewport
+	var sy := (load("res://scripts/ui/shipyard_selector_ui.gd") as GDScript).new() as Control
+	var vy := (load("res://scripts/ui/vehicle_selector_ui.gd") as GDScript).new() as Control
+	root.add_child(sy)
+	root.add_child(vy)
+	sy.call("open_terminal", "yt1300", "")
+	vy.call("open_terminal", "speeder_74z", "Mos Vespera")
+	await process_frame
+	assert_true(sy.get("_preview") != null, "ShipyardSelectorUI embeds 3D ModelPreviewViewport")
+	assert_true(vy.get("_preview") != null, "VehicleSelectorUI embeds 3D ModelPreviewViewport")
+	sy.queue_free()
+	vy.queue_free()
+
+	# 5. PlanetSurfaceMap tracks teammates & scopes temporary waypoint to its planet
+	var smap := mv.get("_surface_map") as Control
+	smap.set("waypoint_active", true)
+	smap.set("waypoint_planet", "kessara")
+	smap.set("waypoint_world", Vector2(120.0, -80.0))
+	smap.call("set_markers", Vector3.ZERO, 0.0, Vector3(26, 0, 10), true, Vector3(-6, 0, 16), true, "kessara", [{"peer_id": 2, "name": "Luke", "pos": Vector3(30, 0, 20), "yaw": 1.2}])
+	assert_eq((smap.get("_teammates") as Array).size(), 1, "PlanetSurfaceMap holds multiplayer teammate marker")
+	mv.call("_on_surface_waypoint_changed", true, "kessara", Vector2(120.0, -80.0))
+	assert_true((mv.get("_waypoint_beacon_3d") as Node3D).visible, "3D waypoint beacon visible on same planet")
+	mv.set("_current_system_planet", "ignis")
+	mv.call("_sync_waypoint_visuals")
+	assert_eq((mv.get("_waypoint_beacon_3d") as Node3D).visible, false, "3D waypoint beacon hidden on different planet")
+
+	mv.queue_free()
+	await process_frame
+	return true
+
 

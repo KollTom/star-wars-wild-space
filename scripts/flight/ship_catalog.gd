@@ -104,7 +104,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Tail Blaster Turret", "pos": Vector3(0.0, -1.4, 2.6), "dir": 1},
+			{"label": "Dorsal Tail Turret", "pos": Vector3(0.0, 3.15, 0.4), "dir": 1},
 		],
 		"hull": 290.0,
 		"shields": 210.0,
@@ -127,8 +127,8 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Quad Turret", "pos": Vector3(0.0, 2.35, -0.4), "dir": 1},
-			{"label": "Ventral Quad Turret", "pos": Vector3(0.0, -1.95, -0.4), "dir": -1},
+			{"label": "Dorsal Quad Turret", "pos": Vector3(0.0, 2.95, -0.4), "dir": 1},
+			{"label": "Aft Dorsal Turret", "pos": Vector3(0.0, 2.88, 2.2), "dir": 1},
 		],
 		"hull": 360.0,
 		"shields": 260.0,
@@ -151,7 +151,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Port Door Gunner", "pos": Vector3(-2.1, 0.2, 0.4), "dir": 1},
+			{"label": "Dorsal Gunner Turret", "pos": Vector3(0.0, 2.45, 0.2), "dir": 1},
 		],
 		"hull": 280.0,
 		"shields": 190.0,
@@ -174,7 +174,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Pulse Turret", "pos": Vector3(0.0, 1.85, -0.4), "dir": 1},
+			{"label": "Dorsal Pulse Turret", "pos": Vector3(0.0, 2.55, -0.4), "dir": 1},
 		],
 		"hull": 260.0,
 		"shields": 180.0,

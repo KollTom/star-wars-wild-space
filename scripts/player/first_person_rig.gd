@@ -201,10 +201,16 @@ func set_weapon_mode(mode: int) -> void:
 		saber.visible = (mode == 0)
 		if saber.hilt_node != null:
 			saber.hilt_node.visible = not show_custom_saber
+		if mode != 0 and saber.trail != null:
+			saber.trail.emitting = false
 	if _saber_hand != null:
 		_saber_hand.visible = (mode == 0)
 	if blaster_node != null:
 		blaster_node.visible = (mode == 1) and not show_custom_blaster
+	if _blaster_hand_r != null:
+		_blaster_hand_r.visible = (mode == 1)
+	if _blaster_hand_l != null:
+		_blaster_hand_l.visible = (mode == 1)
 	if custom_weapon_node != null:
 		custom_weapon_node.visible = show_custom_saber or show_custom_blaster
 
@@ -254,6 +260,12 @@ func apply_appearance(appearance_raw: Variant) -> void:
 func set_blocking(blocking: bool) -> void:
 	_blocking = blocking
 	_ads = blocking
+	if blocking:
+		_swing_active = false
+		_plunge_active = false
+		_deflect_timer = 0.0
+		if saber != null and saber.trail != null:
+			saber.trail.emitting = false
 
 
 func play_plunge_pose(active: bool) -> void:

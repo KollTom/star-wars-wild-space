@@ -66,6 +66,8 @@ func get_stream(key: String) -> AudioStream:
 		if key.ends_with("_loop") or key == "mos_vespera_ambience" or key == "cantina_groove":
 			if stream is AudioStreamOggVorbis:
 				(stream as AudioStreamOggVorbis).loop = true
+		elif stream is AudioStreamWAV:
+			(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_DISABLED
 		_cache[key] = stream
 	return stream
 

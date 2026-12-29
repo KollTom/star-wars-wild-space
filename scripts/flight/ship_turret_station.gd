@@ -64,7 +64,7 @@ func _ready() -> void:
 	_gun_cam.fov = 74.0
 	_gun_cam.near = 0.1
 	_gun_cam.far = 2200.0
-	_gun_cam.position = Vector3(0.0, 0.25 * float(hemisphere_dir), 0.25)
+	_gun_cam.position = Vector3(0.0, 0.55 * float(hemisphere_dir), 0.42)
 	_pitch_pivot.add_child(_gun_cam)
 	_apply_aim_angles()
 
@@ -78,7 +78,7 @@ func configure(idx: int, spec: Dictionary) -> void:
 	if _pitch_pivot != null:
 		_pitch_pivot.position = Vector3(0.0, 0.28 * float(hemisphere_dir), 0.0)
 	if _gun_cam != null:
-		_gun_cam.position = Vector3(0.0, 0.25 * float(hemisphere_dir), 0.25)
+		_gun_cam.position = Vector3(0.0, 0.55 * float(hemisphere_dir), 0.42)
 	_apply_aim_angles()
 
 
@@ -124,7 +124,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		aim_yaw = fmod(aim_yaw - mm.screen_relative.x * sens + PI, TAU) - PI
 		aim_pitch = clamp_pitch(aim_pitch - mm.screen_relative.y * sens * inv_y)
 		_apply_aim_angles()
-	elif event.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif event.is_action_pressed("attack_primary") and not event.is_echo() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		fire_turret()
 
 

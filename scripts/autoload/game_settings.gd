@@ -26,6 +26,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Combat",   "action": "block_deflect",   "label": "Block / Deflect / ADS"},
 	{"group": "Combat",   "action": "weapon_saber",    "label": "Equip lightsaber"},
 	{"group": "Combat",   "action": "weapon_blaster",  "label": "Equip blaster"},
+	{"group": "Combat",   "action": "weapon_unarmed",  "label": "Unarmed / Holster"},
 	{"group": "Combat",   "action": "weapon_swap",     "label": "Swap weapon"},
 	{"group": "Combat",   "action": "saber_ignite",    "label": "Ignite / Retract saber"},
 	{"group": "Combat",   "action": "force_push",      "label": "Force push"},

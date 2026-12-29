@@ -56,6 +56,9 @@ var _ship_ref: SixDofShip
 var _active_cam_override: Camera3D
 var _telemetry: Dictionary = {}
 var _orbital_waypoints: Array[Dictionary] = []
+var _surface_wp_active: bool = false
+var _surface_wp_pos := Vector3.ZERO
+var _surface_wp_label: String = "Pin"
 var _map_open: bool = false
 var _paused: bool = false
 var _is_turret_mode: bool = false
@@ -680,6 +683,12 @@ func set_orbital_waypoints(waypoints: Array[Dictionary]) -> void:
 	_orbital_waypoints = waypoints
 
 
+func set_surface_waypoint(active: bool, world_pos: Vector3, label: String = "Pin") -> void:
+	_surface_wp_active = active
+	_surface_wp_pos = world_pos
+	_surface_wp_label = label
+
+
 func _on_telemetry(data: Dictionary) -> void:
 	_telemetry = data
 	_ship_lbl.text = str(data.get("ship_name", "Starfighter"))
@@ -806,6 +815,26 @@ func _draw_vectors() -> void:
 				var tpos: Vector2 = sp + Vector2(-tsz.x * 0.5, -18.0)
 				_vector_layer.draw_rect(Rect2(tpos.x - 5.0, tpos.y - 11.0, tsz.x + 10.0, 15.0), Color(0.04, 0.04, 0.05, 0.78), true)
 				_vector_layer.draw_string(font, tpos, label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(wcol.r, wcol.g, wcol.b, 1.0).lightened(0.28))
+
+	# Temporary Surface Map Waypoint Pin (visible in-flight on same planet!)
+	if cam != null and _surface_wp_active:
+		var font_w: Font = ThemeDB.fallback_font
+		var behind_w: bool = cam.is_position_behind(_surface_wp_pos)
+		var spw: Vector2 = cam.unproject_position(_surface_wp_pos)
+		if behind_w:
+			spw = sz - spw
+		spw.x = clampf(spw.x, 42.0, sz.x - 42.0)
+		spw.y = clampf(spw.y, 42.0, sz.y - 96.0)
+		_vector_layer.draw_polyline(PackedVector2Array([
+			spw + Vector2(0, -10), spw + Vector2(10, 0), spw + Vector2(0, 10), spw + Vector2(-10, 0), spw + Vector2(0, -10)
+		]), COL_ACCENT, 2.0)
+		if font_w != null:
+			var dm_w: float = cam.global_position.distance_to(_surface_wp_pos)
+			var wtxt: String = "%s · %.0fm" % [_surface_wp_label, dm_w]
+			var wsz: Vector2 = font_w.get_string_size(wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			var wtpos: Vector2 = spw + Vector2(-wsz.x * 0.5, -16.0)
+			_vector_layer.draw_rect(Rect2(wtpos.x - 4.0, wtpos.y - 11.0, wsz.x + 8.0, 15.0), Color(0.06, 0.05, 0.04, 0.84), true)
+			_vector_layer.draw_string(font_w, wtpos, wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
 
 
 func _update_3d_radar() -> void:
