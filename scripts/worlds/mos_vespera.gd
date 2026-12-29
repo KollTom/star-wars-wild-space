@@ -177,6 +177,8 @@ var _last_space_blend: float = -1.0
 var _last_sky_planet: String = ""
 var _orbit_ties: Array[AIStarfighter] = []
 var _last_ties_active: int = -1
+var _last_orbit_view_applied: int = -1
+var _railing_post_xforms: Array[Transform3D] = []
 var _interact_scan_accum: float = 1.0
 var _last_interact_pos: Vector3 = Vector3(1e9, 1e9, 1e9)
 var _last_loc_label: String = ""
@@ -457,6 +459,48 @@ func _setup_lighting_and_sky() -> void:
 	add_child(we)
 
 	_build_twilight_twin_moons()
+	_apply_graphics_preset_to_world()
+	if GameSettings != null and not GameSettings.settings_changed.is_connected(_apply_graphics_preset_to_world):
+		GameSettings.settings_changed.connect(_apply_graphics_preset_to_world)
+
+
+func _apply_graphics_preset_to_world() -> void:
+	var is_igpu: bool = (GameSettings != null and GameSettings.graphics_preset == "igpu")
+	if _world_env != null:
+		_world_env.glow_enabled = not is_igpu
+	if _sun_light != null:
+		if is_igpu:
+			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			_sun_light.directional_shadow_max_distance = 62.0
+		else:
+			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			_sun_light.directional_shadow_max_distance = 110.0
+
+
+func _apply_camera_far_clip(in_orbit: bool) -> void:
+	var hero_far: float = 8000.0 if in_orbit else 780.0
+	var ship_far: float = 45000.0 if in_orbit else 780.0
+	if _hero != null:
+		if _hero.cam_1p != null:
+			_hero.cam_1p.far = hero_far
+		if _hero.cam_3p != null:
+			_hero.cam_3p.far = hero_far
+	for sh in _get_player_ships():
+		if sh._chase_cam != null:
+			sh._chase_cam.far = ship_far
+		if sh._cockpit_cam != null:
+			sh._cockpit_cam.far = ship_far
+
+
+func _apply_orbit_view_state(in_orbit: bool) -> void:
+	for grp in ["force_pushable", "salvage_crates", "force_shrines", "workbenches"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			if is_instance_valid(n):
+				n.set_physics_process(not in_orbit)
+				n.set_process(not in_orbit)
+				if n is Node3D:
+					(n as Node3D).visible = not in_orbit
+	_apply_camera_far_clip(in_orbit)
 
 
 func _build_twilight_twin_moons() -> void:
@@ -596,10 +640,31 @@ func _add_terrace_railing(p_a: Vector3, p_b: Vector3, stone_mat: Material, wood_
 	_add_solid_box(Vector3(0.36, 0.42, length), mid + Vector3(0.0, 0.21, 0.0), stone_mat, Vector3(0.0, yaw, 0.0), false, parent)
 	_add_solid_box(Vector3(0.11, 0.11, length), mid + Vector3(0.0, 0.98, 0.0), wood_mat, Vector3(0.0, yaw, 0.0), false, parent)
 	var posts: int = maxi(2, int(length / 1.8) + 1)
+	var post_basis := Basis(Vector3.UP, deg_to_rad(yaw))
 	for i in posts:
 		var t: float = float(i) / float(posts - 1)
 		var pp: Vector3 = p_a.lerp(p_b, t)
-		_add_solid_box(Vector3(0.14, 0.66, 0.14), pp + Vector3(0.0, 0.68, 0.0), wood_mat, Vector3(0.0, yaw, 0.0), false, parent)
+		_railing_post_xforms.append(Transform3D(post_basis, pp + Vector3(0.0, 0.68, 0.0)))
+
+
+func _flush_terrace_railing_posts(wood_mat: Material) -> void:
+	if _railing_post_xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.14, 0.66, 0.14)
+	mm.mesh = bm
+	mm.instance_count = _railing_post_xforms.size()
+	for i in _railing_post_xforms.size():
+		mm.set_instance_transform(i, _railing_post_xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "TerraceRailingPostsMM"
+	mmi.multimesh = mm
+	mmi.material_override = wood_mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mos_vespera_hub.add_child(mmi)
+	_railing_post_xforms.clear()
 
 
 func _make_stylized_mat(base_col: Color, accent_col: Color, roughness: float = 0.86, metallic: float = 0.0, brush: float = 1.2) -> ShaderMaterial:
@@ -639,6 +704,7 @@ func _add_solid_box(size: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3
 
 
 func _build_ground_and_outposts() -> void:
+	_railing_post_xforms.clear()
 	var sand_mat   := _make_textured_pbr_mat("canyon_strata",    Color(1.0, 0.90, 0.78), Vector2(0.45, 0.45), true, 0.30, 0.94, 0.0)
 	var paver_mat  := _make_textured_pbr_mat("cobble_flagstone", Color(1.0, 0.96, 0.90), Vector2(1.15, 1.15), true, 0.14, 0.86, 0.0)
 	var adobe_mat  := _make_textured_pbr_mat("adobe_plaster",    Color(0.98, 0.92, 0.84), Vector2(0.85, 0.85), true, 0.12, 0.88, 0.0)
@@ -682,6 +748,7 @@ func _build_ground_and_outposts() -> void:
 	# Flanking low stone parapet curbs along eastern canyon drop-off
 	_add_terrace_railing(Vector3(15.2, 0.0, 12.2), Vector3(15.2, 0.0, 15.2), adobe_mat, wood_mat)
 	_add_terrace_railing(Vector3(15.8, 0.0, -7.5), Vector3(15.8, 0.0, 6.2), adobe_mat, wood_mat)
+	_flush_terrace_railing_posts(wood_mat)
 
 	# Skirmish courtyard cover + grapple pillars (north canyon yard)
 	_add_solid_box(Vector3(2.8, 1.35, 0.8), Vector3(-5.0, 0.675, -26.0), mesa_mat)
@@ -794,6 +861,8 @@ func _build_capital_fleet_dock(pad_mat: Material) -> void:
 
 	# Wide gentle connecting ramp from Mos Vespera eastern dune trail onto the drydock apron
 	_add_solid_box(Vector3(44.0, 0.9, 12.0), Vector3(-128.0, -2.2, -14.0), pad_mat, Vector3(0.0, 0.0, 5.8), false, dock)
+	for gi in dock.find_children("*", "GeometryInstance3D", true, false):
+		(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _spawn_force_tk_props() -> void:
@@ -2016,6 +2085,8 @@ func _setup_shipyard_pad() -> void:
 			var ang_t: float = TAU * float(k) / float(scount)
 			tie.position = scenter + Vector3(cos(ang_t) * tie.orbit_radius, float(k - 1) * 22.0, sin(ang_t) * tie.orbit_radius)
 			_orbit_group.add_child(tie)
+			for t_gi in tie.find_children("*", "GeometryInstance3D", true, false):
+				(t_gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			tie.set_target(_active_ship, self)
 			_orbit_ties.append(tie)
 			if tie.has_method("set_orbit_active"):
@@ -2099,6 +2170,7 @@ func _spawn_active_ship(ship_id: String) -> void:
 		_place_hangar_ship_on_pad()
 	if _flight_hud != null:
 		target_ship.set_radar_texture(_flight_hud.get_radar_texture())
+	_apply_camera_far_clip(_in_orbit_view)
 
 
 func _populate_capital_default_fighters(cap_ship: SixDofShip) -> void:
@@ -2188,6 +2260,7 @@ func _spawn_hangar_ship(ship_id: String) -> void:
 	_place_hangar_ship_on_pad()
 	if _flight_hud != null:
 		_hangar_ship.set_radar_texture(_flight_hud.get_radar_texture())
+	_apply_camera_far_clip(_in_orbit_view)
 	GameEvents.toast_message.emit("Hangar bay ready: %s parked on deck" % str(chosen_spec.get("name", ship_id)))
 
 
@@ -2887,6 +2960,9 @@ func _process(delta: float) -> void:
 					tie.set_physics_process(_in_orbit_view)
 					tie.set_process(_in_orbit_view)
 					tie.visible = _in_orbit_view
+	if tie_active_int != _last_orbit_view_applied:
+		_last_orbit_view_applied = tie_active_int
+		_apply_orbit_view_state(_in_orbit_view)
 	_stars_mesh.visible = space_blend > 0.12
 	_stars_mesh.global_position = obs_pos
 
@@ -3476,6 +3552,8 @@ func _spawn_kessara_m5_stations() -> void:
 	wlamp.mesh = wlm
 	wlamp.position = Vector3(0.0, 2.34, 0.20)
 	wlocker.add_child(wlamp)
+	for w_gi in wlocker.find_children("*", "GeometryInstance3D", true, false):
+		(w_gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mos_vespera_hub.add_child(wlocker)
 
 

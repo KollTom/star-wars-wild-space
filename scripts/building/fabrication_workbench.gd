@@ -66,6 +66,7 @@ func _build_visual() -> void:
 	cyl.material = pm
 	pad.mesh = cyl
 	pad.position = Vector3(0.0, 1.03, 0.04)
+	pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(pad)
 
 	# Holographic scan cone above build pad
@@ -87,6 +88,7 @@ func _build_visual() -> void:
 	_build_preview = MeshInstance3D.new()
 	_build_preview.position = Vector3(0.0, 1.42, 0.04)
 	_build_preview.visible = false
+	_build_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_build_preview)
 
 	# Subtle local tungsten worklight
@@ -137,6 +139,7 @@ func _add_box(sz: Vector3, pos: Vector3, mat: Material) -> void:
 	mi.mesh = bm
 	mi.position = pos
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
 

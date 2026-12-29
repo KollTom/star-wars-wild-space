@@ -63,6 +63,7 @@ func _build_visual() -> void:
 	bm.material = bmat
 	base.mesh = bm
 	base.position = Vector3(0.0, 0.18, 0.0)
+	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_visual.add_child(base)
 
 	var crystal_mat := StandardMaterial3D.new()
@@ -85,6 +86,7 @@ func _build_visual() -> void:
 		shard.mesh = sm
 		shard.position = off[0]
 		shard.rotation_degrees = off[2]
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_visual.add_child(shard)
 
 	_beacon = OmniLight3D.new()

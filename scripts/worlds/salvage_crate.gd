@@ -39,6 +39,7 @@ func _ready() -> void:
 	bm.material = mat
 	_mesh.mesh = bm
 	_mesh.position = Vector3(0.0, 0.34, 0.0)
+	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_mesh)
 
 	var strip := MeshInstance3D.new()
@@ -50,6 +51,7 @@ func _ready() -> void:
 	sm.material = smat
 	strip.mesh = sm
 	strip.position = Vector3(0.0, 0.24, 0.0)
+	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mesh.add_child(strip)
 
 	_beacon = OmniLight3D.new()

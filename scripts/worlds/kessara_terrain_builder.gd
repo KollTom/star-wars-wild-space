@@ -302,10 +302,12 @@ static func _make_region_node(parent: Node3D, node_name: String, base_xz: Vector
 static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_entries: Array[Dictionary]) -> void:
 	var pad_mat: Material = pbr_builder.call("durasteel_panel", Color(0.86, 0.88, 0.92), Vector2(0.85, 0.85), true, 0.14, 0.56, 0.65)
 	var rock_mat: Material = pbr_builder.call("canyon_strata", Color(0.92, 0.78, 0.66), Vector2(0.4, 0.4), true, 0.14, 0.92, 0.0)
+	var region_nodes: Array[Node3D] = []
 
 	# 1. NW — Crimson Mesa Homestead
 	var nw_xz: Vector2 = REGIONS["crimson_mesa"]["pos"]
 	var nw_reg := _make_region_node(parent, "Region_crimson_mesa", nw_xz, wrap_entries)
+	region_nodes.append(nw_reg)
 	var nw_y: float = sample_height(nw_xz.x, nw_xz.y)
 	var nw_loc := Vector3(0.0, nw_y, 0.0)
 	_pad_with_beacon(nw_reg, nw_loc + Vector3(12.0, 0.15, 8.0), Color(0.95, 0.66, 0.24), pad_mat)
@@ -317,6 +319,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	# 2. NE — Twin-Spire Dune Oasis (turquoise water basin + palm grove + waystation!)
 	var ne_xz: Vector2 = REGIONS["dune_oasis"]["pos"]
 	var ne_reg := _make_region_node(parent, "Region_dune_oasis", ne_xz, wrap_entries)
+	region_nodes.append(ne_reg)
 	var ne_y: float = sample_height(ne_xz.x, ne_xz.y)
 	var ne_loc := Vector3(0.0, ne_y, 0.0)
 	_pad_with_beacon(ne_reg, ne_loc + Vector3(-10.0, 0.15, 12.0), Color(0.28, 0.88, 1.0), pad_mat)
@@ -355,6 +358,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	# 3. North — Whispering Slot Canyon & Force Sanctuary
 	var n_xz: Vector2 = REGIONS["shrine_north"]["pos"]
 	var n_reg := _make_region_node(parent, "Region_shrine_north", n_xz, wrap_entries)
+	region_nodes.append(n_reg)
 	var n_loc := Vector3(0.0, sample_height(n_xz.x, n_xz.y), 0.0)
 	var shrine := ForceShrine.new()
 	shrine.shrine_name = "Kessara Canyon Shrine"
@@ -367,6 +371,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	# 4. East — Great Sunken Gorge & Wreckage Graveyard
 	var e_xz: Vector2 = REGIONS["great_gorge"]["pos"]
 	var e_reg := _make_region_node(parent, "Region_great_gorge", e_xz, wrap_entries)
+	region_nodes.append(e_reg)
 	var e_loc := Vector3(0.0, sample_height(e_xz.x, e_xz.y), 0.0)
 	EnterableHouseBuilder.build_house(e_reg, "salvage_shack", e_loc + Vector3(-10.0, 0.0, -8.0), -65.0, "Scavenger Salvage Bench", "locker", pbr_builder)
 	_spawn_crate(e_reg, e_loc + Vector3(4.0, 0.0, 6.0), "wreck cache", 2)
@@ -376,11 +381,13 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	_spawn_wreck_hulk(e_reg, e_loc + Vector3(16.0, 1.2, 16.0), Vector3(12.0, 35.0, -18.0), pad_mat)
 	var w2_xz := Vector2(142.0, -35.0)
 	var w2_reg := _make_region_node(parent, "Region_gorge_wreck_mid", w2_xz, wrap_entries)
+	region_nodes.append(w2_reg)
 	_spawn_wreck_hulk(w2_reg, Vector3(0.0, sample_height(w2_xz.x, w2_xz.y) + 1.0, 0.0), Vector3(-10.0, 118.0, 22.0), pad_mat)
 
 	# 5. SE — Imperial Ridge Outpost
 	var se_xz: Vector2 = REGIONS["imp_bunker"]["pos"]
 	var se_reg := _make_region_node(parent, "Region_imp_bunker", se_xz, wrap_entries)
+	region_nodes.append(se_reg)
 	var se_loc := Vector3(0.0, sample_height(se_xz.x, se_xz.y), 0.0)
 	_pad_with_beacon(se_reg, se_loc + Vector3(-12.0, 0.15, -8.0), Color(0.95, 0.28, 0.20), pad_mat)
 	EnterableHouseBuilder.build_house(se_reg, "imperial_bunker", se_loc + Vector3(6.0, 0.0, -2.0), -135.0, "Imperial Relay Console (clear Heat)", "relay", pbr_builder)
@@ -391,6 +398,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	# 6. SW — Bone Dunes & Smuggler Hideout
 	var sw_xz: Vector2 = REGIONS["bone_dunes"]["pos"]
 	var sw_reg := _make_region_node(parent, "Region_bone_dunes", sw_xz, wrap_entries)
+	region_nodes.append(sw_reg)
 	var sw_loc := Vector3(0.0, sample_height(sw_xz.x, sw_xz.y), 0.0)
 	EnterableHouseBuilder.build_house(sw_reg, "smuggler_safehouse", sw_loc + Vector3(-8.0, 0.0, 6.0), 125.0, "Smuggler Stash Locker", "locker", pbr_builder)
 	_spawn_crate(sw_reg, sw_loc + Vector3(4.0, 0.0, 2.0), "smuggler cache", 1)
@@ -401,11 +409,17 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	# 7. West — Windsteppes Watchtower
 	var w_xz: Vector2 = REGIONS["watchtower"]["pos"]
 	var w_reg := _make_region_node(parent, "Region_watchtower", w_xz, wrap_entries)
+	region_nodes.append(w_reg)
 	var w_loc := Vector3(0.0, sample_height(w_xz.x, w_xz.y), 0.0)
 	EnterableHouseBuilder.build_house(w_reg, "ranger_watchtower", w_loc, 90.0, "Ranger Lookout Crate", "locker", pbr_builder)
 	_spawn_resource(w_reg, w_loc + Vector3(10.0, 0.0, -8.0), "durasteel")
 	_spawn_npc(w_reg, w_loc + Vector3(8.0, 0.1, 6.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Windsteppe Ranger")
 	_build_stone_arch(w_reg, w_loc + Vector3(28.0, 0.0, 24.0), 18.0, rock_mat)
+
+	# Outer regions are 260–480m from Mos Vespera (outside shadow max distance); disable shadow casting on all of them.
+	for reg in region_nodes:
+		for gi in reg.find_children("*", "GeometryInstance3D", true, false):
+			(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 static func _nature_cell_index(wx: float, wz: float) -> Vector2i:

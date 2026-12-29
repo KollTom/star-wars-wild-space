@@ -35,6 +35,7 @@ func _build_visual() -> void:
 	pm.material = stone_mat
 	plinth.mesh = pm
 	plinth.position = Vector3(0.0, 0.21, 0.0)
+	plinth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(plinth)
 
 	for i in 3:
@@ -46,6 +47,7 @@ func _build_visual() -> void:
 		pillar.mesh = bm
 		pillar.position = Vector3(cos(ang) * 1.9, 1.9, sin(ang) * 1.9)
 		pillar.rotation_degrees = Vector3(0.0, -rad_to_deg(ang), 6.0)
+		pillar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(pillar)
 
 	_holocron = MeshInstance3D.new()
@@ -55,6 +57,7 @@ func _build_visual() -> void:
 	_holocron.mesh = hm
 	_holocron.position = Vector3(0.0, 1.85, 0.0)
 	_holocron.rotation_degrees = Vector3(35.0, 45.0, 0.0)
+	_holocron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_holocron)
 
 	var light := OmniLight3D.new()
