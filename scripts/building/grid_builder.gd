@@ -169,6 +169,9 @@ func _spawn_piece_node(d: Dictionary) -> void:
 	sb.name = pid
 	sb.set_meta("piece_id", pid)
 	sb.set_meta("piece_type", ptype)
+	var tk_masses := {"wall": 1600.0, "floor": 1800.0, "foundation": 2200.0, "ramp": 2000.0, "turret": 2800.0, "bunker": 5500.0, "beacon": 900.0}
+	sb.set_meta("tk_mass_kg", float(tk_masses.get(ptype, 1800.0)))
+	sb.add_to_group("force_telekinesis_structures")
 	sb.collision_layer = (1 << 0) | (1 << 5)
 	sb.collision_mask = 0
 	sb.position = Vector3(float(cell.x) * GRID_SIZE, float(cell.y) * GRID_SIZE, float(cell.z) * GRID_SIZE)

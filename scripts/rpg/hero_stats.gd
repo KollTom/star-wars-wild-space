@@ -70,6 +70,7 @@ var xp: int = 0
 var unspent_points: int = 0
 var force_rank: int = 0
 var force_xp: int = 0
+var force_mastery: float = 0.0
 var credits: int = 250
 var active_bounty: Dictionary = {}
 var placed_structures: Dictionary = {}
@@ -183,6 +184,10 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	unspent_points = maxi(0, int(hero_data.get("unspent_points", 0)))
 	force_rank = clampi(int(hero_data.get("force_rank", 0)), 0, 4)
 	force_xp = maxi(0, int(hero_data.get("force_xp", 0)))
+	if hero_data.has("force_mastery"):
+		force_mastery = clampf(float(hero_data.get("force_mastery", 0.0)), 0.0, ForceTraining.MAX_MASTERY)
+	else:
+		force_mastery = ForceTraining.rank_to_mastery(force_rank)
 	credits = maxi(0, int(hero_data.get("credits", 250)))
 	var raw_bounty: Variant = hero_data.get("active_bounty", {})
 	active_bounty = (raw_bounty as Dictionary).duplicate(true) if raw_bounty is Dictionary else {}
@@ -261,6 +266,7 @@ func to_progress_dict() -> Dictionary:
 		"unspent_points": unspent_points,
 		"force_rank": force_rank,
 		"force_xp": force_xp,
+		"force_mastery": force_mastery,
 		"credits": credits,
 		"active_bounty": active_bounty.duplicate(true),
 		"placed_structures": placed_structures.duplicate(true),
@@ -323,7 +329,7 @@ func get_derived() -> Dictionary:
 	var s_vit: float = _apply_mods("vit", float(get_attr("vit")))
 	var s_for: float = _apply_mods("for", float(get_attr("for")))
 
-	var max_hp: float = _apply_mods("max_hp", 80.0 + s_vit * 15.0)
+	var max_hp: float = _apply_mods("max_hp", 110.0 + s_vit * 18.0)
 	var max_stamina: float = _apply_mods("max_stamina", 70.0 + s_vit * 8.0)
 	var melee_mult: float = _apply_mods("melee_mult", 1.0 + (s_str - 2.0) * 0.06)
 	var block_cost_mult: float = clampf(_apply_mods("block_cost_mult", 1.0 - (s_str - 2.0) * 0.04 - (s_for - 2.0) * 0.03), 0.45, 1.2)

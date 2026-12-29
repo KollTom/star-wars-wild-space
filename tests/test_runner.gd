@@ -103,6 +103,11 @@ func run_all() -> void:
 		"test_aaa_companion_droid_and_hold_key_combat_command",
 		"test_capital_ground_spawn_open_hangar_and_fighter_landing",
 		"test_world_loading_substeps_and_glb_cache",
+		"test_speeder_weapon_auto_holster_and_reselect",
+		"test_death_resistance_death_anim_and_hud_overlay",
+		"test_unboarded_ship_falls_when_moved_in_air",
+		"test_continuous_force_mastery_level_gate_triple_jump_and_buildings",
+		"test_dual_simultaneous_ships_capital_trimesh_and_expanded_space",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -163,11 +168,11 @@ func test_hero_combat_deflect_and_stamina() -> bool:
 	root.add_child(hero)
 	await physics_frame
 
-	# Stamina consumption checks: swing drains stamina, perfect deflect refunds stamina!
+	# Stamina consumption checks: light saber swings cost 0 stamina; heavy 3rd-hit cleave uses minimal stamina (<=4)!
 	var st_start: float = float(hero.get("stamina"))
 	hero.call("queue_saber_attack")
 	var st_after_swing: float = float(hero.get("stamina"))
-	assert_true(st_after_swing < st_start, "saber swing drains stamina")
+	assert_eq(st_after_swing, st_start, "light saber swing costs 0 stamina")
 
 	hero.call("spend_stamina", 30.0)
 	var st_before_deflect: float = float(hero.get("stamina"))
@@ -759,6 +764,7 @@ func test_seamless_ship_lifecycle_and_clean_menu() -> bool:
 	assert_eq((ship.get("velocity") as Vector3), Vector3.ZERO, "entering pilot seat starts stationary at 0 m/s")
 	ship.call("trigger_liftoff")
 	assert_eq(bool(ship.get("is_landed")), false, "manual liftoff transitions ship airborne")
+	ship.global_position = Vector3(0.0, 120.0, 0.0)
 	var air_exit: Dictionary = ship.call("exit_pilot_seat")
 	assert_eq(bool(air_exit["ok"]), false, "airborne single-seat fighter refuses mid-air exit (no auto-land)")
 
@@ -1035,39 +1041,41 @@ func test_force_training_progression_and_abilities() -> bool:
 	root.add_child(hero)
 	await process_frame
 	var st: RefCounted = hero.get("stats")
+	st.set("level", 10)
 	st.set("force_rank", 0)
+	st.set("force_mastery", 0.0)
 	st.set("force_xp", 0)
 	var attrs: Dictionary = st.get("attributes")
 	attrs["for"] = 6
 	st.set("attributes", attrs)
 
-	# Rank 0 Untrained: blocks frontal bolts, rejects side/rear bolts, locks Double Jump & Saber Throw
-	assert_eq(bool((ft.call("get_rank_spec", 0) as Dictionary)["double_jump"]), false, "Rank 0 locks Force Double Jump")
-	assert_eq(bool(hero.call("try_saber_throw")), false, "Rank 0 locks Saber Throw")
+	# Untrained (0 mastery): blocks frontal bolts, rejects side/rear bolts, locks Double/Triple Jump & Saber Throw
+	assert_eq(bool((ft.call("get_mastery_profile", st) as Dictionary)["double_jump"]), false, "0 mastery locks Force Double Jump")
+	assert_eq(bool(hero.call("try_saber_throw")), false, "0 mastery locks Saber Throw")
 	hero.call("_start_block")
 	var b1 := (load("res://scripts/combat/blaster_bolt.gd") as GDScript).new() as Node3D
 	root.add_child(b1)
 	b1.call("setup", hero.global_position + Vector3(0, 1.3, -2.0), Vector3(0, 0, 1), true, 12.0, null, 28.0)
-	assert_true(bool(hero.call("try_deflect_bolt", b1, hero.global_position + Vector3(0, 1.3, -0.5))), "Rank 0 blocks straight frontal bolt")
+	assert_true(bool(hero.call("try_deflect_bolt", b1, hero.global_position + Vector3(0, 1.3, -0.5))), "0 mastery blocks straight frontal bolt")
 	var b2 := (load("res://scripts/combat/blaster_bolt.gd") as GDScript).new() as Node3D
 	root.add_child(b2)
 	b2.call("setup", hero.global_position + Vector3(0, 1.3, 2.0), Vector3(0, 0, -1), true, 12.0, null, 28.0)
-	assert_eq(bool(hero.call("try_deflect_bolt", b2, hero.global_position + Vector3(0, 1.3, 0.5))), false, "Rank 0 rejects rear bolt")
+	assert_eq(bool(hero.call("try_deflect_bolt", b2, hero.global_position + Vector3(0, 1.3, 0.5))), false, "0 mastery rejects rear bolt")
 
-	# Train Ranks 1 -> 2 -> 3 -> 4 cleanly
-	st.set("force_xp", 2000)
-	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 1 Initiate")
-	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 2 Padawan")
-	assert_true(bool((ft.call("get_rank_spec", 2) as Dictionary)["double_jump"]), "Rank 2 unlocks Force Double Jump")
-	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 3 Knight")
-	assert_true(bool((ft.call("get_rank_spec", 3) as Dictionary)["force_dash"]), "Rank 3 unlocks Force Dash")
-	assert_true(bool((ft.call("train_next_rank", st) as Dictionary)["ok"]), "trains Rank 4 Master")
+	# Train continuous Mastery smoothly through Double Jump (200), Force Dash (400), Triple Jump/Throw (650), Grand Master (850)!
+	ft.call("add_mastery", st, 220.0)
+	assert_true(bool((ft.call("get_mastery_profile", st) as Dictionary)["double_jump"]), "220 mastery unlocks Force Double Jump")
+	ft.call("add_mastery", st, 200.0)
+	assert_true(bool((ft.call("get_mastery_profile", st) as Dictionary)["force_dash"]), "420 mastery unlocks Force Dash")
+	ft.call("add_mastery", st, 260.0)
+	assert_true(bool((ft.call("get_mastery_profile", st) as Dictionary)["triple_jump"]), "680 mastery unlocks Force Triple Jump")
+	ft.call("add_mastery", st, 200.0)
 	var b3 := (load("res://scripts/combat/blaster_bolt.gd") as GDScript).new() as Node3D
 	root.add_child(b3)
 	b3.call("setup", hero.global_position + Vector3(0, 1.3, 2.0), Vector3(0, 0, -1), true, 12.0, null, 28.0)
-	assert_true(bool(hero.call("try_deflect_bolt", b3, hero.global_position + Vector3(0, 1.3, 0.5))), "Rank 4 Master deflects 360 deg")
+	assert_true(bool(hero.call("try_deflect_bolt", b3, hero.global_position + Vector3(0, 1.3, 0.5))), "880 mastery Grand Master deflects 360 deg")
 	hero.set("stamina", 100.0)
-	assert_true(bool(hero.call("try_saber_throw")), "Rank 4 Master executes Lightsaber Throw")
+	assert_true(bool(hero.call("try_saber_throw")), "Grand Master executes Lightsaber Throw")
 
 	b1.queue_free()
 	b2.queue_free()
@@ -1278,10 +1286,10 @@ func test_hover_speeder_suspension_and_crash_explosion() -> bool:
 	assert_true(float(res_h["pilot_damage"]) > 0.0, "hard speeder crash injures pilot")
 	assert_true(hv.find_child("VehicleFirePlume", true, false) != null, "hard crash attaches persistent fire plume")
 
-	# Catastrophic crash explodes & triggers lethal pilot damage!
+	# Catastrophic speeder wall explosion destroys the vehicle, NEVER kills the player!
 	var lethal_hit: Dictionary = hv.call("apply_crash_impact", Vector3(0, 0, 1), hv.global_position, 38.0, Vector3(0, 0, -38.0))
 	assert_eq(str(lethal_hit["severity"]), "catastrophic", "38 m/s speeder impact is catastrophic explosion")
-	assert_true(float(lethal_hit["pilot_damage"]) >= 999.0, "catastrophic crash deals lethal pilot damage")
+	assert_true(float(lethal_hit["pilot_damage"]) > 0.0 and float(lethal_hit["pilot_damage"]) < 50.0, "speeder explosion hurts rider without instant-kill (got %.1f)" % float(lethal_hit["pilot_damage"]))
 	assert_eq(bool(hv.get("is_destroyed")), true, "catastrophic crash destroys vehicle")
 	hv.queue_free()
 	await process_frame
@@ -1387,7 +1395,7 @@ func test_mos_vespera_turret_clearance_los_and_solid_props() -> bool:
 	assert_true(scene.find_child("House_imperial_bunker", true, false) != null, "enterable imperial bunker built")
 	assert_true(scene.find_child("House_oasis_waystation", true, false) != null, "enterable oasis waystation built")
 	assert_true(scene.find_child("OrbitalMoon_Primary", true, false) != null, "distinct small orbital moon replaces duplicate planet sphere")
-	assert_true(((scene.find_child("OrbitalMoon_Primary", true, false) as MeshInstance3D).mesh as SphereMesh).radius < 100.0, "orbital moon is smaller & distinct from main planet")
+	assert_true(((scene.find_child("OrbitalMoon_Primary", true, false) as MeshInstance3D).mesh as SphereMesh).radius < 300.0, "orbital moon is smaller & distinct from main planet")
 
 	# Verify turrets are NOT shooting through walls via _has_line_of_sight()
 	var turret: Node3D = null
@@ -1640,14 +1648,14 @@ func test_ship_speeds_gravity_and_rich_orbit_travel() -> bool:
 	scene.set("_player_mode", "pilot")
 	var ocy: float = float(scene.get("ORBIT_CENTER_Y"))
 	var beacons: Array = scene.get("_planet_beacons")
-	assert_true((beacons[0]["pos"] as Vector3).distance_to(Vector3(0.0, ocy, 0.0)) >= 4000.0, "neighbor planets placed >= 4000m away")
+	assert_true((beacons[0]["pos"] as Vector3).distance_to(Vector3(0.0, ocy, 0.0)) >= 15000.0, "neighbor planets placed >= 15000m away")
 	var b_dir: Vector3 = (beacons[0]["dir"] as Vector3).normalized()
-	ship.global_position = Vector3(0.0, ocy, 0.0) + b_dir * 1100.0
+	ship.global_position = Vector3(0.0, ocy, 0.0) + b_dir * 4500.0
 	scene.call("_process", 0.016)
-	assert_eq(bool(scene.get("_jumping")), false, "ship at 1100m does NOT prematurely jump")
-	ship.global_position = Vector3(0.0, ocy, 0.0) + b_dir * 2050.0
+	assert_eq(bool(scene.get("_jumping")), false, "ship at 4500m does NOT prematurely jump")
+	ship.global_position = Vector3(0.0, ocy, 0.0) + b_dir * 9500.0
 	scene.call("_process", 0.016)
-	assert_eq(bool(scene.get("_jumping")), true, "flying past 1950m corridor threshold jumps into hyperspeed well before reaching planet")
+	assert_eq(bool(scene.get("_jumping")), true, "flying past 9200m corridor threshold jumps into hyperspeed well before reaching planet")
 	await create_timer(1.25).timeout
 	assert_true(str(scene.get("_current_system_planet")) != "kessara", "hyperspace corridor jump arrives at neighbor planet (%s)" % str(scene.get("_current_system_planet")))
 
@@ -2502,12 +2510,15 @@ func test_force_telekinesis_weight_lag_and_gating() -> bool:
 	root.add_child(ship)
 	ship.call("load_ship_spec", (load("res://scripts/flight/ship_catalog.gd") as GDScript).call("get_spec", "xwing"))
 	hero.call("release_telekinesis")
+	hero.get("stats").set("force_mastery", 0.0)
 	hero.get("stats").set("force_rank", 0)
 	var r_heavy: Dictionary = hero.call("try_begin_telekinesis", ship)
-	assert_eq(bool(r_heavy.get("ok", false)), false, "Rank 0 hero cannot lift X-Wing")
-	hero.get("stats").set("force_rank", 4)
+	assert_eq(bool(r_heavy.get("ok", false)), false, "0 mastery hero cannot lift X-Wing")
+	hero.get("stats").set("level", 10)
+	hero.get("stats").set("force_mastery", 920.0)
+	hero.get("stats").set("force_rank", 5)
 	var r_m: Dictionary = hero.call("try_begin_telekinesis", ship)
-	assert_true(bool(r_m.get("ok", false)), "Rank 4 Master can slowly nudge X-Wing")
+	assert_true(bool(r_m.get("ok", false)), "Grand Master can slowly nudge X-Wing")
 
 	# Capital ship is ALWAYS too massive
 	ship.call("load_ship_spec", (load("res://scripts/flight/ship_catalog.gd") as GDScript).call("get_spec", "venator_destroyer"))
@@ -2721,6 +2732,146 @@ func test_world_loading_substeps_and_glb_cache() -> bool:
 	assert_true(bool(mv.get("_world_built")), "Mos Vespera finishes all build steps synchronously in headless mode")
 	var cache: Dictionary = mv.get("_glb_cache")
 	assert_true(cache.size() >= 3, "Mos Vespera caches GLB PackedScenes across repeated props (cached=%d)" % cache.size())
+	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_speeder_weapon_auto_holster_and_reselect() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	hero.call("switch_weapon", 1) # BLASTER
+	assert_eq(int(hero.get("weapon_mode")), 1, "Hero holds blaster before mounting")
+	hero.call("set_mounted_vehicle_pose", true)
+	assert_eq(int(hero.get("weapon_mode")), 2, "Mounting speeder auto-unselects weapon to UNARMED")
+	# Player can draw blaster or saber back out while riding!
+	hero.call("switch_weapon", 1)
+	assert_eq(int(hero.get("weapon_mode")), 1, "Mounted rider can re-select blaster")
+	assert_true((hero.get("blaster_3p") as Node3D).visible, "Blaster mesh stays visible in mounted rider's hand")
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_death_resistance_death_anim_and_hud_overlay() -> bool:
+	var fx := load("res://scripts/vehicles/vehicle_crash_fx.gd") as GDScript
+	assert_true(float(fx.call("compute_pilot_damage", 40.0, false, 0.0)) < 50.0, "Speeder explosion is non-lethal")
+	assert_eq(float(fx.call("compute_pilot_damage", 20.0, true, 100.0)), 0.0, "Low-speed ship ground bump deals 0 pilot damage")
+	assert_true(float(fx.call("compute_pilot_damage", 38.0, true, 0.0)) < 60.0, "Low-speed ship hull-0 wreck is survivable")
+	assert_true(float(fx.call("compute_pilot_damage", 65.0, true, 0.0)) >= 999.0, "Extreme 65 m/s ship impact remains lethal")
+
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate() as CanvasLayer
+	root.add_child(hero)
+	root.add_child(hud)
+	await process_frame
+	hud.call("set_hero", hero)
+	var overlay := hud.find_child("DeathOverlay", true, false) as Control
+	assert_true(overlay != null and not overlay.visible, "DeathOverlay hidden while alive")
+	hero.call("_on_died")
+	assert_true(bool(hero.get("is_downed")), "Hero marked downed on death")
+	assert_true(overlay.visible, "DEFEATED DeathOverlay visible on death")
+	hero.call("respawn_at_start")
+	assert_eq(overlay.visible, false, "DeathOverlay hides on respawn")
+	assert_true(absf((hero.get("model_root") as Node3D).rotation.x) < 0.01, "Hero model upright after respawn")
+	hud.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_unboarded_ship_falls_when_moved_in_air() -> bool:
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	ship.call("load_ship_spec", (load("res://scripts/flight/ship_catalog.gd") as GDScript).call("get_spec", "xwing"))
+	ship.set("is_landed", true)
+	ship.set("pilot_active", false)
+	ship.set("autopilot_enabled", false)
+	ship.global_position = Vector3(0.0, 42.0, 0.0)
+	var y_before: float = ship.global_position.y
+	ship.call("_physics_process", 1.0 / 30.0)
+	assert_eq(bool(ship.get("is_landed")), false, "Unboarded ship lifted into mid-air clears is_landed lock")
+	assert_true(ship.global_position.y < y_before, "Unboarded ship falls under gravity instead of floating")
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_continuous_force_mastery_level_gate_triple_jump_and_buildings() -> bool:
+	var ft := load("res://scripts/rpg/force_training.gd") as GDScript
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var st: RefCounted = hero.get("stats")
+	st.set("level", 1)
+	st.set("force_mastery", 0.0)
+	var attrs: Dictionary = st.get("attributes")
+	attrs["for"] = 6
+	st.set("attributes", attrs)
+
+	# Level 1 hero cannot unlock Double Jump (capped below 200!)
+	ft.call("add_mastery", st, 500.0)
+	assert_true(float(st.get("force_mastery")) < 200.0, "Level 1 hero mastery capped below Double Jump threshold")
+	assert_eq(bool((ft.call("get_mastery_profile", st) as Dictionary)["double_jump"]), false, "Double Jump locked at Hero Level 1")
+
+	# Level 2 unlocks Double Jump with higher velocity (>10 m/s)
+	st.set("level", 2)
+	ft.call("add_mastery", st, 100.0)
+	var p2: Dictionary = ft.call("get_mastery_profile", st)
+	assert_true(bool(p2["double_jump"]) and float(p2["air_jump_vel"]) >= 10.0, "Level 2 unlocks higher Force Double Jump")
+	assert_eq(int(p2["air_jumps"]), 1, "Double Jump grants 1 air jump")
+
+	# Level 6 unlocks Triple Jump (2 air jumps) & scales jump height higher!
+	st.set("level", 6)
+	ft.call("add_mastery", st, 500.0)
+	var p6: Dictionary = ft.call("get_mastery_profile", st)
+	assert_true(bool(p6["triple_jump"]) and int(p6["air_jumps"]) == 2, "Level 6 unlocks Force Triple Jump")
+	assert_true(float(p6["air_jump_vel"]) > float(p2["air_jump_vel"]), "Higher mastery increases air-jump height continuously")
+
+	# High mastery lifts placed buildings/structures!
+	st.set("level", 10)
+	st.set("force_mastery", 950.0)
+	var wall := StaticBody3D.new()
+	wall.set_meta("tk_mass_kg", 1600.0)
+	wall.add_to_group("force_telekinesis_structures")
+	root.add_child(wall)
+	var r_wall: Dictionary = hero.call("try_begin_telekinesis", wall)
+	assert_true(bool(r_wall.get("ok", false)), "High Force mastery hero can Force-lift placed structures")
+	hero.call("release_telekinesis")
+	wall.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_dual_simultaneous_ships_capital_trimesh_and_expanded_space() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	# Spawn BOTH a normal ship on Pad 1 AND a capital warship on East Drydock at the SAME time!
+	mv.call("_deploy_ship_by_id", "yt1300")
+	mv.call("_deploy_ship_by_id", "venator_destroyer")
+	var pad := mv.get("_pad_ship") as CharacterBody3D
+	var cap := mv.get("_capital_ship") as CharacterBody3D
+	assert_true(pad != null and cap != null and pad != cap, "Player has BOTH normal Pad ship and Capital ship deployed simultaneously")
+	assert_true(pad.global_position.distance_to(cap.global_position) > 80.0, "Pad ship and Capital ship stay cleanly separated")
+
+	# Capital ship builds exact per-part trimesh colliders (zero skipped wing hitboxes!)
+	var cap_bodies: Array = cap.get("_solid_hull_bodies")
+	assert_true(cap_bodies.size() >= 2, "Venator builds per-part static trimesh colliders for hull & ramp (got %d)" % cap_bodies.size())
+	var has_trimesh: bool = false
+	for sb in cap_bodies:
+		for ch in (sb as Node).get_children():
+			if ch is CollisionShape3D and (ch as CollisionShape3D).shape is ConcavePolygonShape3D:
+				has_trimesh = true
+				break
+	assert_true(has_trimesh, "Venator uses exact ConcavePolygonShape3D trimesh hitboxes across every hull part")
+
+	# Expanded deep space constants
+	assert_true(float(mv.get("INTERPLANETARY_PLANET_DIST")) >= 15000.0, "Interplanetary distance vastly expanded (>=15000m)")
+	assert_true(float(mv.get("INTERPLANETARY_JUMP_DIST")) >= 8000.0, "Hyperspace jump threshold expanded (>=8000m)")
 	mv.queue_free()
 	await process_frame
 	return true

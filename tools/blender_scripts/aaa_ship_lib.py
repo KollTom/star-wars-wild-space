@@ -211,6 +211,7 @@ def add_curved_arch_rib(bm, mat_idx, span_x, height_z, thick_y, thick_r, center_
 
 
 def finalize_mesh(name, bm, mats, uv_scale=0.28, parent=None, loc=(0, 0, 0), box_uv=True, ao_strength=0.32):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     uv_layer = bm.loops.layers.uv.verify()
     col_layer = bm.loops.layers.color.verify()
     bm.normal_update()

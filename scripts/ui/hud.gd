@@ -84,6 +84,10 @@ var _sheet_active_tab: int = 0  # 0 stats, 1 inventory
 var _heat_lbl: Label
 var _bounty_lbl: Label
 var _build_bar: Label
+var _death_overlay: ColorRect
+var _death_sub_lbl: Label
+var _death_timer: float = 0.0
+var _death_coop: bool = false
 var _hero_ref: HeroController
 var _active_room_code: String = ""
 var _fuel_ratio_current: float = 1.0
@@ -112,6 +116,7 @@ func _ready() -> void:
 	GameEvents.heat_changed.connect(_on_heat_changed)
 	GameEvents.bounty_updated.connect(_on_bounty_updated)
 	GameEvents.build_mode_changed.connect(_on_build_mode_changed)
+	GameEvents.player_death_state_changed.connect(_on_player_death_state_changed)
 
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -656,6 +661,35 @@ func _build_ui() -> void:
 	pcenter.add_child(_dev_panel)
 
 	_build_character_sheet()
+
+	# Full-screen Death Overlay ("DEFEATED" + live countdown)
+	_death_overlay = ColorRect.new()
+	_death_overlay.name = "DeathOverlay"
+	_death_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_death_overlay.color = Color(0.16, 0.02, 0.02, 0.72)
+	_death_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_death_overlay.visible = false
+	_root.add_child(_death_overlay)
+	var d_center := CenterContainer.new()
+	d_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	d_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_death_overlay.add_child(d_center)
+	var d_vb := VBoxContainer.new()
+	d_vb.add_theme_constant_override("separation", 10)
+	d_center.add_child(d_vb)
+	var d_title := Label.new()
+	d_title.text = "DEFEATED"
+	d_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_title.add_theme_font_size_override("font_size", 46)
+	d_title.add_theme_color_override("font_color", Color(0.95, 0.24, 0.20, 1.0))
+	d_title.add_theme_color_override("font_outline_color", Color(0.05, 0.01, 0.01, 0.92))
+	d_title.add_theme_constant_override("outline_size", 6)
+	d_vb.add_child(d_title)
+	_death_sub_lbl = Label.new()
+	_death_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_death_sub_lbl.add_theme_font_size_override("font_size", 16)
+	_death_sub_lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+	d_vb.add_child(_death_sub_lbl)
 
 
 func _build_dev_panel() -> PanelContainer:
@@ -1388,8 +1422,21 @@ func _on_damage_dealt(world_pos: Vector3, amount: int, is_crit: bool, _src: Stri
 	tw.chain().tween_callback(lbl.queue_free)
 
 
+func _on_player_death_state_changed(is_dead: bool, timer_sec: float, is_coop: bool) -> void:
+	_death_coop = is_coop
+	_death_timer = maxf(0.0, timer_sec)
+	if _death_overlay != null:
+		_death_overlay.visible = is_dead
+	if is_dead and _death_sub_lbl != null:
+		_death_sub_lbl.text = ("Waiting for squad revive · %.1fs · Press [R] to extract" if is_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
+
+
 func _process(delta: float) -> void:
 	_fps_label.text = "%d fps" % Engine.get_frames_per_second()
+	if _death_overlay != null and _death_overlay.visible:
+		_death_timer = maxf(0.0, _death_timer - delta)
+		if _death_sub_lbl != null:
+			_death_sub_lbl.text = ("Waiting for squad revive · %.1fs · Press [R] to extract" if _death_coop else "Respawning in %.1fs · Press [R] to respawn now") % _death_timer
 	if _pulse_reveal_timer > 0.0:
 		_pulse_reveal_timer = maxf(0.0, _pulse_reveal_timer - delta)
 	if _surface_wp_active and _chip_overlay != null:

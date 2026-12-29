@@ -20,14 +20,14 @@ const CAPITAL_DOCK_POS := Vector3(175.0, 0.0, 48.0)
 const CAPITAL_TERM_POS := Vector3(95.0, 0.9, 10.0)
 const SPEEDER_TERM_POS := Vector3(-8.8, 0.0, 14.0)
 const SPEEDER_BAY_POS := Vector3(-6.0, 0.85, 16.4)
-const ORBIT_ALT_START: float = 520.0
-const ORBIT_ALT_FULL: float = 1280.0
-const ORBIT_CENTER_Y: float = 1750.0
-const ATMO_SWAP_UP_Y: float = 920.0
-const ATMO_SWAP_DOWN_Y: float = 780.0
-const INTERPLANETARY_PLANET_DIST: float = 4200.0
-const INTERPLANETARY_JUMP_DIST: float = 1950.0
-const INTERPLANETARY_FALLBACK_DIST: float = 2600.0
+const ORBIT_ALT_START: float = 700.0
+const ORBIT_ALT_FULL: float = 1800.0
+const ORBIT_CENTER_Y: float = 2600.0
+const ATMO_SWAP_UP_Y: float = 1250.0
+const ATMO_SWAP_DOWN_Y: float = 1050.0
+const INTERPLANETARY_PLANET_DIST: float = 18500.0
+const INTERPLANETARY_JUMP_DIST: float = 9200.0
+const INTERPLANETARY_FALLBACK_DIST: float = 12500.0
 
 const ORBIT_CORRIDORS: Dictionary = {
 	"kessara": {
@@ -55,6 +55,11 @@ var _hero: HeroController
 var _hud: WildSpaceHUD
 var _flight_hud: FlightHUD
 var _active_ship: SixDofShip
+var _pad_ship: SixDofShip
+var _capital_ship: SixDofShip
+var _boarded_ship: SixDofShip
+var _selected_pad_ship_id: String = "yt1300"
+var _selected_capital_ship_id: String = "cr90_corvette"
 var _hangar_ship: SixDofShip
 var _hangar_ship_id: String = "xwing"
 var _hangar_ship_docked: bool = false
@@ -1321,8 +1326,8 @@ func _build_orbital_layer() -> void:
 		body.collision_layer = 1 << 0
 		body.collision_mask = 0
 		var ang: float = TAU * float(i) / 32.0 + rng.randf_range(-0.18, 0.18)
-		var dist: float = rng.randf_range(120.0, 520.0)
-		body.position = Vector3(cos(ang) * dist, ORBIT_CENTER_Y + rng.randf_range(-75.0, 145.0), sin(ang) * dist - 80.0)
+		var dist: float = rng.randf_range(950.0, 2400.0)
+		body.position = Vector3(cos(ang) * dist, ORBIT_CENTER_Y + rng.randf_range(-180.0, 280.0), sin(ang) * dist - 160.0)
 		body.rotation = Vector3(rng.randf_range(0, PI), rng.randf_range(0, PI), rng.randf_range(0, PI))
 		var col := CollisionShape3D.new()
 		var sp_col := SphereShape3D.new()
@@ -1371,9 +1376,9 @@ func _build_orbital_layer() -> void:
 	belt_mm.mesh = belt_rock
 	for i in 160:
 		var ba: float = rng.randf_range(0.0, TAU)
-		var br: float = rng.randf_range(160.0, 780.0)
-		var by: float = sin(ba) * br * 0.08 + rng.randf_range(-95.0, 125.0)
-		var bsc: float = rng.randf_range(1.6, 8.8)
+		var br: float = rng.randf_range(1100.0, 3200.0)
+		var by: float = sin(ba) * br * 0.08 + rng.randf_range(-180.0, 220.0)
+		var bsc: float = rng.randf_range(4.0, 18.0)
 		var bas := Basis.from_euler(Vector3(rng.randf_range(0, TAU), rng.randf_range(0, TAU), rng.randf_range(0, TAU)))
 		bas = bas.scaled(Vector3(bsc * rng.randf_range(0.7, 1.4), bsc * rng.randf_range(0.5, 1.1), bsc * rng.randf_range(0.7, 1.3)))
 		belt_mm.set_instance_transform(i, Transform3D(bas, Vector3(cos(ba) * br, by, sin(ba) * br)))
@@ -1401,7 +1406,7 @@ func _build_orbital_layer() -> void:
 		var bang: float = TAU * float(bi) / 3.0 + 0.45
 		var bnode := Node3D.new()
 		bnode.name = "OrbitalBuoy_%d" % bi
-		bnode.position = Vector3(cos(bang) * 240.0, ORBIT_CENTER_Y + float(bi - 1) * 32.0, sin(bang) * 240.0)
+		bnode.position = Vector3(cos(bang) * 1450.0, ORBIT_CENTER_Y + float(bi - 1) * 95.0, sin(bang) * 1450.0)
 		bnode.visible = false
 		var ring_mi := MeshInstance3D.new()
 		var tm := TorusMesh.new()
@@ -1424,13 +1429,13 @@ func _build_orbital_layer() -> void:
 		_orbit_group.add_child(bnode)
 		_orbital_buoy_nodes.append(bnode)
 
-	# 4. Richer Multi-Tinted Starfield pushed far behind distant planets (5200..6800m!)
+	# 4. Richer Multi-Tinted Starfield pushed far behind expanded deep space (24000..36000m!)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
-	mm.instance_count = 760
+	mm.instance_count = 1100
 	var star_m := BoxMesh.new()
-	star_m.size = Vector3(11.5, 11.5, 11.5)
+	star_m.size = Vector3(42.0, 42.0, 42.0)
 	var smat := StandardMaterial3D.new()
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	smat.vertex_color_use_as_albedo = true
@@ -1443,10 +1448,10 @@ func _build_orbital_layer() -> void:
 		Color(1.0, 0.86, 0.64),
 		Color(0.88, 0.82, 1.0),
 	]
-	for i in 760:
+	for i in 1100:
 		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
-		var st_sc: float = rng.randf_range(0.65, 1.75)
-		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * st_sc), dir * rng.randf_range(5200.0, 6800.0)))
+		var st_sc: float = rng.randf_range(0.65, 1.95)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * st_sc), dir * rng.randf_range(24000.0, 36000.0)))
 		mm.set_instance_color(i, star_palette[i % star_palette.size()])
 	_stars_mesh = MultiMeshInstance3D.new()
 	_stars_mesh.name = "OrbitalStarfield"
@@ -1481,12 +1486,12 @@ func _build_orbital_layer() -> void:
 		nmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		nmat.albedo_texture = gtex
 		var qm := QuadMesh.new()
-		qm.size = Vector2(5600.0, 2400.0)
+		qm.size = Vector2(22000.0, 9500.0)
 		qm.material = nmat
 		var nmi := MeshInstance3D.new()
 		nmi.name = "NebulaWisp_%d" % ni
 		nmi.mesh = qm
-		nmi.position = Vector3(cos(n_ang) * 4800.0, ORBIT_CENTER_Y + rng.randf_range(-420.0, 560.0), sin(n_ang) * 4800.0)
+		nmi.position = Vector3(cos(n_ang) * 21000.0, ORBIT_CENTER_Y + rng.randf_range(-1200.0, 1800.0), sin(n_ang) * 21000.0)
 		nmi.look_at_from_position(nmi.position, Vector3(0.0, ORBIT_CENTER_Y, 0.0), Vector3.UP)
 		nmi.rotate_object_local(Vector3.BACK, rng.randf_range(-0.35, 0.35))
 		nmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1503,7 +1508,7 @@ func _build_orbital_layer() -> void:
 	_moon_primary = MeshInstance3D.new()
 	_moon_primary.name = "OrbitalMoon_Primary"
 	var psp := SphereMesh.new()
-	psp.radius = 72.0; psp.height = 144.0; psp.radial_segments = 40; psp.rings = 24
+	psp.radius = 240.0; psp.height = 480.0; psp.radial_segments = 40; psp.rings = 24
 	if _orbital_moon_shader != null:
 		var moon_smat := ShaderMaterial.new()
 		moon_smat.shader = _orbital_moon_shader
@@ -1517,7 +1522,7 @@ func _build_orbital_layer() -> void:
 		moon_mat.albedo_color = Color(0.68, 0.66, 0.62)
 		psp.material = moon_mat
 	_moon_primary.mesh = psp
-	_moon_primary.position = Vector3(520.0, ORBIT_CENTER_Y + 190.0, -980.0)
+	_moon_primary.position = Vector3(2100.0, ORBIT_CENTER_Y + 480.0, -3400.0)
 	_moon_primary.visible = false
 	_orbit_group.add_child(_moon_primary)
 	_distant_planet_mesh = _moon_primary
@@ -1526,7 +1531,7 @@ func _build_orbital_layer() -> void:
 	_moon_primary_halo = MeshInstance3D.new()
 	_moon_primary_halo.name = "OrbitalMoon_PrimaryHalo"
 	var asp := SphereMesh.new()
-	asp.radius = 78.0; asp.height = 156.0; asp.radial_segments = 32; asp.rings = 18
+	asp.radius = 258.0; asp.height = 516.0; asp.radial_segments = 32; asp.rings = 18
 	if _orbital_atmo_shader != null:
 		var asmat := ShaderMaterial.new()
 		asmat.shader = _orbital_atmo_shader
@@ -1551,12 +1556,12 @@ func _build_orbital_layer() -> void:
 
 	_moon_ringed = Node3D.new()
 	_moon_ringed.name = "OrbitalMoon_Ringed"
-	_moon_ringed.position = Vector3(-640.0, ORBIT_CENTER_Y + 115.0, -620.0)
+	_moon_ringed.position = Vector3(-2400.0, ORBIT_CENTER_Y + 320.0, -2100.0)
 	_moon_ringed.rotation_degrees = Vector3(16.0, 22.0, -24.0)
 	_moon_ringed.visible = false
 	var r_body := MeshInstance3D.new()
 	var rsp := SphereMesh.new()
-	rsp.radius = 42.0; rsp.height = 84.0; rsp.radial_segments = 32; rsp.rings = 18
+	rsp.radius = 150.0; rsp.height = 300.0; rsp.radial_segments = 32; rsp.rings = 18
 	if _orbital_moon_shader != null:
 		var r_smat := ShaderMaterial.new()
 		r_smat.shader = _orbital_moon_shader
@@ -1573,7 +1578,7 @@ func _build_orbital_layer() -> void:
 	_moon_ringed.add_child(r_body)
 	var ring_disc := MeshInstance3D.new()
 	var r_cyl := TorusMesh.new()
-	r_cyl.inner_radius = 58.0; r_cyl.outer_radius = 96.0; r_cyl.rings = 48; r_cyl.ring_segments = 6
+	r_cyl.inner_radius = 198.0; r_cyl.outer_radius = 320.0; r_cyl.rings = 48; r_cyl.ring_segments = 6
 	var r_disc_mat := StandardMaterial3D.new()
 	r_disc_mat.albedo_color = Color(0.84, 0.76, 0.62, 0.52)
 	r_disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1588,7 +1593,7 @@ func _build_orbital_layer() -> void:
 	_moon_crag = MeshInstance3D.new()
 	_moon_crag.name = "OrbitalMoon_Crag"
 	var csp := SphereMesh.new()
-	csp.radius = 24.0; csp.height = 48.0; csp.radial_segments = 24; csp.rings = 14
+	csp.radius = 95.0; csp.height = 190.0; csp.radial_segments = 24; csp.rings = 14
 	if _orbital_moon_shader != null:
 		var c_smat := ShaderMaterial.new()
 		c_smat.shader = _orbital_moon_shader
@@ -1606,7 +1611,7 @@ func _build_orbital_layer() -> void:
 		cmat.emission_energy_multiplier = 0.45
 		csp.material = cmat
 	_moon_crag.mesh = csp
-	_moon_crag.position = Vector3(290.0, ORBIT_CENTER_Y - 35.0, 420.0)
+	_moon_crag.position = Vector3(1250.0, ORBIT_CENTER_Y - 120.0, 1650.0)
 	_moon_crag.scale = Vector3(1.15, 0.88, 1.05)
 	_moon_crag.visible = false
 	_orbit_group.add_child(_moon_crag)
@@ -1897,12 +1902,13 @@ func _setup_shipyard_pad() -> void:
 	term.add_child(scr)
 	_mos_vespera_hub.add_child(term)
 
-	# Spawn LIVE seamless SixDofShip on the pad!
-	_active_ship = SHIP_SCENE.instantiate() as SixDofShip
-	_active_ship.name = "ActivePlayerShip"
-	_active_ship.ship_destroyed.connect(_on_ship_destroyed)
-	_active_ship.pilot_impact_damage.connect(_on_vehicle_pilot_damage)
-	add_child(_active_ship)
+	# Spawn LIVE seamless SixDofShip on Pad 1 (separate slot from _capital_ship so BOTH stay deployed!)
+	_pad_ship = SHIP_SCENE.instantiate() as SixDofShip
+	_pad_ship.name = "ActivePlayerShip"
+	_pad_ship.ship_destroyed.connect(_on_ship_destroyed)
+	_pad_ship.pilot_impact_damage.connect(_on_vehicle_pilot_damage)
+	add_child(_pad_ship)
+	_active_ship = _pad_ship
 	_flight_hud.bind_ship(_active_ship)
 	_spawn_active_ship(_selected_ship_id)
 	_active_ship.set_radar_texture(_flight_hud.get_radar_texture())
@@ -1918,6 +1924,14 @@ func _setup_shipyard_pad() -> void:
 		tie.set_target(_active_ship, self)
 
 
+func _get_player_ships() -> Array[SixDofShip]:
+	var out: Array[SixDofShip] = []
+	for sh in [_pad_ship, _capital_ship, _hangar_ship]:
+		if sh != null and is_instance_valid(sh) and not out.has(sh):
+			out.append(sh)
+	return out
+
+
 func _spawn_active_ship(ship_id: String) -> void:
 	_selected_ship_id = ship_id
 	var chosen_spec: Dictionary = ShipCatalog.get_spec(ship_id)
@@ -1927,50 +1941,67 @@ func _spawn_active_ship(ship_id: String) -> void:
 			if "custom:" + str(d.get("blueprint_id", "")) == ship_id:
 				chosen_spec = ShipCatalog.from_custom_blueprint(d)
 				break
-	_controlled_ship = _active_ship
-	_active_ship.pilot_active = false
-	_active_ship.load_ship_spec(chosen_spec)
 	var is_cap: bool = bool(chosen_spec.get("capital_class", false))
-	_active_ship.pilot_active = false
-	_active_ship.velocity = Vector3.ZERO
-	_active_ship.throttle = 0.0
-	_active_ship.is_landed = true
-	_active_ship.autopilot_enabled = false
-	_active_ship.set_meta("capital_moored", false)
+	var target_ship: SixDofShip = null
+	if is_cap:
+		_selected_capital_ship_id = ship_id
+		if _capital_ship == null or not is_instance_valid(_capital_ship):
+			_capital_ship = SHIP_SCENE.instantiate() as SixDofShip
+			_capital_ship.name = "CapitalPlayerShip"
+			_capital_ship.ship_destroyed.connect(_on_ship_destroyed)
+			_capital_ship.pilot_impact_damage.connect(_on_vehicle_pilot_damage)
+			add_child(_capital_ship)
+		target_ship = _capital_ship
+	else:
+		_selected_pad_ship_id = ship_id
+		if _pad_ship == null or not is_instance_valid(_pad_ship):
+			_pad_ship = SHIP_SCENE.instantiate() as SixDofShip
+			_pad_ship.name = "ActivePlayerShip"
+			_pad_ship.ship_destroyed.connect(_on_ship_destroyed)
+			_pad_ship.pilot_impact_damage.connect(_on_vehicle_pilot_damage)
+			add_child(_pad_ship)
+		target_ship = _pad_ship
+	_active_ship = target_ship
+	_controlled_ship = target_ship
+	target_ship.pilot_active = false
+	target_ship.load_ship_spec(chosen_spec)
+	target_ship.pilot_active = false
+	target_ship.velocity = Vector3.ZERO
+	target_ship.throttle = 0.0
+	target_ship.is_landed = true
+	target_ship.autopilot_enabled = false
+	target_ship.set_meta("capital_moored", false)
 	if is_cap:
 		var dock_node := _mos_vespera_hub.get_node_or_null("CapitalFleetDock") as Node3D
 		var deck_y: float = dock_node.position.y if dock_node != null else maxf(KessaraTerrainBuilder.sample_height(CAPITAL_DOCK_POS.x, CAPITAL_DOCK_POS.z) + 1.5, 4.0)
-		_active_ship.rotation_degrees = Vector3(0.0, -90.0, 0.0) # Bow East, BoardingRamp & open Hangar Bay West toward Mos Vespera
-		_active_ship.global_position = Vector3(CAPITAL_DOCK_POS.x, deck_y + _active_ship.bottom_offset + 0.02, CAPITAL_DOCK_POS.z)
-		_active_ship.sync_autopilot_hold_pos()
-		CurvedWorldHelper.apply_recursive(_active_ship)
-		CurvedWorldHelper.set_curvature_enabled(_active_ship, false)
+		target_ship.rotation_degrees = Vector3(0.0, -90.0, 0.0) # Bow East, BoardingRamp & open Hangar Bay West toward Mos Vespera
+		target_ship.global_position = Vector3(CAPITAL_DOCK_POS.x, deck_y + target_ship.bottom_offset + 0.02, CAPITAL_DOCK_POS.z)
+		target_ship.sync_autopilot_hold_pos()
+		CurvedWorldHelper.apply_recursive(target_ship)
+		CurvedWorldHelper.set_curvature_enabled(target_ship, false)
 	else:
-		if _hangar_ship != null and is_instance_valid(_hangar_ship):
-			_hangar_ship.queue_free()
-			_hangar_ship = null
-			_hangar_ship_docked = false
-		_active_ship.rotation_degrees = Vector3(0.0, -64.0, 0.0)
-		_active_ship.global_position = Vector3(PAD_SHIP_POS.x, PAD_SHIP_POS.y + _active_ship.bottom_offset + 0.02, PAD_SHIP_POS.z)
-		CurvedWorldHelper.apply_recursive(_active_ship)
-		CurvedWorldHelper.set_curvature_enabled(_active_ship, true)
-	_active_ship.set_parked_collision_state()
+		target_ship.rotation_degrees = Vector3(0.0, -64.0, 0.0)
+		target_ship.global_position = Vector3(PAD_SHIP_POS.x, PAD_SHIP_POS.y + target_ship.bottom_offset + 0.02, PAD_SHIP_POS.z)
+		CurvedWorldHelper.apply_recursive(target_ship)
+		CurvedWorldHelper.set_curvature_enabled(target_ship, true)
+	target_ship.set_parked_collision_state()
 	if _hangar_ship != null and is_instance_valid(_hangar_ship) and is_cap and _hangar_ship_docked:
 		_place_hangar_ship_on_pad()
 	if _flight_hud != null:
-		_active_ship.set_radar_texture(_flight_hud.get_radar_texture())
+		target_ship.set_radar_texture(_flight_hud.get_radar_texture())
 
 
 func _place_hangar_ship_on_pad() -> void:
-	if _hangar_ship == null or not is_instance_valid(_hangar_ship) or _active_ship == null:
+	var cap_ref: SixDofShip = _capital_ship if (_capital_ship != null and is_instance_valid(_capital_ship)) else _active_ship
+	if _hangar_ship == null or not is_instance_valid(_hangar_ship) or cap_ref == null:
 		return
-	var hb: Dictionary = _active_ship.ship_spec.get("hangar_bay", {})
+	var hb: Dictionary = cap_ref.ship_spec.get("hangar_bay", {})
 	if hb.is_empty():
 		return
 	var pad_local: Vector3 = hb.get("pad_local", Vector3(0.0, 0.38, 14.0))
 	var local_xf := Transform3D(Basis.from_euler(Vector3(0.0, PI, 0.0)), pad_local + Vector3(0.0, _hangar_ship.bottom_offset + 0.02, 0.0))
 	_hangar_dock_local_xf = local_xf
-	_hangar_ship.global_transform = _active_ship.global_transform * local_xf
+	_hangar_ship.global_transform = cap_ref.global_transform * local_xf
 	_hangar_ship.velocity = Vector3.ZERO
 	_hangar_ship.throttle = 0.0
 	_hangar_ship.is_landed = true
@@ -1981,7 +2012,8 @@ func _place_hangar_ship_on_pad() -> void:
 
 
 func _spawn_hangar_ship(ship_id: String) -> void:
-	if _active_ship == null or not _active_ship.ship_spec.has("hangar_bay"):
+	var cap_ref: SixDofShip = _capital_ship if (_capital_ship != null and is_instance_valid(_capital_ship)) else _active_ship
+	if cap_ref == null or not cap_ref.ship_spec.has("hangar_bay"):
 		return
 	_hangar_ship_id = ship_id
 	var chosen_spec: Dictionary = ShipCatalog.get_spec(ship_id)
@@ -2032,12 +2064,13 @@ func _on_hangar_ship_destroyed() -> void:
 
 
 func _is_point_in_hangar_bay(world_pos: Vector3, margin: float = 2.5) -> bool:
-	if _active_ship == null or not _active_ship.ship_spec.has("hangar_bay"):
+	var cap_ref: SixDofShip = _capital_ship if (_capital_ship != null and is_instance_valid(_capital_ship)) else _active_ship
+	if cap_ref == null or not cap_ref.ship_spec.has("hangar_bay"):
 		return false
-	var hb: Dictionary = _active_ship.ship_spec["hangar_bay"]
+	var hb: Dictionary = cap_ref.ship_spec["hangar_bay"]
 	var bmin: Vector3 = (hb.get("bounds_min", Vector3(-11.0, 0.35, 1.0)) as Vector3) - Vector3(margin, 1.5, margin)
 	var bmax: Vector3 = (hb.get("bounds_max", Vector3(11.0, 10.6, 27.0)) as Vector3) + Vector3(margin, 1.5, margin)
-	var lp: Vector3 = _active_ship.to_local(world_pos)
+	var lp: Vector3 = cap_ref.to_local(world_pos)
 	return lp.x >= bmin.x and lp.x <= bmax.x and lp.y >= bmin.y and lp.y <= bmax.y and lp.z >= bmin.z and lp.z <= bmax.z
 
 
@@ -2087,11 +2120,15 @@ func _on_dev_action(action_id: String) -> void:
 			_hero.commit_hero_progress()
 			GameEvents.toast_message.emit("DEV: Level 30 + 20 Attribute Points")
 		"max_force":
+			_hero.stats.level = maxi(_hero.stats.level, 10)
+			_hero.stats.force_mastery = ForceTraining.MAX_MASTERY
 			_hero.stats.force_rank = ForceTraining.MAX_RANK
 			_hero.stats.force_xp = 9999
-			GameEvents.force_rank_changed.emit(_hero.stats.force_rank, str(ForceTraining.get_rank_spec(_hero.stats.force_rank)["title"]))
+			_hero._refresh_derived_stats(true)
+			_hero._emit_progression_state()
+			GameEvents.force_rank_changed.emit(_hero.stats.force_rank, ForceTraining.get_rank_title(_hero.stats.force_mastery))
 			_hero.commit_hero_progress()
-			GameEvents.toast_message.emit("DEV: All Force / Jedi Training unlocked (Rank 4)!")
+			GameEvents.toast_message.emit("DEV: Full Force Mastery unlocked (1000/1000, Triple Jump & Heavy TK)!")
 		"grant_mats":
 			_hero.grant_reward(0, 5000, {"durasteel": 50, "circuits": 50, "tibanna": 50, "beskar": 50, "kyber": 50}, "dev")
 			GameEvents.toast_message.emit("DEV: +5000 cr & +50 all materials")
@@ -2458,35 +2495,46 @@ func _physics_process(_delta: float) -> void:
 	if _wrap_entity_if_needed(fly_ship_p) and _hero_aboard_ship and fly_ship_p == _active_ship:
 		_wrap_entity_if_needed(_hero)
 	if _hangar_ship != null and is_instance_valid(_hangar_ship):
-		if _hangar_ship_docked and _active_ship != null and _controlled_ship != _hangar_ship:
-			_hangar_ship.global_transform = _active_ship.global_transform * _hangar_dock_local_xf
-		elif _controlled_ship == _hangar_ship and _active_ship != null:
+		var cap_host: SixDofShip = _capital_ship if (_capital_ship != null and is_instance_valid(_capital_ship)) else _active_ship
+		if _hangar_ship_docked and cap_host != null and _controlled_ship != _hangar_ship:
+			_hangar_ship.global_transform = cap_host.global_transform * _hangar_dock_local_xf
+		elif _controlled_ship == _hangar_ship and cap_host != null:
 			var inside_bay: bool = _is_point_in_hangar_bay(_hangar_ship.global_position, 1.5)
 			CurvedWorldHelper.set_curvature_enabled(_hangar_ship, not inside_bay)
 	var obs_phys: Vector3 = fly_ship_p.global_position if _player_mode == "pilot" or _player_mode == "turret" else (_active_speeder.global_position if _player_mode == "vehicle" and _active_speeder != null else _hero.global_position)
 	_update_toroidal_world_wrap(obs_phys)
 	if _player_mode != "foot":
 		return
-	var is_walkable: bool = bool(_active_ship.ship_spec.get("walkable", false))
-	if not is_walkable:
-		_hero_aboard_ship = false
-		return
-	if _hero_aboard_ship and _active_ship.last_frame_delta.length_squared() > 0.000001:
-		_hero.global_position += _active_ship.last_frame_delta
-	var cb: Dictionary = _active_ship.ship_spec.get("cabin_bounds", {})
-	var bmin: Vector3 = cb.get("min", Vector3(-3.45, 0.24, -5.1))
-	var bmax: Vector3 = cb.get("max", Vector3(3.45, 2.2, 5.1))
-	var loc: Vector3 = _active_ship.to_local(_hero.global_position)
-	var inside_box: bool = loc.x > bmin.x - 0.65 and loc.x < bmax.x + 0.65 and loc.y > bmin.y - 0.6 and loc.y < bmax.y + 1.2 and loc.z > bmin.z - 0.8 and loc.z < bmax.z + 0.7
-	if _active_ship.is_landed:
-		_hero_aboard_ship = inside_box
-	elif _hero_aboard_ship:
-		# Keep hero safely inside sealed cruising ship cabin / Capital Command Bridge so they can walk mid-flight!
-		var clamped := Vector3(clampf(loc.x, bmin.x, bmax.x), clampf(loc.y, bmin.y, bmax.y), clampf(loc.z, bmin.z, bmax.z))
-		if clamped != loc:
-			_hero.global_position = _active_ship.global_transform * clamped
-			if _hero.velocity.y < 0.0 and loc.y <= bmin.y + 0.05:
+	var aboard_any: SixDofShip = null
+	for psh in _get_player_ships():
+		if not bool(psh.ship_spec.get("walkable", false)):
+			continue
+		var cb_s: Dictionary = psh.ship_spec.get("cabin_bounds", {})
+		var bmin_s: Vector3 = cb_s.get("min", Vector3(-3.45, 0.24, -5.1))
+		var bmax_s: Vector3 = cb_s.get("max", Vector3(3.45, 2.2, 5.1))
+		var loc_s: Vector3 = psh.to_local(_hero.global_position)
+		if loc_s.x > bmin_s.x - 0.65 and loc_s.x < bmax_s.x + 0.65 and loc_s.y > bmin_s.y - 0.6 and loc_s.y < bmax_s.y + 1.2 and loc_s.z > bmin_s.z - 0.8 and loc_s.z < bmax_s.z + 0.7:
+			aboard_any = psh
+			break
+	if aboard_any != null:
+		_boarded_ship = aboard_any
+		_active_ship = aboard_any
+		_hero_aboard_ship = true
+	elif _hero_aboard_ship and _boarded_ship != null and is_instance_valid(_boarded_ship) and not _boarded_ship.is_landed:
+		if _boarded_ship.last_frame_delta.length_squared() > 0.000001:
+			_hero.global_position += _boarded_ship.last_frame_delta
+		var cb_k: Dictionary = _boarded_ship.ship_spec.get("cabin_bounds", {})
+		var bmin_k: Vector3 = cb_k.get("min", Vector3(-3.45, 0.24, -5.1))
+		var bmax_k: Vector3 = cb_k.get("max", Vector3(3.45, 2.2, 5.1))
+		var loc_k: Vector3 = _boarded_ship.to_local(_hero.global_position)
+		var clamped := Vector3(clampf(loc_k.x, bmin_k.x, bmax_k.x), clampf(loc_k.y, bmin_k.y, bmax_k.y), clampf(loc_k.z, bmin_k.z, bmax_k.z))
+		if clamped != loc_k:
+			_hero.global_position = _boarded_ship.global_transform * clamped
+			if _hero.velocity.y < 0.0 and loc_k.y <= bmin_k.y + 0.05:
 				_hero.velocity.y = 0.0
+	else:
+		_hero_aboard_ship = false
+		_boarded_ship = null
 
 
 func _process(delta: float) -> void:
@@ -2764,19 +2812,27 @@ func _process(delta: float) -> void:
 					prompt = "Recharge at GNK-7 (Full Fuel & Stamina)"
 					break
 		if next_near == "":
-			if is_walkable and (_hero_aboard_ship or not bool(_active_ship.ship_spec.get("capital_class", false))):
-				var st_list: Array = _active_ship.ship_spec.get("interior_stations", [])
-				for st_d in st_list:
-					var st_id: String = str(st_d["id"])
-					if st_id == "turret" and _active_ship.turrets.is_empty():
-						continue
-					if loc_h.distance_to(st_d["pos"]) <= float(st_d.get("radius", 2.2)):
-						next_near = st_id
-						prompt = str(st_d.get("prompt", "Interact"))
+			for psh_c in _get_player_ships():
+				var p_walk: bool = bool(psh_c.ship_spec.get("walkable", false))
+				var p_loc: Vector3 = psh_c.to_local(_hero.global_position)
+				if p_walk and (_hero_aboard_ship or not bool(psh_c.ship_spec.get("capital_class", false))):
+					var st_list: Array = psh_c.ship_spec.get("interior_stations", [])
+					for st_d in st_list:
+						var st_id: String = str(st_d["id"])
+						if st_id == "turret" and psh_c.turrets.is_empty():
+							continue
+						if p_loc.distance_to(st_d["pos"]) <= float(st_d.get("radius", 2.2)):
+							_active_ship = psh_c
+							next_near = st_id
+							prompt = str(st_d.get("prompt", "Interact"))
+							break
+					if next_near != "":
 						break
-			elif _active_ship.is_landed and _hero.global_position.distance_to(_active_ship.global_position) <= 5.8:
-				next_near = "pilot"
-				prompt = "Enter %s cockpit" % str(_active_ship.ship_spec.get("name", "Fighter"))
+				elif psh_c.is_landed and _hero.global_position.distance_to(psh_c.global_position) <= 5.8:
+					_active_ship = psh_c
+					next_near = "pilot"
+					prompt = "Enter %s cockpit" % str(psh_c.ship_spec.get("name", "Fighter"))
+					break
 
 	if next_near != _ship_station_near:
 		_ship_station_near = next_near
@@ -3392,7 +3448,11 @@ func _on_vehicle_pilot_damage(amount: float, lethal: bool) -> void:
 
 
 func _on_speeder_destroyed(_pilot_killed: bool) -> void:
-	GameEvents.toast_message.emit("Speeder exploded! Replacing at Mos Vespera bay...")
+	if _player_mode == "vehicle":
+		_exit_speeder_mode()
+		if _hero != null:
+			_hero.velocity = Vector3(0.0, 5.5, 0.0) + (-_hero.global_basis.z * 3.0)
+	GameEvents.toast_message.emit("Speeder exploded! You were thrown clear — replacing at bay...")
 	get_tree().create_timer(3.0).timeout.connect(func() -> void:
 		if is_instance_valid(self) and _active_speeder != null:
 			_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))

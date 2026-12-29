@@ -318,7 +318,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("camera_toggle"):
 		toggle_camera()
 	elif event.is_action_pressed("attack_primary") and not event.is_echo() and has_weapon:
-		fire_cannon()
+		if _rider == null or not is_instance_valid(_rider) or int(_rider.get("weapon_mode")) == 2:
+			fire_cannon()
 
 
 func fire_cannon() -> void:
@@ -358,7 +359,7 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	AudioDirector.play_sfx("ship_explosion", -3.0 if sev != "catastrophic" else 0.0, 0.06)
 
 	if p_dmg > 0.0:
-		pilot_impact_damage.emit(p_dmg, sev == "catastrophic")
+		pilot_impact_damage.emit(p_dmg, false)
 	if sev == "catastrophic":
 		if _model_root != null:
 			_model_root.visible = false
@@ -368,7 +369,7 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 				VehicleCrashFX.spawn_wreckage_breakup(p_brk, global_transform, in_v, Color(0.55, 0.34, 0.22), 0.58)
 		is_destroyed = true
 		pilot_active = false
-		vehicle_destroyed.emit(true)
+		vehicle_destroyed.emit(false)
 	return {"severity": sev, "hull_damage": dmg, "pilot_damage": p_dmg}
 
 

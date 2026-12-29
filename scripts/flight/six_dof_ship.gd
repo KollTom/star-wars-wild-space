@@ -130,7 +130,7 @@ func _ready() -> void:
 	_chase_cam = Camera3D.new()
 	_chase_cam.name = "ChaseCamera"
 	_chase_cam.fov = 70.0
-	_chase_cam.far = 8500.0
+	_chase_cam.far = 45000.0
 	_chase_cam.cull_mask = (1 << 0) | (1 << 2)
 	_chase_cam.position = _chase_base_pos
 	_chase_cam.current = false
@@ -140,7 +140,7 @@ func _ready() -> void:
 	_cockpit_cam.name = "CockpitCamera"
 	_cockpit_cam.fov = 76.0
 	_cockpit_cam.near = 0.08
-	_cockpit_cam.far = 8500.0
+	_cockpit_cam.far = 45000.0
 	_cockpit_cam.cull_mask = (1 << 0) | (1 << 1)
 	_cockpit_cam.position = Vector3(0.0, 1.55, -4.45)
 	_cockpit_cam.current = false
@@ -300,15 +300,18 @@ func load_ship_spec(spec: Dictionary) -> void:
 									if not has_bounds or pt.y > max_y:
 										max_y = pt.y
 									has_bounds = true
-						# Skip expensive trimesh on massive capital hulls (instant spawn!)
-						if not is_capital:
-							mi.create_trimesh_collision()
-							for child in mi.get_children():
-								if child is StaticBody3D:
-									var sb_g := child as StaticBody3D
-									sb_g.collision_layer = 1 << 0
-									sb_g.collision_mask = 0
-									_solid_hull_bodies.append(sb_g)
+						# Every mesh part on EVERY ship (including 96-185m capital ships ~12k tris) gets its own
+						# exact static BVH trimesh collider with backface_collision so wings/prows/decks are 100% solid!
+						mi.create_trimesh_collision()
+						for child in mi.get_children():
+							if child is StaticBody3D:
+								var sb_g := child as StaticBody3D
+								sb_g.collision_layer = 1 << 0
+								sb_g.collision_mask = 0
+								for cs_g in sb_g.get_children():
+									if cs_g is CollisionShape3D and (cs_g as CollisionShape3D).shape is ConcavePolygonShape3D:
+										((cs_g as CollisionShape3D).shape as ConcavePolygonShape3D).backface_collision = true
+								_solid_hull_bodies.append(sb_g)
 			for node in _model_root.find_children("SFoil_*", "Node3D", true, false):
 				if str(node.name).length() == 8:
 					_sfoil_nodes.append(node as Node3D)
@@ -318,23 +321,11 @@ func load_ship_spec(spec: Dictionary) -> void:
 		if compounds.is_empty():
 			var slen: float = float(spec.get("ship_length", 64.0))
 			compounds = [{"size": Vector3(slen * 0.42, slen * 0.14, slen * 0.90), "pos": Vector3(0.0, slen * 0.08, 0.0)}]
-		var cap_sb := StaticBody3D.new()
-		cap_sb.name = "CapitalHullCompounds"
-		cap_sb.collision_layer = 1 << 0
-		cap_sb.collision_mask = 0
 		for cp in compounds:
 			var csz: Vector3 = cp["size"]
 			var cpos: Vector3 = cp["pos"]
 			var crot: Vector3 = cp.get("rot_deg", Vector3.ZERO)
-			# Parked StaticBody3D hollow compound hitbox (supports angled Grand Ramp!)
-			var csh := CollisionShape3D.new()
-			var cbx := BoxShape3D.new()
-			cbx.size = csz
-			csh.shape = cbx
-			csh.position = cpos
-			csh.rotation_degrees = crot
-			cap_sb.add_child(csh)
-			# Flight CharacterBody3D compound hitbox (disabled when unpiloted)
+			# Flight CharacterBody3D swept compound hitbox (enabled only while piloting)
 			var fsh := CollisionShape3D.new()
 			var fbx := BoxShape3D.new()
 			fbx.size = csz
@@ -344,19 +335,6 @@ func load_ship_spec(spec: Dictionary) -> void:
 			fsh.disabled = true
 			add_child(fsh)
 			_capital_flight_cols.append(fsh)
-		_model_root.add_child(cap_sb)
-		_solid_hull_bodies.append(cap_sb)
-		# Add real BoardingRamp solid floor collider when landed!
-		if _boarding_ramp != null:
-			for node_r in _boarding_ramp.find_children("*", "MeshInstance3D", true, false):
-				var mir := node_r as MeshInstance3D
-				if mir.mesh != null:
-					mir.create_trimesh_collision()
-					for ch_r in mir.get_children():
-						if ch_r is StaticBody3D:
-							(ch_r as StaticBody3D).collision_layer = 1 << 0
-							(ch_r as StaticBody3D).collision_mask = 0
-							_solid_hull_bodies.append(ch_r as StaticBody3D)
 		# Built-in warm Hangar Bay, Grand Ramp, Reactor & Command Bridge lighting!
 		_cabin_lights = Node3D.new()
 		_cabin_lights.name = "CapitalCabinLights"
@@ -1185,6 +1163,22 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if not pilot_active:
+		if bool(get_meta("_tk_held", false)):
+			_animate_sfoils(delta)
+			return
+		# If an unboarded non-capital ship was moved into mid-air (e.g. Force TK / pushed off cliff), release landing lock so it falls!
+		if is_landed and not bool(ship_spec.get("capital_class", false)):
+			var space_chk: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state if is_inside_tree() else null
+			if space_chk != null and global_position.y > bottom_offset + 0.85:
+				var excl_chk: Array[RID] = [get_rid()]
+				for sb_c in _solid_hull_bodies:
+					if is_instance_valid(sb_c):
+						excl_chk.append(sb_c.get_rid())
+				var q_chk := PhysicsRayQueryParameters3D.create(global_position, global_position + Vector3.DOWN * (bottom_offset + 0.95), 1 << 0, excl_chk)
+				if space_chk.intersect_ray(q_chk).is_empty():
+					is_landed = false
+					autopilot_enabled = false
+					landed_changed.emit(false)
 		if not is_landed:
 			var prev_pos: Vector3 = global_position
 			_air_density = clampf(1.0 - smoothstep(45.0, 340.0, maxf(0.0, global_position.y - bottom_offset)), 0.0, 1.0)
@@ -1356,9 +1350,9 @@ func _physics_process(delta: float) -> void:
 
 			var alt_agl: float = maxf(0.0, global_position.y - bottom_offset)
 			var base_spd: float = (float(ship_spec.get("boost_speed", 285.0)) if boosting else float(ship_spec.get("speed", 162.0))) * _upgrade_spd_mult
-			# High-orbit supercruise multiplier above the wide atmosphere band!
+			# Deep-space supercruise multiplier above the wide atmosphere band!
 			if alt_agl > 1080.0:
-				base_spd *= 1.45
+				base_spd *= (2.4 if boosting else 1.65)
 			if gear_down and alt_agl < 32.0:
 				base_spd = minf(base_spd, 34.0)
 			var target_spd: float = throttle * base_spd * float(mults["eng"])
@@ -1466,10 +1460,10 @@ func _physics_process(delta: float) -> void:
 							collider.call("receive_projectile_hit", clampf(impact_spd * 3.5, 25.0, 220.0), col.get_position(), "heavy_cannon")
 						apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
 						break
-				var is_soft_ground: bool = (gear_down and cn.y > 0.65 and impact_spd < 10.5 and throttle <= 0.25)
+				var is_soft_ground: bool = (gear_down and cn.y > 0.65 and impact_spd < 16.0) or (cn.y > 0.65 and impact_spd < 12.0)
 				if is_soft_ground:
 					continue
-				if _crash_cooldown <= 0.0 and (impact_spd >= 11.5 or (cn.y < 0.65 and impact_spd >= 8.5)):
+				if _crash_cooldown <= 0.0 and (impact_spd >= 12.5 or (cn.y < 0.65 and impact_spd >= 9.5)):
 					apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
 					break
 			_check_touchdown()
@@ -1540,7 +1534,7 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	GameEvents.toast_message.emit("Hull impact! -%d (%s)" % [int(round(raw_dmg)), sev.to_upper()])
 
 	if p_dmg > 0.0:
-		pilot_impact_damage.emit(p_dmg, sev == "catastrophic")
+		pilot_impact_damage.emit(p_dmg, sev == "catastrophic" and impact_speed >= 58.0)
 	if sev == "catastrophic" or hull <= 0.0:
 		if _model_root != null:
 			_model_root.visible = false

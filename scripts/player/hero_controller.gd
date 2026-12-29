@@ -53,6 +53,8 @@ var is_blocking: bool = false
 var is_jetpacking: bool = false
 var is_grappling: bool = false
 var double_jump_available: bool = true
+var _air_jumps_left: int = 0
+var _death_tween: Tween
 var _plunge_start_y: float = 0.0
 var _step_cam_offset: float = 0.0
 var _was_on_floor: bool = true
@@ -272,7 +274,7 @@ func _build_rig() -> void:
 	cam_3p.name = "Camera3P"
 	cam_3p.fov = 68.0
 	cam_3p.near = 0.1
-	cam_3p.far = 1800.0
+	cam_3p.far = 8000.0
 	cam_3p.cull_mask = 1  # world + 3P hero only (hides FP rig on layer 2)
 	spring_arm.add_child(cam_3p)
 
@@ -280,7 +282,7 @@ func _build_rig() -> void:
 	cam_1p.name = "Camera1P"
 	cam_1p.fov = 76.0
 	cam_1p.near = 0.06
-	cam_1p.far = 1800.0
+	cam_1p.far = 8000.0
 	cam_1p.cull_mask = (1 << 0) | (1 << 1)  # sees world + FP rig (hides 3P hero body placed on layer 4? wait: use layer 3!)
 	# Actually put 3P hero body on layer 1 (shadows cast always) and keep it visible in 3P;
 	# in 1P simply hide model_root meshes from cam_1p via visual layer 3 (bit 2 = value 4).
@@ -606,6 +608,12 @@ func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
 		health.reset()
 	stamina = max_stamina
 	jetpack_fuel = max_jetpack_fuel
+	if model_root != null:
+		if _death_tween != null and _death_tween.is_valid():
+			_death_tween.kill()
+		model_root.rotation = Vector3.ZERO
+		model_root.position = Vector3.ZERO
+	GameEvents.player_death_state_changed.emit(false, 0.0, false)
 	reset_physics_interpolation()
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -620,6 +628,12 @@ func revive_from_downed() -> void:
 	health.is_dead = false
 	health.hp = maxf(health.max_hp * 0.5, 40.0)
 	health.health_changed.emit(health.hp, health.max_hp)
+	if model_root != null:
+		if _death_tween != null and _death_tween.is_valid():
+			_death_tween.kill()
+		model_root.rotation = Vector3.ZERO
+		model_root.position = Vector3.ZERO
+	GameEvents.player_death_state_changed.emit(false, 0.0, false)
 	GameEvents.toast_message.emit("Revived by squadmate")
 
 
@@ -627,20 +641,55 @@ func _on_died() -> void:
 	if is_downed:
 		return
 	is_downed = true
-	downed_timer = 18.0 if HolonetNet.is_online_coop() else 2.2
+	var is_coop: bool = HolonetNet.is_online_coop()
+	downed_timer = 18.0 if is_coop else 3.2
 	is_blocking = false
 	is_rolling = false
 	is_sprinting = false
+	release_telekinesis()
+	if saber_3p != null and saber_3p.ignited:
+		saber_3p.set_ignited(false)
+	if fp_rig != null:
+		fp_rig.set_saber_ignited(false)
+		fp_rig.set_blocking(false)
 	if animator != null:
+		animator.cancel_action_and_override()
 		animator.update_locomotion(&"crouch_idle")
-	if HolonetNet.is_online_coop():
+	if model_root != null and is_inside_tree():
+		if _death_tween != null and _death_tween.is_valid():
+			_death_tween.kill()
+		_death_tween = create_tween().set_parallel(true)
+		_death_tween.tween_property(model_root, "rotation:x", deg_to_rad(-86.0), 0.55).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		_death_tween.tween_property(model_root, "position:y", 0.14, 0.55).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	AudioDirector.play_sfx("dodge_roll", -2.0, 0.04, 0.58)
+	GameEvents.player_death_state_changed.emit(true, downed_timer, is_coop)
+	if is_coop:
 		GameEvents.toast_message.emit("Downed — Hold R to extract or wait for revive")
 	else:
-		GameEvents.toast_message.emit("Downed — returning to plaza")
+		GameEvents.toast_message.emit("Defeated — returning to plaza")
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible or _mounted_vehicle:
+	if not visible:
+		return
+	if _mounted_vehicle:
+		if studio_open or is_downed or get_tree().paused:
+			return
+		if event.is_action_pressed("weapon_saber"):
+			switch_weapon(WeaponMode.UNARMED if weapon_mode == WeaponMode.LIGHTSABER else WeaponMode.LIGHTSABER)
+		elif event.is_action_pressed("weapon_blaster"):
+			switch_weapon(WeaponMode.UNARMED if weapon_mode == WeaponMode.BLASTER else WeaponMode.BLASTER)
+		elif event.is_action_pressed("weapon_unarmed"):
+			switch_weapon(WeaponMode.UNARMED)
+		elif event.is_action_pressed("weapon_swap"):
+			if has_force_access():
+				switch_weapon(((int(weapon_mode) + 1) % 3) as WeaponMode)
+			else:
+				switch_weapon(WeaponMode.UNARMED if weapon_mode == WeaponMode.BLASTER else WeaponMode.BLASTER)
+		elif event.is_action_pressed("saber_ignite") and weapon_mode == WeaponMode.LIGHTSABER:
+			toggle_saber_ignition()
+		elif event.is_action_pressed("attack_primary") and not event.is_echo() and weapon_mode != WeaponMode.UNARMED and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_handle_primary_attack()
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -674,7 +723,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("gadget_cloak"):
 		trigger_thermal_cloak()
 	elif is_downed:
-		if event.is_action_pressed("saber_ignite"):
+		var max_t: float = 18.0 if HolonetNet.is_online_coop() else 3.2
+		if (event.is_action_pressed("saber_ignite") or event.is_action_pressed("jump")) and downed_timer <= max_t - 0.8:
 			respawn_at_start()
 		return
 	elif event.is_action_pressed("weapon_saber"):
@@ -746,7 +796,7 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 
 
 func _sync_weapon_visibility() -> void:
-	var holstered: bool = _climb_weapon_holstered or _mounted_vehicle or weapon_mode == WeaponMode.UNARMED
+	var holstered: bool = _climb_weapon_holstered or weapon_mode == WeaponMode.UNARMED
 	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered
 	var show_blaster: bool = ((weapon_mode == WeaponMode.BLASTER) or (weapon_mode != WeaponMode.UNARMED and not has_force_access())) and not holstered
 	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and _custom_weapon_mesh != null
@@ -771,6 +821,7 @@ func set_mounted_vehicle_pose(mounted: bool) -> void:
 		_release_grapple()
 		release_telekinesis()
 		is_blocking = false
+		switch_weapon(WeaponMode.UNARMED)
 		if animator != null:
 			animator.cancel_action_and_override()
 			animator.update_locomotion(&"crouch_idle")
@@ -947,7 +998,8 @@ func _execute_saber_swing() -> void:
 
 	_attack_timer = dur
 	_attack_active_end = dur - active_dur
-	spend_stamina(14.0 if is_heavy else 8.0)
+	if is_heavy:
+		spend_stamina(3.0)
 	var slide_bonus: float = 1.0
 	if _slide_strike_timer > 0.0:
 		slide_bonus = 1.35
@@ -993,7 +1045,7 @@ func _start_block() -> void:
 			saber_3p.set_ignited(true)
 			if fp_rig != null:
 				fp_rig.set_saber_ignited(true)
-		var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+		var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 		_deflect_window_timer = float(fspec["deflect_window"])
 		if animator != null:
 			animator.update_locomotion(&"saber_block_idle")
@@ -1010,7 +1062,7 @@ func _end_block() -> void:
 
 
 func get_aim_point(max_dist: float = 120.0) -> Vector3:
-	var cam: Camera3D = get_active_camera()
+	var cam: Camera3D = get_viewport().get_camera_3d() if (_mounted_vehicle and get_viewport() != null) else get_active_camera()
 	var origin: Vector3 = cam.global_position if cam != null else global_position + Vector3(0, 1.5, 0)
 	var dir: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
 	var space := get_world_3d().direct_space_state
@@ -1029,7 +1081,7 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 	if not is_blocking and _deflect_window_timer <= 0.0:
 		return false
 	# Check Force-rank horizontal deflection cone (untrained Rank 0 requires tight frontal aim!)
-	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 	var to_bolt: Vector3 = hit_pos - global_position
 	to_bolt.y = 0.0
 	if to_bolt.length_squared() > 0.0001:
@@ -1147,7 +1199,7 @@ func trigger_force_push() -> void:
 	if HolonetNet.is_online_coop():
 		HolonetNet.send_combat_event(&"force_push", global_position + Vector3(0, 1.1, 0), -global_basis.z)
 
-	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 	var push_rng: float = float(fspec["push_range"])
 	var push_mult: float = float(fspec["push_mult"])
 	var fwd: Vector3 = -global_basis.z
@@ -1202,7 +1254,7 @@ func trigger_force_push() -> void:
 
 
 func try_dodge_roll() -> bool:
-	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 	var is_force_dash: bool = bool(fspec["force_dash"])
 	var stam_cost: float = 16.5 if is_force_dash else 22.0
 	if is_rolling or is_downed or stamina < stam_cost:
@@ -1229,9 +1281,15 @@ func try_dodge_roll() -> bool:
 
 
 func grant_force_xp(amount: int) -> void:
-	if amount <= 0 or stats.force_rank >= ForceTraining.MAX_RANK:
+	if amount <= 0 or stats == null:
 		return
 	stats.force_xp += amount
+	var mres: Dictionary = ForceTraining.add_mastery(stats, float(amount) * 0.55)
+	if bool(mres.get("ok", false)):
+		var unlocked: Array = mres.get("newly_unlocked", [])
+		if not unlocked.is_empty():
+			GameEvents.force_rank_changed.emit(stats.force_rank, ForceTraining.get_rank_title(stats.force_mastery))
+			GameEvents.toast_message.emit("Force Unlocked: %s!" % ", ".join(unlocked))
 	commit_hero_progress()
 
 
@@ -1239,9 +1297,9 @@ func try_saber_throw() -> bool:
 	if not has_force_access():
 		GameEvents.toast_message.emit("Saber Throw requires Force sensitivity")
 		return false
-	var fspec: Dictionary = ForceTraining.get_rank_spec(stats.force_rank)
+	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 	if not bool(fspec["saber_throw"]):
-		GameEvents.toast_message.emit("Train at a Force Shrine (Rank 4) for Saber Throw")
+		GameEvents.toast_message.emit("Train Force Mastery to 650 (Hero Lvl 6) for Saber Throw")
 		return false
 	if _saber_throw_cooldown > 0.0 or stamina < 22.0 or weapon_mode != WeaponMode.LIGHTSABER:
 		return false
@@ -1514,7 +1572,8 @@ func _physics_process(delta: float) -> void:
 		if is_on_floor():
 			is_climbing = false
 			_wall_climb_budget = 2.6
-			double_jump_available = true
+			_air_jumps_left = int(ForceTraining.get_mastery_profile(stats)["air_jumps"])
+			double_jump_available = _air_jumps_left > 0
 			jetpack_fuel = minf(max_jetpack_fuel, jetpack_fuel + 36.0 * delta)
 			is_jetpacking = false
 			if Input.is_action_just_pressed("jump"):
@@ -1534,18 +1593,22 @@ func _physics_process(delta: float) -> void:
 				return
 			else:
 				is_climbing = false
-				var has_djump: bool = bool(ForceTraining.get_rank_spec(stats.force_rank)["double_jump"])
-				if Input.is_action_just_pressed("jump") and double_jump_available:
-					if has_djump:
-						double_jump_available = false
-						velocity.y = DOUBLE_JUMP_VEL
-						AudioDirector.play_sfx("force_double_jump", -1.5, 0.04)
+				var fprof: Dictionary = ForceTraining.get_mastery_profile(stats)
+				var has_djump: bool = bool(fprof["double_jump"])
+				if Input.is_action_just_pressed("jump"):
+					if _air_jumps_left > 0:
+						var is_triple: bool = bool(fprof["triple_jump"]) and _air_jumps_left == 1
+						_air_jumps_left -= 1
+						double_jump_available = _air_jumps_left > 0
+						velocity.y = float(fprof["air_jump_vel"])
+						AudioDirector.play_sfx("force_double_jump", -1.2, 0.04, 1.22 if is_triple else 1.0)
 						if animator != null:
 							animator.play_fullbody_override(&"double_jump_flip", 0.44)
-					elif _double_jump_hint_cd <= 0.0:
+						ForceTraining.add_mastery(stats, 3.0)
+					elif not has_djump and _double_jump_hint_cd <= 0.0:
 						_double_jump_hint_cd = 4.0
-						GameEvents.toast_message.emit("Train at a Force Shrine (Rank 2) for Force Double Jump")
-				elif Input.is_action_pressed("jump") and (not double_jump_available or not has_djump) and jetpack_fuel > 4.0 and equipped_gadgets.has("jetpack"):
+						GameEvents.toast_message.emit("Train Force Mastery to 200 (Hero Lvl 2) for Force Double Jump")
+				elif Input.is_action_pressed("jump") and _air_jumps_left <= 0 and jetpack_fuel > 4.0 and equipped_gadgets.has("jetpack"):
 					is_jetpacking = true
 					jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
 					velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
@@ -2004,6 +2067,13 @@ func _update_locomotion_anim(h_speed: float, sprinting: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if _mounted_vehicle:
+		if _blaster_cooldown > 0.0:
+			_blaster_cooldown = maxf(0.0, _blaster_cooldown - delta)
+		if _attack_timer > 0.0:
+			_attack_timer = maxf(0.0, _attack_timer - delta)
+			if _attack_timer <= _attack_active_end and saber_3p != null:
+				saber_3p.end_swing()
 	var h_speed: float = Vector2(velocity.x, velocity.z).length()
 	if fp_rig != null:
 		fp_rig.update_motion(delta, h_speed, is_on_floor())
@@ -2463,18 +2533,7 @@ func _tick_ledge_mantle(delta: float) -> void:
 
 
 func get_tk_capacity_kg() -> float:
-	var rank: int = stats.force_rank if stats != null else 0
-	var for_attr: int = stats.get_attr("for") if stats != null else 1
-	var base_cap: float = 90.0
-	if rank == 1:
-		base_cap = 220.0
-	elif rank == 2:
-		base_cap = 450.0
-	elif rank == 3:
-		base_cap = 1200.0
-	elif rank >= 4:
-		base_cap = 26000.0
-	return base_cap * (1.0 + maxf(0.0, float(for_attr - 3)) * 0.14)
+	return float(ForceTraining.get_mastery_profile(stats)["tk_capacity_kg"])
 
 
 func _ensure_tk_fx() -> void:
@@ -2532,6 +2591,9 @@ func _resolve_tk_candidate(node: Node) -> Dictionary:
 		if walk.is_in_group("force_telekinesis_vehicles") and walk is Node3D:
 			var vm: float = float(walk.call("get_tk_mass_kg")) if walk.has_method("get_tk_mass_kg") else 620.0
 			return {"target": walk as Node3D, "mass": vm, "is_ship": false, "is_vehicle": true}
+		if walk.is_in_group("force_telekinesis_structures") and walk is Node3D:
+			var stm: float = float(walk.get_meta("tk_mass_kg", 1800.0))
+			return {"target": walk as Node3D, "mass": stm, "is_ship": false, "is_vehicle": false}
 		if walk.is_in_group("force_telekinesis_props") and walk is Node3D:
 			var pm: float = float((walk as RigidBody3D).mass) if walk is RigidBody3D else 28.0
 			return {"target": walk as Node3D, "mass": maxf(4.0, pm), "is_ship": false, "is_vehicle": false}
@@ -2569,7 +2631,7 @@ func try_begin_telekinesis(target_override: Node3D = null) -> Dictionary:
 			if picked.is_empty():
 				# Aim-assist cone scan for small props/pickups/ships
 				var best_dot: float = 0.88
-				for grp in ["force_telekinesis_props", "world_pickups", "force_pushable", "force_telekinesis_vehicles", "targetable_ships"]:
+				for grp in ["force_telekinesis_props", "world_pickups", "force_pushable", "force_telekinesis_vehicles", "force_telekinesis_structures", "targetable_ships"]:
 					for n in get_tree().get_nodes_in_group(grp):
 						var nd := n as Node3D
 						if nd == null or not nd.is_visible_in_tree():
@@ -2606,6 +2668,8 @@ func try_begin_telekinesis(target_override: Node3D = null) -> Dictionary:
 	_tk_mass_kg = mass_kg
 	_tk_is_ship = bool(picked["is_ship"])
 	_tk_is_vehicle = bool(picked["is_vehicle"])
+	if _tk_is_ship and tgt is SixDofShip:
+		tgt.set_meta("_tk_held", true)
 	_tk_vel = Vector3.ZERO
 	var cam_d: Camera3D = get_active_camera()
 	var d_now: float = cam_d.global_position.distance_to(tgt.global_position) if cam_d != null else 6.5
@@ -2616,6 +2680,10 @@ func try_begin_telekinesis(target_override: Node3D = null) -> Dictionary:
 
 
 func release_telekinesis() -> void:
+	if _tk_target != null and is_instance_valid(_tk_target) and _tk_target is SixDofShip:
+		var sh := _tk_target as SixDofShip
+		sh.set_meta("_tk_held", false)
+		sh.velocity = _tk_vel
 	_tk_active = false
 	_tk_target = null
 	_tk_vel = Vector3.ZERO
@@ -2685,7 +2753,7 @@ func _tick_force_telekinesis(delta: float) -> void:
 
 	var stiff: float = lerpf(16.0, 2.0, weight_ratio)
 	var damp: float = lerpf(6.5, 2.4, weight_ratio)
-	var max_spd: float = 1.8 if _tk_is_ship else lerpf(16.0, 2.2, weight_ratio)
+	var max_spd: float = 4.2 if _tk_is_ship else lerpf(16.0, 2.2, weight_ratio)
 	var err: Vector3 = desired_pos - _tk_target.global_position
 	var accel: Vector3 = err * stiff - _tk_vel * damp
 	_tk_vel += accel * delta
@@ -2698,10 +2766,12 @@ func _tick_force_telekinesis(delta: float) -> void:
 		rb.linear_velocity = rb.linear_velocity.lerp(_tk_vel, clampf(delta * 10.0, 0.0, 1.0))
 		rb.angular_velocity = rb.angular_velocity.lerp(Vector3(0.25, 0.45, 0.15) * (1.0 - weight_ratio * 0.5), clampf(delta * 4.0, 0.0, 1.0))
 	elif _tk_is_ship:
-		# Spaceships barely budge — heavy lagged nudge, never pushed underground!
 		var next_p: Vector3 = _tk_target.global_position + _tk_vel * delta
-		if _tk_target is SixDofShip and (_tk_target as SixDofShip).is_landed:
-			next_p.y = maxf(next_p.y, _tk_target.global_position.y - 0.02)
+		if _tk_target is SixDofShip:
+			var sh_tk := _tk_target as SixDofShip
+			if next_p.y > sh_tk.global_position.y + 0.01 or next_p.y > sh_tk.bottom_offset + 0.85:
+				sh_tk.is_landed = false
+				sh_tk.autopilot_enabled = false
 		_tk_target.global_position = next_p
 	elif _tk_target is CharacterBody3D:
 		var cb := _tk_target as CharacterBody3D

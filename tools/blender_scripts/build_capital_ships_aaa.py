@@ -102,12 +102,13 @@ def _build_hollow_multi_deck(bm, mats, hangar_w, hangar_l, hangar_h, open_sides=
             # Glowing recessed hangar sconces
             for ry in (hy_aft + 6.0, hy_mid, -6.0):
                 add_box(bm, 5, (0.16, 1.4, 0.48), (sx * (hx - 0.22), ry, hangar_h * 0.55), bevel=0.01)
-    # Aft Hangar Portal Frame (18m+ wide OPEN flight aperture + glowing cyan containment rail!)
-    pillar_w = max(2.2, (hangar_w - 18.0) * 0.5)
+    # Aft Hangar Portal Frame (wide OPEN flight aperture + glowing cyan containment rail!)
+    portal_w = min(max(18.0, hangar_w - 6.0), hangar_w - 4.4)
+    pillar_w = max(2.2, (hangar_w - portal_w) * 0.5)
     for sx in (-1, 1):
         add_box(bm, 2, (pillar_w, 1.8, hangar_h), (sx * (hx - pillar_w * 0.5 + 0.2), hy_aft, hangar_h * 0.5), bevel=0.08)
     add_box(bm, 2, (hangar_w + 1.2, 1.8, 1.8), (0, hy_aft, hangar_h - 0.9), bevel=0.08)
-    add_box(bm, 4, (18.0, 0.18, 0.24), (0, hy_aft, hangar_h - 1.9), bevel=0.01)
+    add_box(bm, 4, (portal_w, 0.18, 0.24), (0, hy_aft, hangar_h - 1.9), bevel=0.01)
 
     # Hangar Bay Ship Spawner Kiosk at Godot (-9.5, 0.35, +14.0) -> Blender (-9.5, -14.0)
     add_box(bm, 1, (1.5, 1.0, 1.85), (-9.5, -14.0, 1.27), bevel=0.04)
@@ -207,13 +208,19 @@ def build_cr90_corvette():
     # Iconic CR90 Hammerhead Command Prow (forward at Y = +40..+54!)
     add_box(bm, 0, (24.0, 11.0, 7.6), (0, 46.2, 8.2), bevel=0.9, taper_x=0.88)
     add_box(bm, 3, (24.6, 2.8, 0.9), (0, 46.5, 12.1), bevel=0.1)
+    # Flush dorsal/ventral collar armor sealing prow seam (Y = +38..+44) and side deck seams
+    add_box(bm, 0, (25.2, 6.2, 1.4), (0, 40.8, 11.8), bevel=0.25)
+    add_box(bm, 2, (25.2, 6.2, 4.4), (0, 40.8, 2.3), bevel=0.25)
     # Flanking Corellian escape pod rings & dorsal radar dish
     for sx in (-1, 1):
         add_cyl(bm, 2, 4.6, 5.2, (sx * 16.0, 18.0, 7.8), (0, 90, 0), segs=16)
         add_torus(bm, 1, 4.7, 0.45, (sx * 18.2, 18.0, 7.8), (0, 90, 0), maj_segs=16, min_segs=6)
-        # Exterior side hull armor ribs framing the hollow hangar & ops deck
-        add_box(bm, 0, (4.4, 62.0, 11.5), (sx * 15.2, 10.0, 6.2), bevel=0.8)
-        add_box(bm, 3, (4.6, 10.0, 0.9), (sx * 15.2, 16.0, 12.1), bevel=0.1)
+        # Exterior side hull armor ribs flush against hollow hangar & ops deck (zero seam gap!)
+        add_box(bm, 0, (5.2, 64.0, 11.8), (sx * 14.4, 9.0, 6.1), bevel=0.6)
+        add_box(bm, 2, (3.6, 62.0, 1.0), (sx * 12.4, 9.0, 11.9), bevel=0.15)
+        add_box(bm, 3, (4.8, 10.0, 0.9), (sx * 14.4, 16.0, 12.3), bevel=0.1)
+    # Flush dorsal roof slab over upper ops deck connecting port/starboard armor
+    add_box(bm, 0, (26.0, 32.0, 0.8), (0, 25.0, 11.9), bevel=0.15)
     # Dorsal radar dish & turrets
     add_cyl(bm, 2, 3.6, 0.6, (0, 14.0, 13.6), (62, 0, 0), segs=16)
     for ex, ez in [(-14.5, 10.5), (-14.5, 5.2), (14.5, 10.5), (14.5, 5.2), (-9.0, 12.8), (9.0, 12.8), (0.0, 12.8)]:
@@ -232,14 +239,19 @@ def build_arquitens_cruiser():
     clear_scene()
     mats = _cap_mats()
     bm = bmesh.new()
-    _build_hollow_multi_deck(bm, mats, hangar_w=26.0, hangar_l=32.0, hangar_h=12.0, open_sides=True)
+    # Sealed armored port/starboard hangar walls (open wide Aft Portal only — zero see-through holes!)
+    _build_hollow_multi_deck(bm, mats, hangar_w=26.0, hangar_l=32.0, hangar_h=12.0, open_sides=False)
 
+    # Flush dorsal/ventral collar plates bridging center hangar/ops deck to outer sponsons & bow forks
+    add_box(bm, 0, (34.0, 74.0, 1.0), (0, 6.0, 12.8), bevel=0.2)
+    add_box(bm, 2, (34.0, 70.0, 0.34), (0, 6.0, 0.08), bevel=0.05)
     # Split-Bow Armored Forward Forks framing bridge viewport (Y = +40..+72!)
     for sx in (-1, 1):
-        add_wedge(bm, 0, 12.0, 5.2, 34.0, 7.4, 3.6, (sx * 16.0, 56.0, 6.4), (0, 0, sx * 7), bevel=0.55)
-        add_box(bm, 3, (2.2, 24.0, 0.55), (sx * 16.2, 54.0, 10.2), (0, 0, sx * 7), bevel=0.06)
-        # Massive side sponson armor & quad-turbolaser wings OUTSIDE the open side hangar portals!
-        add_box(bm, 0, (12.0, 32.0, 6.2), (sx * 22.0, 18.0, 8.2), (0, 0, sx * -8), bevel=0.6)
+        add_wedge(bm, 0, 12.6, 5.4, 34.0, 7.6, 3.8, (sx * 16.2, 56.0, 6.4), (0, 0, sx * 7), bevel=0.55)
+        add_box(bm, 3, (2.2, 24.0, 0.55), (sx * 16.2, 54.0, 10.3), (0, 0, sx * 7), bevel=0.06)
+        # Solid side sponson armor & structural bulkhead seals outboard of X=±14.0
+        add_box(bm, 0, (14.0, 68.0, 11.4), (sx * 20.6, 4.0, 6.2), bevel=0.55)
+        add_box(bm, 2, (12.0, 34.0, 6.2), (sx * 23.2, 18.0, 8.6), (0, 0, sx * -8), bevel=0.5)
         # 2 giant flanking stern ion drive nacelles framing the open aft hangar portal!
         add_cyl(bm, 1, 5.2, 16.0, (sx * 19.5, -28.0, 8.4), (90, 0, 0), segs=18)
         add_cyl(bm, 4, 4.1, 1.2, (sx * 19.5, -36.2, 8.4), (90, 0, 0), segs=18)
@@ -250,6 +262,8 @@ def build_arquitens_cruiser():
     finalize_mesh("ArquitensCruiserHull", bm, mats, uv_scale=0.036)
     _make_capital_ramp(mats, 6.8, 7.5, (0, -32.0, 0.35))
     render_preview("cap_arquitens_ext.png", (76.0, -78.0, 32.0), (0, -2.0, 8.0), lens=26.0)
+    render_preview("cap_arquitens_hangar.png", (-8.0, -28.0, 4.6), (0, 30.0, 5.2), lens=20.0,
+                   interior_lights=[((0, -14, 9.0), (0.8, 0.9, 1.0), 420.0, 2.5), ((0, 25, 9.0), (0.5, 0.85, 1.0), 380.0, 2.5)])
     export_glb(os.path.join(OUT_DIR, "ship_arquitens_cruiser.glb"))
 
 
@@ -257,12 +271,22 @@ def build_venator_destroyer():
     clear_scene()
     mats = _cap_mats()
     bm = bmesh.new()
-    _build_hollow_multi_deck(bm, mats, hangar_w=32.0, hangar_l=38.0, hangar_h=13.0, open_sides=True)
+    # Sealed armored port/starboard hangar walls (no side holes into hollow wings or ground!)
+    _build_hollow_multi_deck(bm, mats, hangar_w=32.0, hangar_l=38.0, hangar_h=13.0, open_sides=False)
 
-    # Colossal Republic Dagger-Wedge Flanking Hulls & Dorsal Deck (completely clear of hollow hangar & bridge!)
+    # Flush continuous dorsal roof & ventral belly bridging across the ENTIRE central deck width
+    # so there is ZERO empty trench/void between the red dorsal deck and outer dagger wings!
+    add_box(bm, 0, (66.0, 86.0, 1.6), (0, 5.0, 13.8), bevel=0.35)
+    add_box(bm, 2, (58.0, 82.0, 0.36), (0, 4.0, 0.09), bevel=0.05)
+    add_box(bm, 0, (44.0, 52.0, 1.8), (0, 62.0, 8.4), bevel=0.5, taper_x=0.58)
+    add_box(bm, 3, (12.0, 102.0, 0.9), (0, 30.0, 15.1), bevel=0.12)
+
+    # Colossal Republic Dagger-Wedge Flanking Hulls seated strictly outboard of X = ±17.2 (clear of hangar walls!)
     for sx in (-1, 1):
-        add_wedge(bm, 0, 24.0, 7.5, 138.0, 14.5, 5.2, (sx * 30.0, 22.0, 7.6), (0, 0, sx * 12), bevel=1.0)
-        add_box(bm, 3, (9.5, 92.0, 0.9), (sx * 24.0, 20.0, 14.5), (0, 0, sx * 12), bevel=0.1)
+        # Solid structural side bulkhead fillers locking hangar wall (X=±16.6) seamlessly to dagger wings
+        add_box(bm, 2, (14.0, 82.0, 13.4), (sx * 24.2, 4.0, 7.0), bevel=0.35)
+        add_wedge(bm, 0, 24.0, 7.5, 138.0, 14.5, 5.2, (sx * 32.8, 22.0, 7.6), (0, 0, sx * 8), bevel=0.9)
+        add_box(bm, 3, (9.5, 92.0, 0.9), (sx * 27.5, 20.0, 14.6), (0, 0, sx * 8), bevel=0.1)
         # Iconic Twin Command Bridge Towers!
         add_box(bm, 2, (6.0, 12.0, 16.0), (sx * 16.5, -24.0, 22.0), (0, sx * -10, 0), bevel=0.6)
         add_box(bm, 0, (14.0, 9.2, 5.2), (sx * 16.5, -23.5, 31.0), bevel=0.45)
@@ -272,13 +296,13 @@ def build_venator_destroyer():
         for ex_off, er in [(24.0, 6.2), (35.0, 5.0)]:
             add_cyl(bm, 1, er * 1.12, 16.0, (sx * ex_off, -34.0, 8.8), (90, 0, 0), segs=18)
             add_cyl(bm, 4, er * 0.85, 1.4, (sx * ex_off, -42.2, 8.8), (90, 0, 0), segs=18)
-    # Centerline dorsal crimson dagger stripe roof above operations deck
-    add_box(bm, 0, (44.0, 62.0, 2.2), (0, 10.0, 14.4), bevel=0.5)
-    add_box(bm, 3, (12.0, 58.0, 0.8), (0, 10.0, 15.8), bevel=0.1)
 
     finalize_mesh("VenatorDestroyerHull", bm, mats, uv_scale=0.025)
     _make_capital_ramp(mats, 7.6, 8.0, (0, -38.0, 0.35))
     render_preview("cap_venator_ext.png", (105.0, -96.0, 44.0), (0, -4.0, 10.0), lens=26.0)
+    render_preview("cap_venator_top.png", (38.0, -52.0, 66.0), (0, 8.0, 10.0), lens=26.0)
+    render_preview("cap_venator_hangar.png", (-10.0, -32.0, 5.0), (0, 30.0, 5.2), lens=20.0,
+                   interior_lights=[((0, -16, 10.0), (0.8, 0.9, 1.0), 460.0, 2.5), ((0, 25, 9.0), (0.5, 0.85, 1.0), 400.0, 2.5)])
     export_glb(os.path.join(OUT_DIR, "ship_venator_destroyer.glb"))
 
 

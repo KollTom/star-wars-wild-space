@@ -6,8 +6,8 @@ extends RefCounted
 
 
 static func compute_severity(impact_speed: float, is_ship: bool, hull_after: float) -> String:
-	var cat_spd: float = 44.0 if is_ship else 30.0
-	var hard_spd: float = 24.0 if is_ship else 18.0
+	var cat_spd: float = 58.0 if is_ship else 30.0
+	var hard_spd: float = 30.0 if is_ship else 18.0
 	if hull_after <= 0.0 or impact_speed >= cat_spd:
 		return "catastrophic"
 	if impact_speed >= hard_spd:
@@ -16,12 +16,18 @@ static func compute_severity(impact_speed: float, is_ship: bool, hull_after: flo
 
 
 static func compute_pilot_damage(impact_speed: float, is_ship: bool, hull_after: float) -> float:
-	var sev: String = compute_severity(impact_speed, is_ship, hull_after)
-	if sev == "catastrophic":
+	if not is_ship:
+		# Speeder crashes & wall explosions throw the rider clear — NEVER instant-kill!
+		if impact_speed < 18.0 and hull_after > 0.0:
+			return 0.0
+		return clampf(18.0 + maxf(0.0, impact_speed - 18.0) * 1.1, 18.0, 42.0)
+	var sev: String = compute_severity(impact_speed, true, hull_after)
+	if sev == "catastrophic" and impact_speed >= 58.0:
 		return 999.0
-	if sev == "hard":
-		var base_t: float = 24.0 if is_ship else 18.0
-		return clampf(20.0 + (impact_speed - base_t) * 2.4, 20.0, 65.0)
+	if hull_after <= 0.0:
+		return 40.0
+	if sev == "hard" or impact_speed >= 30.0:
+		return clampf(15.0 + (impact_speed - 30.0) * 1.0, 15.0, 42.0)
 	return 0.0
 
 
