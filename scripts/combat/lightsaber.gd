@@ -107,6 +107,9 @@ func _build_components() -> void:
 	glow_light.light_energy = 0.0
 	glow_light.omni_range = 4.6
 	glow_light.omni_attenuation = 1.6
+	glow_light.distance_fade_enabled = true
+	glow_light.distance_fade_begin = 18.0
+	glow_light.distance_fade_length = 8.0
 	glow_light.shadow_enabled = false
 	add_child(glow_light)
 

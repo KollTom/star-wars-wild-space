@@ -93,6 +93,9 @@ func _build_visual() -> void:
 	_beacon.light_energy = 0.0
 	_beacon.visible = false
 	_beacon.omni_range = 4.6
+	_beacon.distance_fade_enabled = true
+	_beacon.distance_fade_begin = 26.0
+	_beacon.distance_fade_length = 12.0
 	_beacon.shadow_enabled = false
 	_visual.add_child(_beacon)
 

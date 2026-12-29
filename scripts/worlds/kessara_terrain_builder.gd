@@ -125,8 +125,6 @@ static func build_kessara_world(parent: Node3D, _stylized_shader: Shader, pbr_bu
 	var terrain_sh := Shader.new()
 	terrain_sh.code = """
 shader_type spatial;
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool use_tex = false;
 varying vec3 v_wp;
@@ -136,19 +134,6 @@ float vnoise(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); vec2 u=f*f*(3.0-2.0*f);
 	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),u.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0,1.0)),u.x),u.y); }
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	if (planet_curvature > 0.0) {
-		vec3 cam_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
-		if (cam_pos.y < 275.0) {
-			float d = length(wp.xz - cam_pos.xz);
-			float ex = max(0.0, d - curvature_flat_radius);
-			float fade = 1.0 - smoothstep(245.0, 275.0, cam_pos.y);
-			float drop = min(ex * ex * planet_curvature * fade, 1400.0);
-			if (drop > 0.001) {
-				VERTEX.y -= drop;
-				wp.y -= drop;
-			}
-		}
-	}
 	v_wp = wp;
 	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
@@ -279,7 +264,7 @@ void fragment() {
 			mi.mesh = st.commit()
 			mi.material_override = terr_mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.extra_cull_margin = 96.0
+			mi.extra_cull_margin = 0.0
 			chunk_node.add_child(mi)
 
 			var c_body := StaticBody3D.new()
@@ -349,6 +334,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	w_cyl.material = wmat
 	water.mesh = w_cyl
 	water.position = Vector3(282.0 - ne_xz.x, -0.75, -278.0 - ne_xz.y)
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ne_reg.add_child(water)
 	# Twin sandstone spires framing the oasis
 	for sp_world in [Vector3(292.0, 4.0, -296.0), Vector3(301.0, 3.0, -290.0)]:
@@ -638,7 +624,7 @@ static func _add_mm(parent: Node3D, node_name: String, mesh: Mesh, xforms: Array
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = node_name
 	mmi.multimesh = mm
-	mmi.extra_cull_margin = 55.0
+	mmi.extra_cull_margin = 0.0
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mmi)
 
@@ -712,15 +698,17 @@ static func _pad_with_beacon(parent: Node3D, pos: Vector3, col: Color, pad_mat: 
 	parent.add_child(sb)
 
 	var pole := MeshInstance3D.new()
-	var cm := CylinderMesh.new(); cm.top_radius = 0.20; cm.bottom_radius = 0.32; cm.height = 8.5
+	var cm := CylinderMesh.new(); cm.top_radius = 0.20; cm.bottom_radius = 0.32; cm.height = 8.5; cm.radial_segments = 8
 	var pm := StandardMaterial3D.new(); pm.albedo_color = Color(0.24, 0.25, 0.28); cm.material = pm
 	pole.mesh = cm; pole.position = pos + Vector3(10.0, 4.25, 10.0)
+	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(pole)
 
 	var orb := MeshInstance3D.new()
-	var sp := SphereMesh.new(); sp.radius = 0.62; sp.height = 1.24
+	var sp := SphereMesh.new(); sp.radius = 0.62; sp.height = 1.24; sp.radial_segments = 12; sp.rings = 8
 	var omat := StandardMaterial3D.new(); omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; omat.albedo_color = col; sp.material = omat
 	orb.mesh = sp; orb.position = pos + Vector3(10.0, 8.8, 10.0)
+	orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(orb)
 
 

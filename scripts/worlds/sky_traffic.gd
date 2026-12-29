@@ -54,6 +54,14 @@ class TrafficShip extends CharacterBody3D:
 			if ps != null:
 				_model = ps.instantiate() as Node3D
 				add_child(_model)
+				for node in _model.find_children("*", "GeometryInstance3D", true, false):
+					(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				for node in _model.find_children("*", "CollisionObject3D", true, false):
+					var co := node as CollisionObject3D
+					co.collision_layer = 0
+					co.collision_mask = 0
+				for node in _model.find_children("*", "RayCast3D", true, false):
+					(node as RayCast3D).enabled = false
 
 	func get_tk_mass_kg() -> float:
 		return mass_kg

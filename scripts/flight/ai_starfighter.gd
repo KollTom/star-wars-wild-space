@@ -56,6 +56,12 @@ func set_target(target: Node3D, bolt_parent: Node) -> void:
 	_bolt_parent = bolt_parent
 
 
+func set_orbit_active(active: bool) -> void:
+	set_physics_process(active)
+	set_process(active)
+	visible = active and not is_dead
+
+
 func get_tk_mass_kg() -> float:
 	return mass_kg
 

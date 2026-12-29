@@ -34,6 +34,8 @@ var _dead: bool = false
 var _wait_timer: float = 0.0
 var _last_damage_source: String = ""
 var _split_active: bool = false
+var _far_tick_accum: float = 0.0
+var _anim_paused_far: bool = false
 
 
 func _ready() -> void:
@@ -98,6 +100,9 @@ func _build_visual() -> void:
 		_telegraph_light.light_energy = 0.0
 		_telegraph_light.visible = false
 		_telegraph_light.omni_range = 3.2
+		_telegraph_light.distance_fade_enabled = true
+		_telegraph_light.distance_fade_begin = 26.0
+		_telegraph_light.distance_fade_length = 12.0
 		_telegraph_light.shadow_enabled = false
 		add_child(_telegraph_light)
 
@@ -152,6 +157,10 @@ func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, src: String) -> vo
 		return
 	_last_damage_source = src
 	_stagger_timer = 0.36
+	_far_tick_accum = 0.0
+	if _anim_paused_far and anim_player != null:
+		anim_player.active = true
+		_anim_paused_far = false
 	_telegraphing = false
 	if _telegraph_light != null:
 		_telegraph_light.light_energy = 0.0
@@ -263,6 +272,19 @@ func _respawn() -> void:
 	_fire_timer = randf_range(1.2, fire_interval)
 
 
+func _get_dist_to_player_or_camera() -> float:
+	if not is_inside_tree():
+		return 0.0
+	var target := get_tree().get_first_node_in_group("player") as Node3D
+	if target == null:
+		var vp := get_viewport()
+		if vp != null:
+			target = vp.get_camera_3d()
+	if target == null:
+		return 0.0
+	return global_position.distance_to(target.global_position)
+
+
 func _physics_process(delta: float) -> void:
 	if _dead:
 		if not is_on_floor():
@@ -270,11 +292,41 @@ func _physics_process(delta: float) -> void:
 			move_and_slide()
 		return
 
+	var dist: float = _get_dist_to_player_or_camera()
+	var is_perturbed: bool = _stagger_timer > 0.0 or _knockback.length_squared() >= 0.0001 or _telegraphing
+	var far_away: bool = dist > 75.0 and not is_perturbed
+	var very_far: bool = dist > 95.0 and not is_perturbed
+
+	if anim_player != null:
+		if very_far and not _anim_paused_far:
+			anim_player.active = false
+			_anim_paused_far = true
+		elif not very_far and _anim_paused_far:
+			anim_player.active = true
+			_anim_paused_far = false
+
+	# Distance-throttle outer-region NPCs (>75m) down to ~5 Hz instead of 60 Hz!
+	if far_away:
+		_far_tick_accum += delta
+		if _far_tick_accum < 0.2:
+			return
+		delta = _far_tick_accum
+		_far_tick_accum = 0.0
+	else:
+		_far_tick_accum = 0.0
+
 	if _stagger_timer > 0.0:
 		_stagger_timer = maxf(0.0, _stagger_timer - delta)
 
 	if role == Role.TRAINING_TURRET:
-		_tick_combat(delta)
+		if not very_far:
+			_tick_combat(delta)
+		return
+
+	# Stationary CANTINA_PATRON idle & grounded fast path: skip move_and_slide()!
+	if role == Role.CANTINA_PATRON and is_on_floor() and not is_perturbed and velocity.length_squared() < 0.0001:
+		if not very_far:
+			_play_anim(&"talk")
 		return
 
 	# Gravity + Knockback decay
@@ -287,7 +339,8 @@ func _physics_process(delta: float) -> void:
 		if (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) and not _waypoints.is_empty():
 			if _wait_timer > 0.0:
 				_wait_timer -= delta
-				_play_anim(&"idle")
+				if not very_far:
+					_play_anim(&"idle")
 			else:
 				var tgt: Vector3 = _waypoints[_wp_idx]
 				var to_wp: Vector3 = tgt - global_position
@@ -300,17 +353,22 @@ func _physics_process(delta: float) -> void:
 					var dir: Vector3 = to_wp.normalized()
 					move_v = dir * spd
 					_face_dir(dir, delta)
-					_play_anim(&"walk")
+					if not very_far:
+						_play_anim(&"walk")
 		elif role == Role.RAIDER_ENEMY:
-			_tick_combat(delta)
+			if not very_far:
+				_tick_combat(delta)
 		else:
-			_play_anim(&"talk" if role == Role.CANTINA_PATRON else &"idle")
+			if not very_far:
+				_play_anim(&"talk" if role == Role.CANTINA_PATRON else &"idle")
 
 	velocity.x = move_v.x + _knockback.x
 	velocity.z = move_v.z + _knockback.z
 	if _knockback.y > 0.2:
 		velocity.y = maxf(velocity.y, _knockback.y)
 		_knockback.y = 0.0
+	if far_away and is_on_floor() and velocity.length_squared() < 0.0001:
+		return
 	move_and_slide()
 
 

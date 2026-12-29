@@ -128,8 +128,6 @@ static func build_virelia_world(parent: Node3D) -> Dictionary:
 	var t_sh := Shader.new()
 	t_sh.code = """
 shader_type spatial;
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 varying vec3 v_wp;
 varying vec3 v_wn;
 float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -137,19 +135,6 @@ float vnoise(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); vec2 u=f*f*(3.0-2.0*f);
 	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),u.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0,1.0)),u.x),u.y); }
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	if (planet_curvature > 0.0) {
-		vec3 cam_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
-		if (cam_pos.y < 275.0) {
-			float d = length(wp.xz - cam_pos.xz);
-			float ex = max(0.0, d - curvature_flat_radius);
-			float fade = 1.0 - smoothstep(245.0, 275.0, cam_pos.y);
-			float drop = min(ex * ex * planet_curvature * fade, 1400.0);
-			if (drop > 0.001) {
-				VERTEX.y -= drop;
-				wp.y -= drop;
-			}
-		}
-	}
 	v_wp = wp;
 	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
@@ -228,7 +213,7 @@ void fragment() {
 			var mi := MeshInstance3D.new()
 			mi.mesh = st.commit(); mi.material_override = terr_mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.extra_cull_margin = 96.0
+			mi.extra_cull_margin = 0.0
 			cn.add_child(mi)
 
 			var sb := StaticBody3D.new(); sb.collision_layer = 1 << 0
@@ -559,5 +544,5 @@ static func _build_nature_cells(root: Node3D, wrap_entries: Array[Dictionary]) -
 				var mmi := MultiMeshInstance3D.new()
 				mmi.multimesh = mm
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mmi.extra_cull_margin = 96.0
+				mmi.extra_cull_margin = 0.0
 				cell.add_child(mmi)

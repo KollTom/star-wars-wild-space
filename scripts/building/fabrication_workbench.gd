@@ -95,6 +95,9 @@ func _build_visual() -> void:
 	light.light_color = Color(1.0, 0.78, 0.42)
 	light.light_energy = 1.6
 	light.omni_range = 5.0
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 26.0
+	light.distance_fade_length = 12.0
 	light.shadow_enabled = false
 	add_child(light)
 
