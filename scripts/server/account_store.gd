@@ -203,9 +203,22 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"xp": 0,
 		"unspent_points": 0,
 		"force_rank": 0,
+		"force_xp": 0,
+		"force_mastery": 0.0,
 		"credits": 250,
 		"resources": HeroStats.default_resources(),
 		"equipped_ship": "yt1300",
+		"selected_capital_ship": "cr90_corvette",
+		"selected_speeder": "speeder_74z",
+		"equipped_grenade": {},
+		"grenade_count": 3,
+		"helmet_chip_toggles": {},
+		"companion_droid_template": "bd7_unit",
+		"weapon_mode": -1,
+		"blueprints": [],
+		"modular_loadouts": {},
+		"equipped_gear": {"weapon": {}, "helmet": {}, "armor": {}},
+		"gear_inventory": [],
 		"planet": "Kessara",
 		"inventory": starter_items,
 		"created_at": int(Time.get_unix_time_from_system()),
@@ -248,6 +261,24 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["force_rank"] = clampi(int(delta["force_rank"]), 0, 4)
 			if delta.has("force_xp"):
 				h["force_xp"] = maxi(0, int(delta["force_xp"]))
+			if delta.has("force_mastery"):
+				h["force_mastery"] = clampf(float(delta["force_mastery"]), 0.0, ForceTraining.MAX_MASTERY)
+			if delta.has("equipped_grenade") and delta["equipped_grenade"] is Dictionary:
+				h["equipped_grenade"] = (delta["equipped_grenade"] as Dictionary).duplicate(true)
+			if delta.has("grenade_count"):
+				h["grenade_count"] = clampi(int(delta["grenade_count"]), 0, 99)
+			if delta.has("helmet_chip_toggles") and delta["helmet_chip_toggles"] is Dictionary:
+				h["helmet_chip_toggles"] = (delta["helmet_chip_toggles"] as Dictionary).duplicate(true)
+			if delta.has("selected_capital_ship"):
+				h["selected_capital_ship"] = str(delta["selected_capital_ship"])
+			if delta.has("selected_speeder"):
+				h["selected_speeder"] = str(delta["selected_speeder"])
+			if delta.has("companion_droid_template"):
+				h["companion_droid_template"] = str(delta["companion_droid_template"])
+			if delta.has("weapon_mode"):
+				h["weapon_mode"] = clampi(int(delta["weapon_mode"]), -1, 2)
+			if delta.has("blueprints") and delta["blueprints"] is Array:
+				h["blueprints"] = (delta["blueprints"] as Array).duplicate(true)
 			if delta.has("active_bounty") and delta["active_bounty"] is Dictionary:
 				h["active_bounty"] = (delta["active_bounty"] as Dictionary).duplicate(true)
 			if delta.has("placed_structures") and delta["placed_structures"] is Dictionary:
@@ -287,13 +318,29 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 	return false
 
 
-func save_blueprint(username: String, bp_dict: Dictionary) -> Dictionary:
+func _find_hero_index(acc: Dictionary, hero_id: String) -> int:
+	if hero_id == "":
+		return -1
+	var heroes: Array = acc.get("heroes", [])
+	for i in heroes.size():
+		if str((heroes[i] as Dictionary).get("hero_id", "")) == hero_id:
+			return i
+	return -1
+
+
+func save_blueprint(username: String, bp_dict: Dictionary, hero_id: String = "") -> Dictionary:
 	var clean_user: String = username.strip_edges().to_lower()
 	var accounts: Dictionary = _data["accounts"]
 	if not accounts.has(clean_user):
 		return {"ok": false, "error": "Account not found"}
 	var acc: Dictionary = accounts[clean_user]
-	var bps: Array = acc.get("blueprints", [])
+	var hidx: int = _find_hero_index(acc, hero_id)
+	var bps: Array
+	if hidx >= 0:
+		var h: Dictionary = acc["heroes"][hidx]
+		bps = (h.get("blueprints", []) as Array).duplicate(true)
+	else:
+		bps = acc.get("blueprints", [])
 	var bp_id: String = str(bp_dict.get("blueprint_id", ""))
 	if bp_id == "":
 		bp_id = "bp_%d_%d" % [int(Time.get_unix_time_from_system()), bps.size() + 1]
@@ -310,30 +357,44 @@ func save_blueprint(username: String, bp_dict: Dictionary) -> Dictionary:
 		if bps.size() >= MAX_BLUEPRINTS:
 			return {"ok": false, "error": "Blueprint limit (%d) reached" % MAX_BLUEPRINTS}
 		bps.append(copy)
-	acc["blueprints"] = bps
+	if hidx >= 0:
+		acc["heroes"][hidx]["blueprints"] = bps
+	else:
+		acc["blueprints"] = bps
 	save_db()
 	return {"ok": true, "blueprint": copy.duplicate(true), "blueprints": bps.duplicate(true), "error": ""}
 
 
-func get_blueprints(username: String) -> Array:
+func get_blueprints(username: String, hero_id: String = "") -> Array:
 	var clean_user: String = username.strip_edges().to_lower()
 	var accounts: Dictionary = _data["accounts"]
 	if not accounts.has(clean_user):
 		return []
 	var acc: Dictionary = accounts[clean_user]
+	var hidx: int = _find_hero_index(acc, hero_id)
+	if hidx >= 0:
+		return ((acc["heroes"][hidx] as Dictionary).get("blueprints", []) as Array).duplicate(true)
 	return (acc.get("blueprints", []) as Array).duplicate(true)
 
 
-func delete_blueprint(username: String, bp_id: String) -> Dictionary:
+func delete_blueprint(username: String, bp_id: String, hero_id: String = "") -> Dictionary:
 	var clean_user: String = username.strip_edges().to_lower()
 	var accounts: Dictionary = _data["accounts"]
 	if not accounts.has(clean_user):
 		return {"ok": false, "error": "Account not found"}
 	var acc: Dictionary = accounts[clean_user]
-	var bps: Array = acc.get("blueprints", [])
+	var hidx: int = _find_hero_index(acc, hero_id)
+	var bps: Array
+	if hidx >= 0:
+		bps = ((acc["heroes"][hidx] as Dictionary).get("blueprints", []) as Array).duplicate(true)
+	else:
+		bps = acc.get("blueprints", [])
 	for i in range(bps.size() - 1, -1, -1):
 		if str((bps[i] as Dictionary).get("blueprint_id", "")) == bp_id:
 			bps.remove_at(i)
-	acc["blueprints"] = bps
+	if hidx >= 0:
+		acc["heroes"][hidx]["blueprints"] = bps
+	else:
+		acc["blueprints"] = bps
 	save_db()
 	return {"ok": true, "blueprints": bps.duplicate(true), "error": ""}

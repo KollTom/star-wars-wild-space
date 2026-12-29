@@ -198,30 +198,41 @@ func send_voice_packet(pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos
 
 
 func save_blueprint(bp_dict: Dictionary) -> void:
+	var hid: String = str(active_hero.get("hero_id", ""))
 	if is_offline_solo or not is_online_coop():
 		var uname: String = str(active_account.get("username", "offline_local"))
 		if not _offline_store.get_heroes(uname).size() > 0:
 			_offline_store.authenticate(uname, "local_solo_key")
-		var res: Dictionary = _offline_store.save_blueprint(uname, bp_dict)
-		blueprints_updated.emit(res.get("blueprints", []), str(res.get("error", "")))
+		var res: Dictionary = _offline_store.save_blueprint(uname, bp_dict, hid)
+		var out_bps: Array = res.get("blueprints", [])
+		if not active_hero.is_empty():
+			active_hero["blueprints"] = out_bps.duplicate(true)
+		blueprints_updated.emit(out_bps, str(res.get("error", "")))
 		return
-	rpc_save_blueprint.rpc_id(1, bp_dict)
+	rpc_save_blueprint.rpc_id(1, bp_dict, hid)
 
 
 func get_blueprints() -> Array:
+	var hid: String = str(active_hero.get("hero_id", ""))
 	if is_offline_solo or not is_online_coop():
 		var uname: String = str(active_account.get("username", "offline_local"))
-		return _offline_store.get_blueprints(uname)
+		return _offline_store.get_blueprints(uname, hid)
+	if hid != "" and active_hero.has("blueprints"):
+		return (active_hero.get("blueprints", []) as Array).duplicate(true)
 	return active_account.get("blueprints", [])
 
 
 func delete_blueprint(bp_id: String) -> void:
+	var hid: String = str(active_hero.get("hero_id", ""))
 	if is_offline_solo or not is_online_coop():
 		var uname: String = str(active_account.get("username", "offline_local"))
-		var res: Dictionary = _offline_store.delete_blueprint(uname, bp_id)
-		blueprints_updated.emit(res.get("blueprints", []), str(res.get("error", "")))
+		var res: Dictionary = _offline_store.delete_blueprint(uname, bp_id, hid)
+		var out_bps: Array = res.get("blueprints", [])
+		if not active_hero.is_empty():
+			active_hero["blueprints"] = out_bps.duplicate(true)
+		blueprints_updated.emit(out_bps, str(res.get("error", "")))
 		return
-	rpc_delete_blueprint.rpc_id(1, bp_id)
+	rpc_delete_blueprint.rpc_id(1, bp_id, hid)
 
 
 func request_claim_ship_seat(ship_id: String, seat_kind: String, seat_idx: int = -1) -> void:
@@ -552,7 +563,7 @@ func rpc_relay_voice(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: boo
 
 
 @rpc("any_peer", "reliable")
-func rpc_save_blueprint(bp_dict: Dictionary) -> void:
+func rpc_save_blueprint(bp_dict: Dictionary, hero_id: String = "") -> void:
 	if not is_server_mode or not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
@@ -560,19 +571,19 @@ func rpc_save_blueprint(bp_dict: Dictionary) -> void:
 		rpc_blueprints_updated.rpc_id(sender, [], "Sign in first")
 		return
 	var uname: String = str(_peer_sessions[sender]["username"])
-	var res: Dictionary = _server_store.save_blueprint(uname, bp_dict)
-	rpc_blueprints_updated.rpc_id(sender, res.get("blueprints", _server_store.get_blueprints(uname)), str(res.get("error", "")))
+	var res: Dictionary = _server_store.save_blueprint(uname, bp_dict, hero_id)
+	rpc_blueprints_updated.rpc_id(sender, res.get("blueprints", _server_store.get_blueprints(uname, hero_id)), str(res.get("error", "")))
 
 
 @rpc("any_peer", "reliable")
-func rpc_delete_blueprint(bp_id: String) -> void:
+func rpc_delete_blueprint(bp_id: String, hero_id: String = "") -> void:
 	if not is_server_mode or not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
 	if not _peer_sessions.has(sender):
 		return
 	var uname: String = str(_peer_sessions[sender]["username"])
-	var res: Dictionary = _server_store.delete_blueprint(uname, bp_id)
+	var res: Dictionary = _server_store.delete_blueprint(uname, bp_id, hero_id)
 	rpc_blueprints_updated.rpc_id(sender, res.get("blueprints", []), str(res.get("error", "")))
 
 
@@ -580,7 +591,9 @@ func rpc_delete_blueprint(bp_id: String) -> void:
 func rpc_blueprints_updated(bps: Array, err: String) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
-	if active_account.has("username"):
+	if not active_hero.is_empty():
+		active_hero["blueprints"] = bps.duplicate(true)
+	elif active_account.has("username"):
 		active_account["blueprints"] = bps
 	blueprints_updated.emit(bps, err)
 

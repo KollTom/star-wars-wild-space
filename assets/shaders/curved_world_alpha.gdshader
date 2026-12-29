@@ -19,11 +19,11 @@ uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 void vertex() {
 	if (curvature_enabled > 0.001 && planet_curvature > 0.0) {
 		vec3 cam_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
-		if (cam_pos.y < 275.0) {
+		if (cam_pos.y < 960.0) {
 			vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 			float dist_xz = length(wp.xz - cam_pos.xz);
 			float excess = max(0.0, dist_xz - curvature_flat_radius);
-			float fade = (1.0 - smoothstep(245.0, 275.0, cam_pos.y)) * curvature_enabled;
+			float fade = (1.0 - smoothstep(790.0, 960.0, cam_pos.y)) * curvature_enabled;
 			float drop = min(excess * excess * planet_curvature * fade, 1400.0);
 			if (drop > 0.001) {
 				vec3 c0 = MODEL_MATRIX[0].xyz;

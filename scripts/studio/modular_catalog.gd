@@ -739,71 +739,232 @@ static func build_part_mesh(style: String) -> Node3D:
 	var root := Node3D.new()
 	if style == "none" or style == "":
 		return root
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = Color(0.24, 0.26, 0.30)
-	metal.metallic = 0.80
-	metal.roughness = 0.32
+
+	var gunmetal := StandardMaterial3D.new()
+	gunmetal.albedo_color = Color(0.24, 0.26, 0.30)
+	gunmetal.metallic = 0.82
+	gunmetal.roughness = 0.32
+
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.56, 0.59, 0.64)
+	steel.metallic = 0.86
+	steel.roughness = 0.24
+
+	var dark_ti := StandardMaterial3D.new()
+	dark_ti.albedo_color = Color(0.11, 0.12, 0.14)
+	dark_ti.metallic = 0.68
+	dark_ti.roughness = 0.44
+
+	var beskar := StandardMaterial3D.new()
+	beskar.albedo_color = Color(0.68, 0.72, 0.78)
+	beskar.metallic = 0.94
+	beskar.roughness = 0.18
+
+	var copper := StandardMaterial3D.new()
+	copper.albedo_color = Color(0.76, 0.46, 0.24)
+	copper.metallic = 0.88
+	copper.roughness = 0.28
+
 	var glow_cyan := StandardMaterial3D.new()
 	glow_cyan.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow_cyan.albedo_color = Color(0.28, 0.88, 1.0)
+	glow_cyan.albedo_color = Color(0.26, 0.90, 1.0)
+
 	var glow_amber := StandardMaterial3D.new()
 	glow_amber.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow_amber.albedo_color = Color(1.0, 0.64, 0.20)
+	glow_amber.albedo_color = Color(1.0, 0.64, 0.18)
+
 	var glow_green := StandardMaterial3D.new()
 	glow_green.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow_green.albedo_color = Color(0.30, 0.92, 0.56)
+	glow_green.albedo_color = Color(0.28, 0.94, 0.56)
+
+	var glass_optic := StandardMaterial3D.new()
+	glass_optic.albedo_color = Color(0.16, 0.72, 0.92, 0.62)
+	glass_optic.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_optic.metallic = 0.18
+	glass_optic.roughness = 0.08
+	glass_optic.emission_enabled = true
+	glass_optic.emission = Color(0.22, 0.82, 1.0)
+	glass_optic.emission_energy_multiplier = 1.6
 
 	match style:
 		"scope":
-			_pbox(root, Vector3(0.032, 0.032, 0.14), Vector3(0, 0.022, 0), metal)
-			_pbox(root, Vector3(0.026, 0.026, 0.020), Vector3(0, 0.022, -0.075), glow_cyan)
+			# Picatinny clamp base + dual ring risers + stepped machined tube + flared bell + lens + turrets
+			_pbox(root, Vector3(0.028, 0.010, 0.105), Vector3(0.0, 0.002, 0.0), dark_ti)
+			for rz in [-0.036, 0.034]:
+				_pbox(root, Vector3(0.030, 0.022, 0.014), Vector3(0.0, 0.014, rz), dark_ti)
+				_ptorus(root, 0.0155, 0.0205, Vector3(0.0, 0.030, rz), Vector3(90.0, 0.0, 0.0), steel)
+			_pcyl(root, 0.0145, 0.0145, 0.140, Vector3(0.0, 0.030, 0.006), Vector3(90.0, 0.0, 0.0), gunmetal)
+			# Rear eyepiece & flared objective bell
+			_pcyl(root, 0.0185, 0.0150, 0.036, Vector3(0.0, 0.030, 0.072), Vector3(90.0, 0.0, 0.0), dark_ti)
+			_pcyl(root, 0.0150, 0.0225, 0.044, Vector3(0.0, 0.030, -0.072), Vector3(90.0, 0.0, 0.0), gunmetal)
+			_ptorus(root, 0.020, 0.0235, Vector3(0.0, 0.030, -0.092), Vector3(90.0, 0.0, 0.0), steel)
+			# Recessed glowing cyan lens
+			_pcyl(root, 0.0185, 0.0185, 0.006, Vector3(0.0, 0.030, -0.090), Vector3(90.0, 0.0, 0.0), glass_optic)
+			# Elevation & windage adjustment turrets
+			_pcyl(root, 0.0075, 0.0085, 0.016, Vector3(0.0, 0.048, 0.0), Vector3.ZERO, copper)
+			_pcyl(root, 0.0075, 0.0085, 0.016, Vector3(0.018, 0.030, 0.0), Vector3(0.0, 0.0, 90.0), copper)
+			_pbox(root, Vector3(0.008, 0.005, 0.024), Vector3(0.0, 0.049, -0.055), glow_cyan)
+
 		"holo_sight":
-			_pbox(root, Vector3(0.036, 0.034, 0.052), Vector3(0, 0.018, 0), metal)
-			_pbox(root, Vector3(0.018, 0.018, 0.008), Vector3(0, 0.024, 0), glow_amber)
+			# Cantilevered rail mount + open protective shroud + holographic emitter + reticle rings
+			_pbox(root, Vector3(0.032, 0.010, 0.068), Vector3(0.0, 0.004, 0.0), dark_ti)
+			_pbox(root, Vector3(0.026, 0.012, 0.038), Vector3(0.0, 0.014, 0.012), gunmetal)
+			# Side protective walls & bevelled top hood
+			for sx in [-0.017, 0.017]:
+				_pbox_rot(root, Vector3(0.0045, 0.030, 0.046), Vector3(sx, 0.026, -0.004), Vector3(0.0, 0.0, -sgn_f(sx) * 10.0), steel)
+			_pbox(root, Vector3(0.032, 0.0045, 0.044), Vector3(0.0, 0.042, -0.004), dark_ti)
+			# Translucent holographic pane + glowing amber dot & ring
+			_pbox_rot(root, Vector3(0.026, 0.024, 0.002), Vector3(0.0, 0.028, -0.008), Vector3(-12.0, 0.0, 0.0), glass_optic)
+			_ptorus(root, 0.006, 0.008, Vector3(0.0, 0.028, -0.008), Vector3(78.0, 0.0, 0.0), glow_amber)
+			_psphere(root, 0.0025, Vector3(0.0, 0.028, -0.008), glow_amber)
+			_pcyl(root, 0.005, 0.005, 0.010, Vector3(0.016, 0.014, 0.018), Vector3(0.0, 0.0, 90.0), copper)
+
 		"barrel_ext":
-			_pbox(root, Vector3(0.028, 0.028, 0.16), Vector3(0, 0, -0.08), metal)
+			# Fluted heavy barrel + ventilated cooling shroud + heat-sink rings + slotted muzzle brake
+			_pcyl(root, 0.0105, 0.0125, 0.220, Vector3(0.0, 0.0, -0.105), Vector3(90.0, 0.0, 0.0), steel)
+			_pcyl(root, 0.0185, 0.0195, 0.125, Vector3(0.0, 0.0, -0.068), Vector3(90.0, 0.0, 0.0), dark_ti)
+			for rz in [-0.020, -0.046, -0.072, -0.098, -0.122]:
+				_ptorus(root, 0.017, 0.0215, Vector3(0.0, 0.0, rz), Vector3(90.0, 0.0, 0.0), gunmetal)
+			# Twin under/over stabilizer rails
+			for sy in [-0.018, 0.018]:
+				_pbox(root, Vector3(0.006, 0.005, 0.165), Vector3(0.0, sy, -0.095), steel)
+			# Slotted heavy muzzle brake + bore glow
+			_pbox(root, Vector3(0.028, 0.024, 0.042), Vector3(0.0, 0.0, -0.205), gunmetal)
+			_ptorus(root, 0.010, 0.0145, Vector3(0.0, 0.0, -0.225), Vector3(90.0, 0.0, 0.0), copper)
+			_pcyl(root, 0.007, 0.007, 0.010, Vector3(0.0, 0.0, -0.224), Vector3(90.0, 0.0, 0.0), glow_cyan)
+
 		"plasma_tip":
-			_pbox(root, Vector3(0.044, 0.044, 0.08), Vector3(0, 0, -0.04), glow_cyan)
+			# Twin magnetic accelerator rails + triple copper induction coils + glowing plasma core
+			_pcyl(root, 0.018, 0.020, 0.036, Vector3(0.0, 0.0, -0.016), Vector3(90.0, 0.0, 0.0), dark_ti)
+			_pcyl(root, 0.0085, 0.0085, 0.125, Vector3(0.0, 0.0, -0.078), Vector3(90.0, 0.0, 0.0), glow_cyan)
+			for rz in [-0.042, -0.072, -0.102]:
+				_ptorus(root, 0.015, 0.020, Vector3(0.0, 0.0, rz), Vector3(90.0, 0.0, 0.0), copper)
+			for sx in [-0.022, 0.022]:
+				_pbox(root, Vector3(0.006, 0.014, 0.135), Vector3(sx, 0.0, -0.082), beskar)
+				_pbox_rot(root, Vector3(0.005, 0.010, 0.042), Vector3(sx * 0.85, 0.0, -0.155), Vector3(0.0, -sgn_f(sx) * 18.0, 0.0), steel)
+			_psphere(root, 0.011, Vector3(0.0, 0.0, -0.132), glow_cyan)
+
 		"crossguard":
-			_pbox(root, Vector3(0.24, 0.032, 0.032), Vector3(0, 0, 0), metal)
-			_pbox(root, Vector3(0.42, 0.016, 0.016), Vector3(0, 0, 0), glow_amber)
+			# Sculpted Beskar emitter collar + angled side-vent quillons + recessed glowing amber blades
+			_pcyl(root, 0.032, 0.028, 0.056, Vector3(0.0, 0.0, 0.0), Vector3.ZERO, beskar)
+			_ptorus(root, 0.026, 0.034, Vector3(0.0, 0.026, 0.0), Vector3.ZERO, copper)
+			for sx in [-1.0, 1.0]:
+				_pbox_rot(root, Vector3(0.092, 0.026, 0.028), Vector3(sx * 0.068, 0.0, 0.0), Vector3(0.0, 0.0, sx * 10.0), dark_ti)
+				_pcyl(root, 0.014, 0.017, 0.038, Vector3(sx * 0.118, 0.009, 0.0), Vector3(0.0, 0.0, sx * 80.0), steel)
+				_pcyl(root, 0.009, 0.009, 0.115, Vector3(sx * 0.180, 0.020, 0.0), Vector3(0.0, 0.0, sx * 80.0), glow_amber)
+
 		"thruster_pod":
-			for sx in [-0.36, 0.36]:
-				_pbox(root, Vector3(0.26, 0.26, 0.72), Vector3(sx, 0, 0), metal)
-				_pbox(root, Vector3(0.18, 0.18, 0.16), Vector3(sx, 0, 0.40), glow_cyan)
+			_build_thruster_pair(root, gunmetal, steel, dark_ti, copper, glow_cyan, 1.0)
+
 		"thruster_pod_amber":
-			for sx in [-0.40, 0.40]:
-				_pbox(root, Vector3(0.30, 0.30, 0.78), Vector3(sx, 0, 0), metal)
-				_pbox(root, Vector3(0.22, 0.22, 0.18), Vector3(sx, 0, 0.42), glow_amber)
+			_build_thruster_pair(root, beskar, gunmetal, dark_ti, copper, glow_amber, 1.12)
+
 		"torp_pod":
-			_pbox(root, Vector3(0.35, 0.35, 1.2), Vector3(0, 0, 0), glow_amber)
+			# Armored twin-tube launcher pod + pylon mount + glowing amber warhead tips + sensor node
+			_pbox(root, Vector3(0.14, 0.18, 0.60), Vector3(0.0, 0.12, 0.0), dark_ti)
+			_pbox(root, Vector3(0.46, 0.24, 1.18), Vector3(0.0, 0.0, 0.0), gunmetal)
+			for sx in [-0.125, 0.125]:
+				_pcyl(root, 0.088, 0.096, 1.24, Vector3(sx, 0.0, 0.0), Vector3(90.0, 0.0, 0.0), steel)
+				_ptorus(root, 0.072, 0.098, Vector3(sx, 0.0, -0.62), Vector3(90.0, 0.0, 0.0), copper)
+				_psphere(root, 0.062, Vector3(sx, 0.0, -0.58), glow_amber)
+				_ptorus(root, 0.072, 0.094, Vector3(sx, 0.0, 0.60), Vector3(90.0, 0.0, 0.0), dark_ti)
+			_pbox(root, Vector3(0.09, 0.08, 0.28), Vector3(0.0, 0.16, -0.34), copper)
+			_psphere(root, 0.036, Vector3(0.0, 0.16, -0.49), glow_cyan)
+
 		"shield_dome":
-			var sm := SphereMesh.new()
-			sm.radius = 0.65
-			sm.height = 1.0
-			sm.material = glow_cyan
-			var mi := MeshInstance3D.new()
-			mi.mesh = sm
-			root.add_child(mi)
+			# Ribbed generator base + 4 stabilizing fins + geodesic dome frame + pulsing cyan core
+			_pcyl(root, 0.68, 0.80, 0.24, Vector3(0.0, 0.02, 0.0), Vector3.ZERO, dark_ti)
+			_ptorus(root, 0.64, 0.72, Vector3(0.0, 0.15, 0.0), Vector3.ZERO, steel)
+			for fi in 4:
+				var fa: float = float(fi) * PI * 0.5
+				var fin := Node3D.new()
+				fin.rotation.y = fa
+				_pbox_rot(fin, Vector3(0.06, 0.42, 0.26), Vector3(0.0, 0.28, -0.52), Vector3(24.0, 0.0, 0.0), gunmetal)
+				root.add_child(fin)
+			_psphere(root, 0.50, Vector3(0.0, 0.34, 0.0), glass_optic)
+			_psphere(root, 0.26, Vector3(0.0, 0.34, 0.0), glow_cyan)
+			_ptorus(root, 0.44, 0.48, Vector3(0.0, 0.34, 0.0), Vector3(90.0, 0.0, 0.0), beskar)
+			_ptorus(root, 0.44, 0.48, Vector3(0.0, 0.34, 0.0), Vector3(90.0, 90.0, 0.0), beskar)
+
 		"turret_pod":
-			_pbox(root, Vector3(0.85, 0.45, 0.85), Vector3(0, 0.1, 0), metal)
-			_pbox(root, Vector3(0.18, 0.14, 1.4), Vector3(0, 0.25, -0.6), metal)
+			# Heavy sloped octagonal cupola + ring gear + twin laser cannons + optical dome
+			_pcyl(root, 0.54, 0.64, 0.16, Vector3(0.0, 0.04, 0.0), Vector3.ZERO, dark_ti)
+			_pcyl(root, 0.42, 0.54, 0.34, Vector3(0.0, 0.28, 0.02), Vector3.ZERO, gunmetal)
+			_pbox(root, Vector3(0.36, 0.16, 0.28), Vector3(0.0, 0.46, 0.08), steel)
+			_psphere(root, 0.10, Vector3(0.0, 0.52, -0.06), glass_optic)
+			for sx in [-0.24, 0.24]:
+				_pcyl(root, 0.052, 0.070, 0.42, Vector3(sx, 0.30, -0.26), Vector3(90.0, 0.0, 0.0), dark_ti)
+				_pcyl(root, 0.036, 0.046, 1.18, Vector3(sx, 0.30, -0.84), Vector3(90.0, 0.0, 0.0), steel)
+				_ptorus(root, 0.036, 0.052, Vector3(sx, 0.30, -1.42), Vector3(90.0, 0.0, 0.0), copper)
+				_psphere(root, 0.028, Vector3(sx, 0.30, -1.44), glow_amber)
+
 		"armor_plate":
-			_pbox(root, Vector3(0.24, 0.28, 0.38), Vector3(0, 0, 0), metal)
+			# Layered Beskar trauma plates + angled deflectors + rivets + undersuit frame
+			_pbox(root, Vector3(0.18, 0.30, 0.44), Vector3(0.0, 0.0, 0.0), dark_ti)
+			_pbox_rot(root, Vector3(0.08, 0.24, 0.38), Vector3(-0.075, 0.02, 0.0), Vector3(0.0, 0.0, 12.0), beskar)
+			_pbox_rot(root, Vector3(0.08, 0.20, 0.28), Vector3(-0.105, -0.04, 0.0), Vector3(0.0, 0.0, -8.0), steel)
+			for rz in [-0.14, 0.0, 0.14]:
+				for ry in [-0.08, 0.08]:
+					_psphere(root, 0.014, Vector3(-0.125, ry, rz), copper)
+			_pbox(root, Vector3(0.03, 0.04, 0.32), Vector3(-0.11, 0.12, 0.0), glow_cyan)
+
 		"jetpack":
-			_pbox(root, Vector3(0.34, 0.42, 0.16), Vector3(0, 0, 0.06), metal)
-			_pbox(root, Vector3(0.10, 0.12, 0.08), Vector3(-0.10, -0.22, 0.06), glow_amber)
-			_pbox(root, Vector3(0.10, 0.12, 0.08), Vector3(0.10, -0.22, 0.06), glow_amber)
+			# Mandalorian twin fuel cylinders + central warhead rocket + sculpted harness + angled thruster bells
+			_pbox(root, Vector3(0.24, 0.28, 0.045), Vector3(0.0, 0.02, 0.02), dark_ti)
+			_pbox(root, Vector3(0.18, 0.20, 0.055), Vector3(0.0, 0.02, 0.015), gunmetal)
+			for sx in [-0.115, 0.115]:
+				_pcyl(root, 0.064, 0.064, 0.38, Vector3(sx, 0.02, 0.085), Vector3.ZERO, beskar)
+				_psphere(root, 0.062, Vector3(sx, 0.21, 0.085), copper)
+				_ptorus(root, 0.058, 0.070, Vector3(sx, 0.04, 0.085), Vector3.ZERO, dark_ti)
+				# Vectored thruster bell nozzle + flame core
+				_pcyl(root, 0.038, 0.064, 0.11, Vector3(sx, -0.21, 0.095), Vector3(-12.0, 0.0, sx * 0.6), gunmetal)
+				_pcyl(root, 0.030, 0.046, 0.08, Vector3(sx, -0.26, 0.105), Vector3(-12.0, 0.0, sx * 0.6), glow_amber)
+			# Center warhead missile tube & nosecone
+			_pcyl(root, 0.046, 0.052, 0.40, Vector3(0.0, 0.08, 0.095), Vector3.ZERO, gunmetal)
+			_pcyl(root, 0.008, 0.046, 0.14, Vector3(0.0, 0.35, 0.095), Vector3.ZERO, copper)
+			_pbox(root, Vector3(0.26, 0.05, 0.04), Vector3(0.0, 0.10, 0.14), steel)
+
 		"antenna":
-			_pbox(root, Vector3(0.02, 0.26, 0.02), Vector3(0, 0.12, 0), metal)
-			_pbox(root, Vector3(0.06, 0.03, 0.04), Vector3(-0.02, 0.25, 0), glow_cyan)
+			# Articulated Mandalorian ear-cap pivot + tapered stalk + binocular viewfinder + holographic lens
+			_pcyl(root, 0.030, 0.034, 0.040, Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 90.0), dark_ti)
+			_pcyl(root, 0.018, 0.022, 0.046, Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 90.0), copper)
+			_pcyl(root, 0.008, 0.012, 0.28, Vector3(0.0, 0.14, 0.0), Vector3.ZERO, beskar)
+			_pbox(root, Vector3(0.095, 0.034, 0.052), Vector3(-0.042, 0.28, -0.010), gunmetal)
+			_pbox(root, Vector3(0.072, 0.016, 0.012), Vector3(-0.048, 0.28, -0.036), glow_cyan)
+			_psphere(root, 0.010, Vector3(-0.086, 0.28, -0.010), glow_amber)
+
 		"core_blue":
-			_pbox(root, Vector3(0.036, 0.036, 0.052), Vector3(0, 0, 0), glow_cyan)
+			_build_energy_core(root, dark_ti, steel, copper, glow_cyan)
 		"core_amber":
-			_pbox(root, Vector3(0.036, 0.036, 0.052), Vector3(0, 0, 0), glow_amber)
+			_build_energy_core(root, dark_ti, steel, copper, glow_amber)
 		"core_green":
-			_pbox(root, Vector3(0.036, 0.036, 0.052), Vector3(0, 0, 0), glow_green)
+			_build_energy_core(root, dark_ti, steel, copper, glow_green)
 	return root
+
+
+static func sgn_f(v: float) -> float:
+	return 1.0 if v >= 0.0 else -1.0
+
+
+static func _build_thruster_pair(root: Node3D, body_mat: Material, trim_mat: Material, dark_mat: Material, copper_mat: Material, glow_mat: Material, sc: float) -> void:
+	_pbox(root, Vector3(0.92 * sc, 0.10 * sc, 0.36 * sc), Vector3(0.0, 0.02, -0.08), dark_mat)
+	for sx in [-0.42 * sc, 0.42 * sc]:
+		_pcyl(root, 0.155 * sc, 0.145 * sc, 0.78 * sc, Vector3(sx, 0.0, 0.0), Vector3(90.0, 0.0, 0.0), body_mat)
+		_ptorus(root, 0.135 * sc, 0.175 * sc, Vector3(sx, 0.0, -0.34 * sc), Vector3(90.0, 0.0, 0.0), trim_mat)
+		_ptorus(root, 0.132 * sc, 0.168 * sc, Vector3(sx, 0.0, 0.05 * sc), Vector3(90.0, 0.0, 0.0), copper_mat)
+		_pcyl(root, 0.132 * sc, 0.165 * sc, 0.20 * sc, Vector3(sx, 0.0, 0.42 * sc), Vector3(90.0, 0.0, 0.0), dark_mat)
+		_pcyl(root, 0.095 * sc, 0.118 * sc, 0.22 * sc, Vector3(sx, 0.0, 0.50 * sc), Vector3(90.0, 0.0, 0.0), glow_mat)
+		_pbox(root, Vector3(0.03 * sc, 0.22 * sc, 0.46 * sc), Vector3(sx, 0.12 * sc, 0.02), trim_mat)
+
+
+static func _build_energy_core(root: Node3D, dark_mat: Material, steel_mat: Material, copper_mat: Material, glow_mat: Material) -> void:
+	_pcyl(root, 0.017, 0.017, 0.068, Vector3(0.0, 0.0, 0.0), Vector3(90.0, 0.0, 0.0), glow_mat)
+	for rz in [-0.034, 0.034]:
+		_pcyl(root, 0.023, 0.023, 0.012, Vector3(0.0, 0.0, rz), Vector3(90.0, 0.0, 0.0), steel_mat)
+	_ptorus(root, 0.017, 0.021, Vector3(0.0, 0.0, 0.0), Vector3(90.0, 0.0, 0.0), copper_mat)
+	for ai in 3:
+		var a: float = float(ai) * TAU / 3.0
+		_pbox(root, Vector3(0.005, 0.005, 0.064), Vector3(cos(a) * 0.021, sin(a) * 0.021, 0.0), dark_mat)
 
 
 static func _pbox(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> void:
@@ -813,4 +974,56 @@ static func _pbox(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> v
 	bm.material = mat
 	mi.mesh = bm
 	mi.position = pos
+	parent.add_child(mi)
+
+
+static func _pbox_rot(parent: Node3D, sz: Vector3, pos: Vector3, rot_deg: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	bm.material = mat
+	mi.mesh = bm
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+
+
+static func _pcyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, rot_deg: Vector3, mat: Material, segs: int = 14) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = segs
+	cm.material = mat
+	mi.mesh = cm
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+
+
+static func _psphere(parent: Node3D, r: float, pos: Vector3, mat: Material, segs: int = 14) -> void:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = segs
+	sm.rings = 8
+	sm.material = mat
+	mi.mesh = sm
+	mi.position = pos
+	parent.add_child(mi)
+
+
+static func _ptorus(parent: Node3D, inner_r: float, outer_r: float, pos: Vector3, rot_deg: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = inner_r
+	tm.outer_radius = outer_r
+	tm.rings = 14
+	tm.ring_segments = 8
+	tm.material = mat
+	mi.mesh = tm
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
 	parent.add_child(mi)

@@ -16,7 +16,7 @@ const SABER_PLUNGE_POS := Vector3(0.02, 0.18, -0.42)
 const SABER_PLUNGE_ROT := Vector3(-48.0, 2.0, -4.0)
 
 const BLASTER_REST_POS := Vector3(0.24, -0.20, -0.44)
-const BLASTER_REST_ROT := Vector3(2.0, 180.0, 0.0)
+const BLASTER_REST_ROT := Vector3(2.0, 0.0, 0.0)
 const BLASTER_ADS_POS := Vector3(0.0, -0.095, -0.38)
 
 var saber: Lightsaber
@@ -82,18 +82,18 @@ func _ready() -> void:
 		add_child(blaster_node)
 		for node in blaster_node.find_children("*", "VisualInstance3D", true, false):
 			(node as VisualInstance3D).layers = 2
-		# Blaster node is rotated 180 deg around Y (barrel points along local +Z, toward world -Z)
+		# blaster_frontier.glb barrel already points along local -Z (forward in Godot!)
 		_blaster_hand_r = _build_gloved_hand(false)
 		_blaster_hand_r.name = "BlasterRightHand1P"
-		_blaster_hand_r.position = Vector3(-0.008, -0.105, -0.055)
-		_blaster_hand_r.rotation_degrees = Vector3(6.0, 180.0, 0.0)
+		_blaster_hand_r.position = Vector3(0.008, -0.068, 0.015)
+		_blaster_hand_r.rotation_degrees = Vector3(12.0, 0.0, 0.0)
 		blaster_node.add_child(_blaster_hand_r)
 
 		_blaster_hand_l = _build_gloved_hand(true)
 		_blaster_hand_l.name = "BlasterLeftBraceHand1P"
-		_blaster_hand_l.position = Vector3(0.042, -0.115, 0.025)
-		_blaster_hand_l.rotation_degrees = Vector3(-8.0, 174.0, -14.0)
-		_blaster_hand_l.scale = Vector3(0.88, 0.88, 0.88)
+		_blaster_hand_l.position = Vector3(-0.014, -0.056, -0.105)
+		_blaster_hand_l.rotation_degrees = Vector3(-18.0, -8.0, 18.0)
+		_blaster_hand_l.scale = Vector3(0.86, 0.86, 0.86)
 		_blaster_hand_l.visible = false
 		blaster_node.add_child(_blaster_hand_l)
 	set_weapon_mode(0)
@@ -211,7 +211,7 @@ func set_weapon_mode(mode: int) -> void:
 	if _blaster_hand_r != null:
 		_blaster_hand_r.visible = (mode == 1)
 	if _blaster_hand_l != null:
-		_blaster_hand_l.visible = (mode == 1)
+		_blaster_hand_l.visible = (mode == 1) and _ads
 	if custom_weapon_node != null:
 		custom_weapon_node.visible = (show_custom_saber or show_custom_blaster) and modular_weapon_root == null
 	if modular_weapon_root != null:
@@ -494,7 +494,7 @@ func update_motion(delta: float, speed: float, on_floor: bool) -> void:
 		var sprint_cant: float = -12.0 if (not _ads and on_floor and speed > 7.2) else 0.0
 		var b_tgt: Vector3 = b_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.075)
 		blaster_node.position = blaster_node.position.lerp(b_tgt, t_b)
-		blaster_node.rotation_degrees = BLASTER_REST_ROT + Vector3(-_blaster_recoil * 14.0, sprint_cant, 0.0)
+		blaster_node.rotation_degrees = BLASTER_REST_ROT + Vector3(_blaster_recoil * 14.0, sprint_cant, 0.0)
 		if _blaster_hand_l != null:
 			_blaster_hand_l.visible = _ads
 

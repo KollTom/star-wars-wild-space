@@ -92,6 +92,14 @@ var _custom_bolt_speed: float = 46.0
 var _custom_ads_fov: float = 64.0
 var _custom_stun_bolts: bool = false
 var _custom_overcharge: bool = false
+var _is_scoped_sniper: bool = false
+var _sniper_zoom_fov: float = 18.0
+var _grapple_claw: Node3D
+var _grapple_cable_mi: MeshInstance3D
+var _grapple_cable_mesh: ImmediateMesh
+var _grapple_launch_t: float = 0.0
+var _grapple_latched: bool = false
+var _grapple_hand_bone: BoneAttachment3D
 var grenade_count: int = 3
 var max_grenades: int = 5
 var equipped_grenade: Dictionary = {"name": "Thermal Detonator", "kind": "thermal", "damage": 76.0, "radius": 8.5, "fuse": 1.8, "impact_fuse": false}
@@ -264,6 +272,7 @@ func _build_rig() -> void:
 				blaster_3p.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 				blaster_3p.visible = false
 				bone_att.add_child(blaster_3p)
+			_grapple_hand_bone = bone_att
 
 	# Camera Rig: HeadPivot -> (SpringArm3D -> Cam3P) + (Cam1P -> FirstPersonRig)
 	head_pivot = Node3D.new()
@@ -368,24 +377,63 @@ func _build_rig() -> void:
 	slide_fx.draw_pass_1 = s_mesh
 	add_child(slide_fx)
 
-	# Grapple tether beam visual
+	# Grapple tether beam visual (kept as fallback) + Mechanical Claw + Braided Tether Cable
 	grapple_beam = MeshInstance3D.new()
 	grapple_beam.top_level = true
 	grapple_beam.visible = false
 	grapple_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var gcyl := CylinderMesh.new()
-	gcyl.top_radius = 0.025
-	gcyl.bottom_radius = 0.025
+	gcyl.top_radius = 0.018
+	gcyl.bottom_radius = 0.018
 	gcyl.height = 1.0
 	var gmat := StandardMaterial3D.new()
 	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	gmat.albedo_color = Color(0.95, 0.78, 0.36)
-	gmat.emission_enabled = true
-	gmat.emission = Color(0.95, 0.72, 0.25)
-	gmat.emission_energy_multiplier = 3.0
+	gmat.albedo_color = Color(0.92, 0.76, 0.38)
 	gcyl.material = gmat
 	grapple_beam.mesh = gcyl
 	add_child(grapple_beam)
+
+	_grapple_claw = Node3D.new()
+	_grapple_claw.name = "GrappleClaw"
+	_grapple_claw.top_level = true
+	_grapple_claw.visible = false
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color(0.32, 0.34, 0.38)
+	cmat.metallic = 0.85
+	cmat.roughness = 0.28
+	var hub := MeshInstance3D.new()
+	var hcyl := CylinderMesh.new()
+	hcyl.top_radius = 0.065; hcyl.bottom_radius = 0.045; hcyl.height = 0.18; hcyl.material = cmat
+	hub.mesh = hcyl; hub.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	_grapple_claw.add_child(hub)
+	var glow_ring := MeshInstance3D.new()
+	var trm := TorusMesh.new()
+	trm.inner_radius = 0.055; trm.outer_radius = 0.085; trm.material = gmat
+	glow_ring.mesh = trm; glow_ring.rotation_degrees = Vector3(90.0, 0.0, 0.0); glow_ring.position = Vector3(0.0, 0.0, 0.07)
+	_grapple_claw.add_child(glow_ring)
+	for pi in 3:
+		var ang: float = float(pi) * TAU / 3.0
+		var prong := MeshInstance3D.new()
+		var pm_b := BoxMesh.new()
+		pm_b.size = Vector3(0.028, 0.028, 0.22); pm_b.material = cmat
+		prong.mesh = pm_b
+		prong.position = Vector3(cos(ang) * 0.095, sin(ang) * 0.095, -0.07)
+		prong.rotation = Vector3(-0.42 * sin(ang), 0.42 * cos(ang), ang)
+		_grapple_claw.add_child(prong)
+	add_child(_grapple_claw)
+
+	_grapple_cable_mesh = ImmediateMesh.new()
+	_grapple_cable_mi = MeshInstance3D.new()
+	_grapple_cable_mi.name = "GrappleCable"
+	_grapple_cable_mi.top_level = true
+	_grapple_cable_mi.visible = false
+	_grapple_cable_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var cab_mat := StandardMaterial3D.new()
+	cab_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cab_mat.albedo_color = Color(0.86, 0.72, 0.40)
+	_grapple_cable_mi.material_override = cab_mat
+	_grapple_cable_mi.mesh = _grapple_cable_mesh
+	add_child(_grapple_cable_mi)
 
 	_apply_camera_mode()
 
@@ -456,14 +504,36 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 	var raw_app: Variant = hero_data.get("appearance", null)
 	var sanitized_app: Dictionary = HeroAppearance.sanitize(raw_app, kyber_id)
 	apply_appearance(sanitized_app, false)
-	if has_force_access():
+	# Restore saved grenades
+	if not stats.equipped_grenade.is_empty():
+		equipped_grenade = stats.equipped_grenade.duplicate(true)
+	grenade_count = clampi(stats.grenade_count, 0, max_grenades)
+	# Restore saved equipped gear (weapon / helmet / armor) without duplicating inventory items
+	for slot in ["helmet", "armor", "weapon"]:
+		var rec: Dictionary = stats.equipped_gear.get(slot, {})
+		if rec.is_empty():
+			continue
+		if rec.has("modular_loadout") and rec["modular_loadout"] is Dictionary:
+			var ml: Dictionary = rec["modular_loadout"]
+			var msd: Dictionary = ModularCatalog.compute_loadout_stats(str(ml.get("category", slot)), str(ml.get("template_id", "")), ml.get("parts", {}), stats.get_attr("int"))
+			_restore_modular_gear(slot, ml, msd)
+		elif rec.has("bp_dict") and rec["bp_dict"] is Dictionary and not (rec["bp_dict"] as Dictionary).is_empty():
+			equip_custom_blueprint(rec["bp_dict"], false)
+	if stats.saved_weapon_mode >= 0 and stats.saved_weapon_mode <= 2:
+		var m_rest: WeaponMode = stats.saved_weapon_mode as WeaponMode
+		if m_rest == WeaponMode.LIGHTSABER and not has_force_access():
+			m_rest = WeaponMode.BLASTER
+		weapon_mode = m_rest
+	elif has_force_access():
 		weapon_mode = WeaponMode.LIGHTSABER
+	else:
+		weapon_mode = WeaponMode.BLASTER
+	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access():
 		if saber_3p != null:
 			saber_3p.set_ignited(true, true)
 		if fp_rig != null:
 			fp_rig.set_saber_ignited(true)
 	else:
-		weapon_mode = WeaponMode.BLASTER
 		if saber_3p != null:
 			saber_3p.set_ignited(false, true)
 		if fp_rig != null:
@@ -474,6 +544,52 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 	_sync_weapon_visibility()
 	_emit_ui_state()
 	_emit_progression_state()
+
+
+func _restore_modular_gear(cat: String, loadout: Dictionary, sd: Dictionary) -> void:
+	match cat:
+		"weapon":
+			var kind: String = str(sd.get("kind", "blaster"))
+			if kind == "lightsaber" and not has_force_access():
+				return
+			_custom_weapon_name = str(loadout.get("name", "Custom Weapon"))
+			_custom_weapon_kind = kind
+			_custom_dps_mult = clampf(maxf(20.0, float(sd.get("dps", 28.0))) / 30.0, 0.75, 3.6)
+			_custom_crit_bonus = float(sd.get("crit_bonus", 0.0))
+			_custom_bolt_speed = maxf(38.0, float(sd.get("bolt_speed", 46.0)))
+			var wm: PackedStringArray = sd.get("weapon_mods", PackedStringArray())
+			_custom_stun_bolts = wm.has("stun")
+			_custom_overcharge = wm.has("overcharge")
+			var parts_d: Dictionary = loadout.get("parts", {})
+			var optic_id: String = str(parts_d.get("optic", "std"))
+			_custom_ads_fov = 34.0 if optic_id == "long_scope" else (52.0 if optic_id == "holo_sight" else 64.0)
+			if _custom_weapon_mesh != null:
+				_custom_weapon_mesh.queue_free(); _custom_weapon_mesh = null
+			if _custom_weapon_root_3p != null:
+				_custom_weapon_root_3p.queue_free(); _custom_weapon_root_3p = null
+			var tid: String = str(loadout.get("template_id", "dl44_pistol"))
+			if model_root != null:
+				var skels := model_root.find_children("*", "Skeleton3D", true, false)
+				if not skels.is_empty():
+					var att_w := (skels[0] as Skeleton3D).get_node_or_null("WeaponSocketAttachment") as BoneAttachment3D
+					if att_w != null:
+						_custom_weapon_root_3p = ModularCatalog.build_assembled_mesh("weapon", tid, parts_d)
+						_custom_weapon_root_3p.name = "ModularWeapon3P"
+						_custom_weapon_root_3p.rotation_degrees = Vector3(90.0, 0.0, 0.0) if kind == "blaster" else Vector3.ZERO
+						for ch in _custom_weapon_root_3p.find_children("*", "VisualInstance3D", true, false):
+							(ch as VisualInstance3D).layers = 1 << 2
+						att_w.add_child(_custom_weapon_root_3p)
+			if fp_rig != null:
+				fp_rig.set_modular_weapon_node(ModularCatalog.build_assembled_mesh("weapon", tid, parts_d), kind, optic_id)
+		"helmet":
+			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
+			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
+		"armor":
+			equipped_gadgets = sd.get("armor_gadgets", PackedStringArray())
+			stats.remove_source("custom_armor")
+			stats.add_modifier("custom_armor", "max_hp", "add", float(sd.get("armor_hp_bonus", 0.0)))
+			_refresh_derived_stats(false)
+			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
 
 
 func has_force_access() -> bool:
@@ -544,6 +660,10 @@ func spend_attribute_point(attr_key: String) -> bool:
 func commit_hero_progress() -> void:
 	if HolonetNet == null:
 		return
+	if stats != null:
+		stats.equipped_grenade = equipped_grenade.duplicate(true)
+		stats.grenade_count = grenade_count
+		stats.saved_weapon_mode = int(weapon_mode)
 	var prog: Dictionary = stats.to_progress_dict()
 	prog["equipped_ship"] = equipped_ship_id
 	HolonetNet.save_hero_progress(prog)
@@ -587,7 +707,15 @@ func spend_stamina(amount: float) -> void:
 
 
 func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
-	global_position = target_pos if target_pos.is_finite() else _spawn_pos
+	var dest: Vector3 = target_pos if target_pos.is_finite() else _spawn_pos
+	if is_inside_tree() and get_world_3d() != null and dest.y < 260.0:
+		var q_g := PhysicsRayQueryParameters3D.create(dest + Vector3(0.0, 18.0, 0.0), dest + Vector3(0.0, -14.0, 0.0), 1 << 0, [get_rid()])
+		var gh: Dictionary = get_world_3d().direct_space_state.intersect_ray(q_g)
+		if not gh.is_empty():
+			var gy: float = (gh["position"] as Vector3).y
+			if dest.y < gy + 0.25:
+				dest.y = gy + 0.25
+	global_position = dest
 	velocity = Vector3.ZERO
 	is_downed = false
 	downed_timer = 0.0
@@ -604,8 +732,12 @@ func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
 	_grapple_cooldown = 0.0
 	_grapple_timer = 0.0
 	_mounted_vehicle = false
-	_gravity_ship = null
+	set_ship_gravity_frame(null)
 	up_direction = Vector3.UP
+	global_basis = Basis(Vector3.UP, _yaw)
+	rotation.x = 0.0
+	rotation.z = 0.0
+	rotation.y = _yaw
 	is_blocking = false
 	is_jetpacking = false
 	_sprint_exhausted = false
@@ -717,14 +849,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			_tk_hold_dist = clampf(_tk_hold_dist - 1.2, 3.2, 22.0)
 			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventMouseButton and is_blocking and weapon_mode == WeaponMode.BLASTER and has_sniper_optic():
+		var mbs := event as InputEventMouseButton
+		if mbs.pressed and mbs.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_sniper_zoom_fov = clampf(_sniper_zoom_fov - 3.5, 9.0, 36.0)
+			get_viewport().set_input_as_handled()
+			return
+		elif mbs.pressed and mbs.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_sniper_zoom_fov = clampf(_sniper_zoom_fov + 3.5, 9.0, 36.0)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var mm := event as InputEventMouseMotion
-		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
-		var sens: float = mouse_sensitivity * g_sens
-		_yaw -= mm.screen_relative.x * sens
-		_pitch = clampf(_pitch - mm.screen_relative.y * sens, deg_to_rad(-75.0), deg_to_rad(56.0))
-		if fp_rig != null:
-			fp_rig.add_sway(mm.screen_relative)
+		apply_look_delta((event as InputEventMouseMotion).screen_relative)
 		return
 
 	if event.is_action_pressed("camera_toggle"):
@@ -1395,27 +1531,56 @@ func try_grapple() -> bool:
 	is_grappling = true
 	_grapple_timer = GRAPPLE_MAX_DURATION
 	_grapple_cooldown = GRAPPLE_COOLDOWN
+	_grapple_launch_t = 0.0
+	_grapple_latched = false
 	spend_stamina(GRAPPLE_STAMINA_COST)
 	double_jump_available = true
 	AudioDirector.play_sfx("grapple_fire", -1.5, 0.04)
+	_update_grapple_beam()
 	return true
+
+
+func apply_look_delta(delta_xy: Vector2) -> void:
+	var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
+	var fov_scale: float = 1.0
+	if _is_scoped_sniper:
+		var sc_cam: Camera3D = get_active_camera()
+		fov_scale = clampf((sc_cam.fov if sc_cam != null else _sniper_zoom_fov) / 76.0, 0.12, 1.0)
+	var sens: float = mouse_sensitivity * g_sens * fov_scale
+	_yaw -= delta_xy.x * sens
+	_pitch = clampf(_pitch - delta_xy.y * sens, deg_to_rad(-88.0), deg_to_rad(88.0))
+	if fp_rig != null:
+		fp_rig.add_sway(delta_xy * fov_scale)
+
+
+func has_sniper_optic() -> bool:
+	return _custom_weapon_kind == "blaster" and _custom_ads_fov <= 40.0
 
 
 func _release_grapple() -> void:
 	is_grappling = false
 	_grapple_timer = 0.0
+	_grapple_launch_t = 0.0
+	_grapple_latched = false
 	if grapple_beam != null:
 		grapple_beam.visible = false
+	if _grapple_claw != null:
+		_grapple_claw.visible = false
+	if _grapple_cable_mi != null:
+		_grapple_cable_mi.visible = false
 
 
 func set_ship_gravity_frame(ship: Node3D) -> void:
 	if ship != null and is_instance_valid(ship):
 		_gravity_ship = ship
 		up_direction = ship.global_basis.y.normalized()
-	elif _gravity_ship != null:
+	else:
 		_gravity_ship = null
 		up_direction = Vector3.UP
 		global_basis = Basis(Vector3.UP, _yaw)
+		rotation.x = 0.0
+		rotation.z = 0.0
+		rotation.y = _yaw
 
 
 func _physics_process(delta: float) -> void:
@@ -1427,6 +1592,8 @@ func _physics_process(delta: float) -> void:
 			_gravity_ship = null
 		up_direction = Vector3.UP
 		if climb_state == ClimbState.NONE:
+			rotation.x = 0.0
+			rotation.z = 0.0
 			rotation.y = _yaw
 
 	# Timers
@@ -1541,21 +1708,26 @@ func _physics_process(delta: float) -> void:
 	if is_grappling:
 		is_climbing = false
 		_grapple_timer -= delta
+		_grapple_launch_t = minf(1.0, _grapple_launch_t + delta / 0.11)
 		if Input.is_action_just_pressed("jump"):
 			_release_grapple()
 			velocity.y = maxf(velocity.y, 7.6)
 		elif Input.is_action_just_pressed("crouch") or _grapple_timer <= 0.0:
 			_release_grapple()
 		else:
+			if _grapple_launch_t >= 0.85 and not _grapple_latched:
+				_grapple_latched = true
+				AudioDirector.play_sfx("saber_clash_hit", -6.0, 0.06, 1.85)
 			var to_anchor: Vector3 = _grapple_point - (global_position + Vector3(0, 1.1, 0))
 			var dist: float = to_anchor.length()
-			if dist < 2.2:
-				_release_grapple()
-				velocity.y = maxf(velocity.y, 5.2)
-				try_ledge_mantle()
-			else:
-				velocity = (to_anchor.normalized() + Vector3(0.0, 0.12, 0.0)).normalized() * GRAPPLE_SPEED
-				_update_grapple_beam()
+			if _grapple_launch_t >= 0.65:
+				if dist < 2.2:
+					_release_grapple()
+					velocity.y = maxf(velocity.y, 5.2)
+					try_ledge_mantle()
+				else:
+					velocity = (to_anchor.normalized() + Vector3(0.0, 0.12, 0.0)).normalized() * GRAPPLE_SPEED
+			_update_grapple_beam()
 	elif is_rolling:
 		is_climbing = false
 		_roll_timer -= delta
@@ -1650,11 +1822,32 @@ func _physics_process(delta: float) -> void:
 						GameEvents.toast_message.emit("Train Force Mastery to 200 (Hero Lvl 2) for Force Double Jump")
 				elif Input.is_action_pressed("jump") and _air_jumps_left <= 0 and jetpack_fuel > 4.0 and equipped_gadgets.has("jetpack"):
 					is_jetpacking = true
-					jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
-					velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
+					var flight_mode: bool = (GameSettings == null or GameSettings.jetpack_flight_mode)
+					if flight_mode:
+						var turbo: bool = Input.is_action_pressed("sprint") and jetpack_fuel > 8.0
+						jetpack_fuel = maxf(0.0, jetpack_fuel - (34.0 if turbo else 24.0) * delta)
+						var cam_jp: Camera3D = get_active_camera()
+						var look_fwd: Vector3 = -cam_jp.global_basis.z if cam_jp != null else -global_basis.z
+						var look_right: Vector3 = cam_jp.global_basis.x if cam_jp != null else global_basis.x
+						var iv_jp: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+						var jp_dir: Vector3 = look_fwd * (1.0 if iv_jp.y <= 0.15 else -0.4) + look_right * (iv_jp.x * 0.72) + Vector3.UP * 0.18
+						if jp_dir.length_squared() < 0.01:
+							jp_dir = Vector3.UP
+						jp_dir = jp_dir.normalized()
+						var jp_spd: float = 25.5 if turbo else 18.0
+						velocity = velocity.lerp(jp_dir * jp_spd, 1.0 - exp(-5.2 * delta))
+						if model_root != null:
+							model_root.rotation.x = lerpf(model_root.rotation.x, deg_to_rad(-24.0), 1.0 - exp(-8.0 * delta))
+					else:
+						jetpack_fuel = maxf(0.0, jetpack_fuel - 30.0 * delta)
+						velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
+						if model_root != null:
+							model_root.rotation.x = lerpf(model_root.rotation.x, 0.0, 1.0 - exp(-10.0 * delta))
 				else:
 					is_jetpacking = false
 					velocity -= up_direction * (GRAVITY * delta)
+					if model_root != null and not is_downed:
+						model_root.rotation.x = lerpf(model_root.rotation.x, 0.0, 1.0 - exp(-10.0 * delta))
 
 	# Stamina drain (sprinting) & delayed regeneration
 	if _stamina_regen_delay > 0.0:
@@ -1741,6 +1934,7 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 					if att_w != null:
 						_custom_weapon_root_3p = ModularCatalog.build_assembled_mesh("weapon", tid, parts_d)
 						_custom_weapon_root_3p.name = "ModularWeapon3P"
+						_custom_weapon_root_3p.rotation_degrees = Vector3(90.0, 0.0, 0.0) if kind == "blaster" else Vector3.ZERO
 						for ch in _custom_weapon_root_3p.find_children("*", "VisualInstance3D", true, false):
 							(ch as VisualInstance3D).layers = 1 << 2
 						att_w.add_child(_custom_weapon_root_3p)
@@ -1774,17 +1968,43 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 				"impact_fuse": bool(sd.get("impact_fuse", false)),
 			}
 			grenade_count = max_grenades
+			if stats != null:
+				stats.equipped_grenade = equipped_grenade.duplicate(true)
+				stats.grenade_count = grenade_count
+				stats.modular_loadouts["grenade"] = loadout.duplicate(true)
+			commit_hero_progress()
 			_emit_ui_state()
 			GameEvents.toast_message.emit("Equipped %s x%d [Press 6]" % [str(equipped_grenade["name"]), grenade_count])
 		"helmet":
 			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
+			if stats != null:
+				stats.modular_loadouts["helmet"] = loadout.duplicate(true)
+				stats.equipped_gear["helmet"] = {
+					"item_id": "mod_hlm_%d" % int(Time.get_unix_time_from_system()),
+					"name": str(loadout.get("name", "Helmet")),
+					"category": "helmet",
+					"modular_loadout": loadout.duplicate(true),
+					"stats_summary": _summarize_gear_stats("helmet", sd),
+				}
+				GameEvents.inventory_changed.emit()
+			commit_hero_progress()
 			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
 			GameEvents.toast_message.emit("Modular helmet '%s' equipped" % str(loadout.get("name", "Helmet")))
 		"armor":
 			equipped_gadgets = sd.get("armor_gadgets", PackedStringArray())
 			stats.remove_source("custom_armor")
 			stats.add_modifier("custom_armor", "max_hp", "add", float(sd.get("armor_hp_bonus", 0.0)))
+			stats.modular_loadouts["armor"] = loadout.duplicate(true)
+			stats.equipped_gear["armor"] = {
+				"item_id": "mod_arm_%d" % int(Time.get_unix_time_from_system()),
+				"name": str(loadout.get("name", "Armor")),
+				"category": "armor",
+				"modular_loadout": loadout.duplicate(true),
+				"stats_summary": _summarize_gear_stats("armor", sd),
+			}
 			_refresh_derived_stats(false)
+			GameEvents.inventory_changed.emit()
+			commit_hero_progress()
 			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
 			GameEvents.toast_message.emit("Modular armor '%s' equipped" % str(loadout.get("name", "Armor")))
 
@@ -2012,8 +2232,8 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 				_custom_weapon_mesh.name = "CustomWeapon3P"
 				_custom_weapon_mesh.mesh = mesh
 				_custom_weapon_mesh.layers = 1 << 2
-				# Custom voxel weapons extend along +Y in grid space; align barrel to match hand socket (-Z/+Y)
-				_custom_weapon_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0) if w_kind == "blaster" else Vector3.ZERO
+				# Custom voxel weapons extend along +Y in grid space; align barrel to match WeaponSocket.R (-Z -> +Y after +90 X)
+				_custom_weapon_mesh.rotation_degrees = Vector3(180.0, 0.0, 0.0) if w_kind == "blaster" else Vector3.ZERO
 				att_w.add_child(_custom_weapon_mesh)
 			if fp_rig != null:
 				fp_rig.set_custom_weapon_mesh(mesh, w_kind)
@@ -2144,18 +2364,59 @@ func _tick_coop_sync(delta: float) -> void:
 
 
 func _update_grapple_beam() -> void:
-	if grapple_beam == null:
-		return
-	grapple_beam.visible = true
-	var start: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
-	var mid: Vector3 = (start + _grapple_point) * 0.5
-	var dist: float = start.distance_to(_grapple_point)
-	grapple_beam.global_position = mid
-	grapple_beam.scale = Vector3(1.0, maxf(0.1, dist), 1.0)
-	var dir: Vector3 = (_grapple_point - start).normalized()
-	if absf(dir.dot(Vector3.UP)) < 0.99:
-		grapple_beam.look_at(_grapple_point, Vector3.UP)
-		grapple_beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+	var start: Vector3
+	if not is_first_person and _grapple_hand_bone != null and is_instance_valid(_grapple_hand_bone):
+		start = _grapple_hand_bone.global_position
+	elif cam_1p != null:
+		start = cam_1p.global_position + cam_1p.global_basis.x * 0.24 - cam_1p.global_basis.y * 0.20 - cam_1p.global_basis.z * 0.36
+	else:
+		start = global_position + Vector3(0.0, 1.25, 0.0)
+	var u: float = clampf(_grapple_launch_t, 0.0, 1.0)
+	var claw_pos: Vector3 = start.lerp(_grapple_point, 1.0 - pow(1.0 - u, 3.0))
+	if _grapple_claw != null:
+		_grapple_claw.visible = true
+		_grapple_claw.global_position = claw_pos
+		if claw_pos.distance_squared_to(start) > 0.01:
+			var fdir: Vector3 = (claw_pos - start).normalized()
+			if absf(fdir.dot(Vector3.UP)) < 0.99:
+				_grapple_claw.look_at(claw_pos + fdir, Vector3.UP)
+	if _grapple_cable_mesh != null and _grapple_cable_mi != null:
+		_grapple_cable_mi.visible = true
+		_grapple_cable_mesh.clear_surfaces()
+		var segs: int = 10
+		var span: Vector3 = claw_pos - start
+		var right_v: Vector3 = span.cross(Vector3.UP)
+		if right_v.length_squared() < 0.001:
+			right_v = Vector3.RIGHT
+		else:
+			right_v = right_v.normalized()
+		var whip_amp: float = (1.0 - u) * 0.28
+		var prev_p: Vector3 = start
+		_grapple_cable_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(1, segs + 1):
+			var t: float = float(i) / float(segs)
+			var pt: Vector3 = start.lerp(claw_pos, t) + right_v * (sin(t * PI * 2.0) * whip_amp) + Vector3.DOWN * ((1.0 - u) * 0.16 * sin(t * PI))
+			var th: Vector3 = right_v * 0.016
+			_grapple_cable_mesh.surface_add_vertex(prev_p - th)
+			_grapple_cable_mesh.surface_add_vertex(prev_p + th)
+			_grapple_cable_mesh.surface_add_vertex(pt + th)
+			_grapple_cable_mesh.surface_add_vertex(prev_p - th)
+			_grapple_cable_mesh.surface_add_vertex(pt + th)
+			_grapple_cable_mesh.surface_add_vertex(pt - th)
+			prev_p = pt
+		_grapple_cable_mesh.surface_end()
+		if grapple_beam != null:
+			grapple_beam.visible = false
+	elif grapple_beam != null:
+		grapple_beam.visible = true
+		var mid: Vector3 = (start + claw_pos) * 0.5
+		var dist: float = start.distance_to(claw_pos)
+		grapple_beam.global_position = mid
+		grapple_beam.scale = Vector3(1.0, maxf(0.1, dist), 1.0)
+		var dir: Vector3 = (claw_pos - start).normalized()
+		if absf(dir.dot(Vector3.UP)) < 0.99:
+			grapple_beam.look_at(claw_pos, Vector3.UP)
+			grapple_beam.rotate_object_local(Vector3.RIGHT, PI * 0.5)
 
 
 func _update_locomotion_anim(h_speed: float, sprinting: bool) -> void:
@@ -2214,14 +2475,32 @@ func _process(delta: float) -> void:
 	var base_fov_3p: float = clampf(base_fov_1p - 8.0, 56.0, 97.0)
 	var target_fov_3p: float = base_fov_3p + (10.0 if is_sliding else (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
 	var target_fov_1p: float = base_fov_1p + (11.0 if is_sliding else (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
-	if is_blocking and weapon_mode == WeaponMode.BLASTER:
+	var want_scope: bool = is_blocking and weapon_mode == WeaponMode.BLASTER and has_sniper_optic() and not studio_open and not is_downed
+	if want_scope:
+		target_fov_3p = _sniper_zoom_fov
+		target_fov_1p = _sniper_zoom_fov
+	elif is_blocking and weapon_mode == WeaponMode.BLASTER:
 		target_fov_3p = minf(base_fov_3p - 14.0, _custom_ads_fov + 4.0)
 		target_fov_1p = minf(base_fov_1p - 18.0, _custom_ads_fov)
-	var t_fov: float = 1.0 - exp(-8.0 * delta)
+	var t_fov: float = 1.0 - exp(-(14.0 if want_scope else 8.0) * delta)
 	if cam_3p != null:
 		cam_3p.fov = lerpf(cam_3p.fov, target_fov_3p, t_fov)
 	if cam_1p != null:
 		cam_1p.fov = lerpf(cam_1p.fov, target_fov_1p, t_fov)
+	if want_scope != _is_scoped_sniper:
+		_is_scoped_sniper = want_scope
+		if fp_rig != null:
+			fp_rig.visible = is_first_person and not _is_scoped_sniper and not _mounted_vehicle
+		if model_root != null and not is_first_person:
+			model_root.visible = not _is_scoped_sniper
+		if not _is_scoped_sniper:
+			GameEvents.sniper_scope_changed.emit(false, 1.0, -1.0)
+	if _is_scoped_sniper:
+		var act_cam: Camera3D = get_active_camera()
+		var z_fov: float = act_cam.fov if act_cam != null else _sniper_zoom_fov
+		var zoom_x: float = 76.0 / maxf(8.0, z_fov)
+		var rng_m: float = get_eye_position().distance_to(get_aim_point(260.0))
+		GameEvents.sniper_scope_changed.emit(true, zoom_x, rng_m)
 
 	_slide_roll_rad = lerpf(_slide_roll_rad, deg_to_rad(6.5) if is_sliding else 0.0, 1.0 - exp(-12.0 * delta))
 	if head_pivot != null:

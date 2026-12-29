@@ -119,7 +119,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Tail Turret", "pos": Vector3(0.0, 8.45, 0.4), "dir": 1},
+			{"label": "Dorsal Tail Turret", "pos": Vector3(0.0, 9.25, 0.4), "dir": 1},
 		],
 		"cabin_bounds": {
 			"min": Vector3(-2.3, 0.24, -2.5),
@@ -155,8 +155,8 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Quad Turret", "pos": Vector3(0.0, 2.95, -0.4), "dir": 1},
-			{"label": "Aft Dorsal Turret", "pos": Vector3(0.0, 2.88, 2.2), "dir": 1},
+			{"label": "Dorsal Quad Turret", "pos": Vector3(0.0, 5.55, -0.4), "dir": 1},
+			{"label": "Aft Dorsal Turret", "pos": Vector3(0.0, 5.45, 2.2), "dir": 1},
 		],
 		"cabin_bounds": {
 			"min": Vector3(-3.45, 0.24, -5.1),
@@ -195,7 +195,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Gunner Turret", "pos": Vector3(0.0, 3.45, -0.2), "dir": 1},
+			{"label": "Dorsal Gunner Turret", "pos": Vector3(0.0, 3.85, -0.2), "dir": 1},
 		],
 		"cabin_bounds": {
 			"min": Vector3(-1.8, 0.24, -2.9),
@@ -230,7 +230,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Pulse Turret", "pos": Vector3(0.0, 3.55, 0.4), "dir": 1},
+			{"label": "Dorsal Pulse Turret", "pos": Vector3(0.0, 4.55, 0.4), "dir": 1},
 		],
 		"cabin_bounds": {
 			"min": Vector3(-2.0, 0.24, -2.9),
@@ -297,9 +297,9 @@ const SHIPS: Dictionary = {
 		},
 		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
-			{"label": "Dorsal Dual Turbolaser", "pos": Vector3(0.0, 13.8, -14.0), "dir": 1},
-			{"label": "Aft Defense Battery", "pos": Vector3(0.0, 13.2, 18.0), "dir": 1},
-			{"label": "Forward Prow Turbolaser", "pos": Vector3(0.0, 12.6, -42.0), "dir": 1},
+			{"label": "Dorsal Dual Turbolaser", "pos": Vector3(0.0, 17.55, -14.0), "dir": 1},
+			{"label": "Aft Defense Battery", "pos": Vector3(0.0, 17.35, 6.0), "dir": 1},
+			{"label": "Forward Prow Turbolaser", "pos": Vector3(0.0, 17.35, -36.0), "dir": 1},
 		],
 		"hull": 1400.0,
 		"shields": 1000.0,
@@ -353,9 +353,9 @@ const SHIPS: Dictionary = {
 		},
 		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
-			{"label": "Port Forward Battery", "pos": Vector3(-21.0, 12.4, -12.0), "dir": 1},
-			{"label": "Starboard Forward Battery", "pos": Vector3(21.0, 12.4, -12.0), "dir": 1},
-			{"label": "Dorsal Spine Turbolaser", "pos": Vector3(0.0, 14.0, 8.0), "dir": 1},
+			{"label": "Port Forward Battery", "pos": Vector3(-21.0, 23.45, -12.0), "dir": 1},
+			{"label": "Starboard Forward Battery", "pos": Vector3(21.0, 23.45, -12.0), "dir": 1},
+			{"label": "Dorsal Spine Turbolaser", "pos": Vector3(0.0, 23.60, 8.0), "dir": 1},
 		],
 		"hull": 2600.0,
 		"shields": 1900.0,
@@ -409,9 +409,9 @@ const SHIPS: Dictionary = {
 		},
 		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
-			{"label": "Port Deck Turbolaser I", "pos": Vector3(-26.0, 16.0, 10.0), "dir": 1},
-			{"label": "Starboard Deck Turbolaser I", "pos": Vector3(26.0, 16.0, 10.0), "dir": 1},
-			{"label": "Dorsal Heavy Battery", "pos": Vector3(0.0, 17.2, -16.0), "dir": 1},
+			{"label": "Port Deck Turbolaser I", "pos": Vector3(-26.0, 35.40, 10.0), "dir": 1},
+			{"label": "Starboard Deck Turbolaser I", "pos": Vector3(26.0, 35.40, 10.0), "dir": 1},
+			{"label": "Dorsal Heavy Battery", "pos": Vector3(0.0, 35.60, -16.0), "dir": 1},
 		],
 		"hull": 5600.0,
 		"shields": 4400.0,

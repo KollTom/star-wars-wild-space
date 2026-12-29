@@ -28,6 +28,7 @@ var _mouse_roll_chk: CheckBox
 var _auto_bank_chk: CheckBox
 var _ground_sens_slider: HSlider
 var _ground_sens_lbl: Label
+var _jetpack_flight_chk: CheckBox
 var _dev_mode_chk: CheckBox
 
 # Keybindings tab
@@ -257,6 +258,9 @@ func _build_controls_tab() -> void:
 	_ground_sens_lbl = gs_row[1]
 	_ground_sens_slider.value_changed.connect(_on_changed)
 
+	_jetpack_flight_chk = _make_checkbox("Jetpack flight mode (off = vertical hover)", COL_INK)
+	v.add_child(_jetpack_flight_chk)
+
 	v.add_child(_section_label("Developer"))
 	_dev_mode_chk = _make_checkbox("Enable developer mode (cheats on F9)", COL_ACCENT)
 	v.add_child(_dev_mode_chk)
@@ -458,6 +462,7 @@ func sync_from_settings() -> void:
 	_invert_y_chk.button_pressed = GameSettings.flight_invert_y
 	_auto_bank_chk.button_pressed = GameSettings.flight_auto_bank
 	_ground_sens_slider.value = GameSettings.ground_sensitivity
+	_jetpack_flight_chk.button_pressed = GameSettings.jetpack_flight_mode
 	_dev_mode_chk.button_pressed = GameSettings.dev_mode
 	_fov_slider.value = GameSettings.fov_deg
 	_head_bob_chk.button_pressed = GameSettings.fp_head_bob
@@ -523,6 +528,7 @@ func _apply_and_save() -> void:
 	GameSettings.flight_invert_y = _invert_y_chk.button_pressed
 	GameSettings.flight_auto_bank = _auto_bank_chk.button_pressed
 	GameSettings.ground_sensitivity = _ground_sens_slider.value
+	GameSettings.jetpack_flight_mode = _jetpack_flight_chk.button_pressed
 	GameSettings.dev_mode = _dev_mode_chk.button_pressed
 	if not GameSettings.dev_mode:
 		GameSettings.dev_unlock_all = false

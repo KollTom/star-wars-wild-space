@@ -71,7 +71,7 @@ func _ready() -> void:
 	_gun_cam.fov = 74.0
 	_gun_cam.near = 0.1
 	_gun_cam.far = 2200.0
-	_gun_cam.position = Vector3(0.0, 0.55 * float(hemisphere_dir), 0.42)
+	_gun_cam.position = Vector3(0.0, 0.92 * float(hemisphere_dir), 0.42)
 	_pitch_pivot.add_child(_gun_cam)
 	_apply_aim_angles()
 
@@ -85,7 +85,7 @@ func configure(idx: int, spec: Dictionary) -> void:
 	if _pitch_pivot != null:
 		_pitch_pivot.position = Vector3(0.0, 0.28 * float(hemisphere_dir), 0.0)
 	if _gun_cam != null:
-		_gun_cam.position = Vector3(0.0, 0.55 * float(hemisphere_dir), 0.42)
+		_gun_cam.position = Vector3(0.0, 0.92 * float(hemisphere_dir), 0.42)
 	_apply_aim_angles()
 
 

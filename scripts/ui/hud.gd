@@ -70,6 +70,14 @@ var _chip_enabled: Dictionary = {
 }
 var _helmet_wheel: HelmetAbilityWheel
 var _wheel_open: bool = false
+var _weapon_wheel: WeaponWheel
+var _weapon_wheel_open: bool = false
+var _swap_hold_t: float = 0.0
+var _swap_held: bool = false
+var _sniper_scope_layer: Control
+var _sniper_scope_active: bool = false
+var _sniper_scope_zoom: float = 1.0
+var _sniper_scope_range: float = -1.0
 var _grenade_lbl: Label
 var _armor_gadgets: PackedStringArray = PackedStringArray()
 var _pulse_reveal_timer: float = 0.0
@@ -131,6 +139,7 @@ func _ready() -> void:
 	GameEvents.bounty_updated.connect(_on_bounty_updated)
 	GameEvents.build_mode_changed.connect(_on_build_mode_changed)
 	GameEvents.player_death_state_changed.connect(_on_player_death_state_changed)
+	GameEvents.sniper_scope_changed.connect(_on_sniper_scope_changed)
 
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -138,6 +147,10 @@ func _ready() -> void:
 
 func set_hero(hero: HeroController) -> void:
 	_hero_ref = hero
+	if hero != null and hero.stats != null and not hero.stats.helmet_chip_toggles.is_empty():
+		for cid in hero.stats.helmet_chip_toggles.keys():
+			_chip_enabled[str(cid)] = bool(hero.stats.helmet_chip_toggles[cid])
+		_refresh_chip_visibility()
 
 
 func set_location_label(loc_text: String) -> void:
@@ -691,6 +704,19 @@ func _build_ui() -> void:
 	_helmet_wheel.ability_toggled.connect(_on_helmet_ability_toggled)
 	_root.add_child(_helmet_wheel)
 
+	_weapon_wheel = WeaponWheel.new()
+	_weapon_wheel.name = "WeaponWheel"
+	_weapon_wheel.weapon_selected.connect(_on_weapon_wheel_selected)
+	_root.add_child(_weapon_wheel)
+
+	_sniper_scope_layer = Control.new()
+	_sniper_scope_layer.name = "SniperScopeOverlay"
+	_sniper_scope_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_sniper_scope_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sniper_scope_layer.visible = false
+	_sniper_scope_layer.draw.connect(_draw_sniper_scope)
+	_root.add_child(_sniper_scope_layer)
+
 	# Full-screen Death Overlay ("DEFEATED" + live countdown)
 	_death_overlay = ColorRect.new()
 	_death_overlay.name = "DeathOverlay"
@@ -958,6 +984,24 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_released("helmet_wheel") and _wheel_open:
 		_close_helmet_wheel(true)
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("weapon_wheel") and not event.is_echo() and not _paused and not _sheet_open:
+		if _hero_ref != null and _hero_ref.studio_open:
+			return
+		_open_weapon_wheel()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_released("weapon_wheel") and _weapon_wheel_open:
+		_close_weapon_wheel(true)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("weapon_swap") and not event.is_echo() and not _paused and not _sheet_open:
+		if _hero_ref != null and _hero_ref.studio_open:
+			return
+		_swap_held = true
+		_swap_hold_t = 0.0
+	elif event.is_action_released("weapon_swap"):
+		_swap_held = false
+		if _weapon_wheel_open:
+			_close_weapon_wheel(true)
+			get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("galaxy_map") and not _paused and not _sheet_open:
 		if _hero_ref != null and _hero_ref.studio_open:
 			return
@@ -1336,9 +1380,103 @@ func _close_helmet_wheel(commit_hovered: bool = true) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func _open_weapon_wheel() -> void:
+	if _weapon_wheel == null or _hero_ref == null:
+		return
+	_weapon_wheel_open = true
+	_hero_ref.studio_open = true
+	var kcol := Color(0.32, 0.80, 1.0)
+	if _hero_ref.saber_3p != null:
+		kcol = _hero_ref.saber_3p.blade_color
+	var gname: String = str(_hero_ref.equipped_grenade.get("name", "Thermal"))
+	_weapon_wheel.open_wheel(_hero_ref.has_force_access(), int(_hero_ref.weapon_mode), _hero_ref._custom_weapon_name, gname, _hero_ref.grenade_count, kcol)
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_weapon_wheel(commit_hovered: bool = true) -> void:
+	_weapon_wheel_open = false
+	if _weapon_wheel != null:
+		_weapon_wheel.close_wheel(commit_hovered)
+	if _hero_ref != null and not _sheet_open and not _wheel_open:
+		_hero_ref.studio_open = false
+	if not DisplayServer.get_name().begins_with("headless") and not _paused and not _sheet_open and not _wheel_open:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _on_weapon_wheel_selected(action_id: String) -> void:
+	if _hero_ref == null:
+		return
+	match action_id:
+		"lightsaber":
+			_hero_ref.switch_weapon(HeroController.WeaponMode.LIGHTSABER)
+		"blaster":
+			_hero_ref.switch_weapon(HeroController.WeaponMode.BLASTER)
+		"unarmed":
+			_hero_ref.switch_weapon(HeroController.WeaponMode.UNARMED)
+		"grenade":
+			_hero_ref.try_throw_grenade()
+
+
+func _on_sniper_scope_changed(active: bool, zoom_x: float, range_m: float) -> void:
+	_sniper_scope_active = active
+	_sniper_scope_zoom = zoom_x
+	_sniper_scope_range = range_m
+	if _sniper_scope_layer != null:
+		_sniper_scope_layer.visible = active
+		if active:
+			_sniper_scope_layer.queue_redraw()
+	if _crosshair != null:
+		_crosshair.visible = not active
+
+
+func _draw_sniper_scope() -> void:
+	if _sniper_scope_layer == null or not _sniper_scope_active:
+		return
+	var sz: Vector2 = _sniper_scope_layer.size
+	var ctr: Vector2 = sz * 0.5
+	var rad: float = minf(sz.x, sz.y) * 0.43
+	# Crisp dark optical aperture mask built as outer ring polygon band + top/bottom/side shutters
+	var mask_col := Color(0.015, 0.018, 0.024, 0.96)
+	var segs: int = 64
+	var outer_r: float = maxf(sz.x, sz.y) * 0.95
+	for i in segs:
+		var a0: float = float(i) / float(segs) * TAU
+		var a1: float = float(i + 1) / float(segs) * TAU
+		var p_in0 := ctr + Vector2(cos(a0), sin(a0)) * rad
+		var p_in1 := ctr + Vector2(cos(a1), sin(a1)) * rad
+		var p_out0 := ctr + Vector2(cos(a0), sin(a0)) * outer_r
+		var p_out1 := ctr + Vector2(cos(a1), sin(a1)) * outer_r
+		_sniper_scope_layer.draw_colored_polygon(PackedVector2Array([p_in0, p_out0, p_out1, p_in1]), mask_col)
+	# Subtle lens bevel rings & precision mil-dot crosshair
+	var cyan_s := Color(0.28, 0.88, 1.0, 0.62)
+	_sniper_scope_layer.draw_arc(ctr, rad, 0.0, TAU, 64, Color(0.88, 0.61, 0.24, 0.72), 2.4)
+	_sniper_scope_layer.draw_arc(ctr, rad - 10.0, 0.0, TAU, 64, cyan_s, 1.2)
+	_sniper_scope_layer.draw_line(ctr + Vector2(-rad + 14.0, 0.0), ctr + Vector2(rad - 14.0, 0.0), Color(0.18, 0.92, 0.98, 0.78), 1.2)
+	_sniper_scope_layer.draw_line(ctr + Vector2(0.0, -rad + 14.0), ctr + Vector2(0.0, rad - 14.0), Color(0.18, 0.92, 0.98, 0.78), 1.2)
+	for step in [26.0, 52.0, 78.0, 110.0, 148.0]:
+		var tk: float = 8.0 if int(step) % 52 == 0 else 4.5
+		_sniper_scope_layer.draw_line(ctr + Vector2(step, -tk), ctr + Vector2(step, tk), COL_ACCENT, 1.3)
+		_sniper_scope_layer.draw_line(ctr + Vector2(-step, -tk), ctr + Vector2(-step, tk), COL_ACCENT, 1.3)
+		_sniper_scope_layer.draw_line(ctr + Vector2(-tk, step), ctr + Vector2(tk, step), COL_ACCENT, 1.3)
+		_sniper_scope_layer.draw_line(ctr + Vector2(-tk, -step * 0.75), ctr + Vector2(tk, -step * 0.75), cyan_s, 1.1)
+	_sniper_scope_layer.draw_circle(ctr, 2.4, Color(1.0, 0.36, 0.24, 0.95))
+	var font: Font = ThemeDB.fallback_font
+	if font != null:
+		var ztxt: String = "OPTICS %.1fx  [Scroll Zoom]" % _sniper_scope_zoom
+		var zsz: Vector2 = font.get_string_size(ztxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+		_sniper_scope_layer.draw_string(font, ctr + Vector2(-zsz.x * 0.5, rad - 22.0), ztxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_ACCENT)
+		if _sniper_scope_range >= 0.0:
+			var rtxt: String = "RNG %.0fm" % _sniper_scope_range
+			_sniper_scope_layer.draw_string(font, ctr + Vector2(38.0, -10.0), rtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.50, 0.96, 0.66))
+
+
 func _on_helmet_ability_toggled(chip_id: String, enabled: bool) -> void:
 	_chip_enabled[chip_id] = enabled
 	_refresh_chip_visibility()
+	if _hero_ref != null and _hero_ref.stats != null:
+		_hero_ref.stats.helmet_chip_toggles = _chip_enabled.duplicate(true)
+		_hero_ref.commit_hero_progress()
 	var nice_name: String = chip_id.replace("threat_tracker", "Tactical Tracker").replace("thermal_xray", "Thermal X-Ray").replace("rangefinder", "Rangefinder").replace("minimap", "Holo Minimap").replace("weakspot", "Weakspot Scan")
 	GameEvents.toast_message.emit("%s: %s" % [nice_name, "ON" if enabled else "OFF"])
 
@@ -1614,6 +1752,10 @@ func _on_player_death_state_changed(is_dead: bool, timer_sec: float, is_coop: bo
 
 
 func _process(delta: float) -> void:
+	if _swap_held and not _weapon_wheel_open and not _paused and not _sheet_open:
+		_swap_hold_t += delta
+		if _swap_hold_t >= 0.18:
+			_open_weapon_wheel()
 	_fps_label.text = "%d fps" % Engine.get_frames_per_second()
 	if _death_overlay != null and _death_overlay.visible:
 		_death_timer = maxf(0.0, _death_timer - delta)

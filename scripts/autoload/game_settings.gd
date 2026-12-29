@@ -38,6 +38,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Combat",   "action": "gadget_cloak",    "label": "Thermal cloak"},
 	{"group": "Ship & UI","action": "camera_toggle",   "label": "Toggle 1P / 3P camera"},
 	{"group": "Ship & UI","action": "helmet_wheel",    "label": "Helmet ability wheel (hold)"},
+	{"group": "Ship & UI","action": "weapon_wheel",    "label": "Weapon wheel (hold)"},
 	{"group": "Ship & UI","action": "galaxy_map",      "label": "Galaxy / Surface map"},
 	{"group": "Ship & UI","action": "inventory",       "label": "Inventory"},
 	{"group": "Ship & UI","action": "character_sheet", "label": "Character sheet"},
@@ -54,6 +55,7 @@ var flight_invert_y: bool = false
 var flight_auto_bank: bool = true
 var flight_mouse_roll: bool = true
 var ground_sensitivity: float = 1.0
+var jetpack_flight_mode: bool = true
 var prefer_first_person: bool = true
 var fp_head_bob: bool = true
 var fov_deg: float = 76.0
@@ -103,6 +105,7 @@ func reset_defaults() -> void:
 	flight_auto_bank = true
 	flight_mouse_roll = true
 	ground_sensitivity = 1.0
+	jetpack_flight_mode = true
 	prefer_first_person = true
 	fp_head_bob = true
 	fov_deg = 76.0
@@ -306,6 +309,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("flight", "auto_bank", flight_auto_bank)
 	cfg.set_value("flight", "mouse_roll", flight_mouse_roll)
 	cfg.set_value("ground", "sensitivity", clampf(ground_sensitivity, 0.25, 3.0))
+	cfg.set_value("ground", "jetpack_flight_mode", jetpack_flight_mode)
 	cfg.set_value("camera", "first_person", prefer_first_person)
 	cfg.set_value("camera", "fp_head_bob", fp_head_bob)
 	cfg.set_value("camera", "fov_deg", clampf(fov_deg, 65.0, 105.0))
@@ -338,6 +342,7 @@ func load_settings(path: String = DEFAULT_PATH) -> bool:
 	flight_auto_bank = bool(cfg.get_value("flight", "auto_bank", true))
 	flight_mouse_roll = bool(cfg.get_value("flight", "mouse_roll", true))
 	ground_sensitivity = clampf(float(cfg.get_value("ground", "sensitivity", 1.0)), 0.25, 3.0)
+	jetpack_flight_mode = bool(cfg.get_value("ground", "jetpack_flight_mode", true))
 	prefer_first_person = bool(cfg.get_value("camera", "first_person", true))
 	fp_head_bob = bool(cfg.get_value("camera", "fp_head_bob", true))
 	fov_deg = clampf(float(cfg.get_value("camera", "fov_deg", 76.0)), 65.0, 105.0)

@@ -117,6 +117,7 @@ func run_all() -> void:
 		"test_batch6_curvature_keybinds_waypoints_and_turret_zoom",
 		"test_batch6_crash_pool_mp_sync_and_post_death_torpedo_lock",
 		"test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel",
+		"test_batch7_fixes_and_features",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -3325,6 +3326,144 @@ func test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel() -> bool:
 
 	var hud_scr := load("res://scripts/ui/hud.gd") as GDScript
 	assert_eq(float(hud_scr.get("XRAY_MAX_RANGE")), 38.0, "X-Ray wall tracking capped at 38m")
+	await process_frame
+	return true
+
+
+func test_batch7_fixes_and_features() -> bool:
+	# 1. Item #3: All curvature shaders raised above ATMO_SWAP_DOWN_Y (820m)
+	for sp in [
+		"res://assets/shaders/curved_world_pbr.gdshader",
+		"res://assets/shaders/curved_world_pbr_ds.gdshader",
+		"res://assets/shaders/curved_world_alpha.gdshader",
+		"res://assets/shaders/stylized_pbr.gdshader",
+		"res://assets/shaders/lava_river.gdshader",
+		"res://assets/shaders/water_pool.gdshader",
+		"res://assets/shaders/wind_cloth.gdshader",
+		"res://assets/shaders/hologram_crt.gdshader",
+		"res://assets/shaders/sunbeam_godray.gdshader",
+	]:
+		var f := FileAccess.open(sp, FileAccess.READ)
+		assert_true(f != null, "shader exists: %s" % sp)
+		var txt: String = f.get_as_text() if f != null else ""
+		if f != null:
+			f.close()
+		assert_true(txt.contains("960.0"), "%s curves immediately upon atmosphere entry (<960m)" % sp.get_file())
+
+	# 2. Item #4: All 16 Studio modifier meshes are multi-part detailed assemblies (not single boxes)
+	var mcat := load("res://scripts/studio/modular_catalog.gd") as GDScript
+	for st in ["scope", "holo_sight", "barrel_ext", "plasma_tip", "crossguard", "thruster_pod", "thruster_pod_amber", "torp_pod", "shield_dome", "turret_pod", "armor_plate", "jetpack", "antenna", "core_blue", "core_amber", "core_green"]:
+		var pn := mcat.call("build_part_mesh", st) as Node3D
+		assert_true(pn != null and pn.get_child_count() >= 5, "modifier '%s' has detailed multi-part geometry (>=5 parts, got %d)" % [st, pn.get_child_count() if pn != null else 0])
+		if pn != null:
+			pn.queue_free()
+
+	# 3. Item #5: Jetpack flight mode default = true & persists in settings
+	var gset: Node = root.get_node_or_null("GameSettings")
+	assert_true(gset != null and bool(gset.get("jetpack_flight_mode")), "jetpack_flight_mode defaults to true (flying mode)")
+	if gset != null:
+		var orig_jp: bool = bool(gset.get("jetpack_flight_mode"))
+		gset.set("jetpack_flight_mode", false)
+		assert_eq(bool(gset.get("jetpack_flight_mode")), false, "jetpack_flight_mode toggleable to hover mode")
+		gset.set("jetpack_flight_mode", orig_jp)
+
+	# 4. Item #7: WeaponWheel 4-sector selection & Force gating
+	var wwheel_scr := load("res://scripts/ui/weapon_wheel.gd") as GDScript
+	var ww := wwheel_scr.new() as Control
+	root.add_child(ww)
+	var picked_ids: Array[String] = []
+	ww.connect("weapon_selected", func(aid: String) -> void: picked_ids.append(aid))
+	ww.call("open_wheel", true, 0, "DLT-19X", "Thermal", 3)
+	ww.call("set_hovered_index", 1)
+	assert_eq(str(ww.call("close_wheel", true)), "blaster", "WeaponWheel selects blaster sector")
+	ww.call("open_wheel", false, 1, "DL-44", "Thermal", 3)
+	ww.call("set_hovered_index", 0)
+	assert_eq(str(ww.call("close_wheel", true)), "", "WeaponWheel blocks lightsaber when non-Force")
+	ww.queue_free()
+
+	# 5. Item #11: 1P blaster points forward (Y=0, not 180)
+	var fp_scr := load("res://scripts/player/first_person_rig.gd") as GDScript
+	var br: Vector3 = fp_scr.get("BLASTER_REST_ROT")
+	assert_true(absf(br.y) < 1.0, "1P BLASTER_REST_ROT faces forward (Y=0, got %.1f)" % br.y)
+
+	# 6. Items #6, #8, #9, #12: Hero gravity reset, grapple claw/cable, sniper optic & look straight up
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	hero.rotation = Vector3(0.45, 0.2, 0.72)
+	hero.call("respawn_at_start", Vector3(0.0, 2.0, 0.0))
+	assert_true(absf(hero.rotation.x) < 0.001 and absf(hero.rotation.z) < 0.001, "respawn resets ship gravity tilt cleanly")
+	assert_true(hero.get("_grapple_claw") != null and hero.get("_grapple_cable_mesh") != null, "hero has grapple claw + cable mesh")
+	hero.set("_custom_weapon_kind", "blaster")
+	hero.set("_custom_ads_fov", 34.0)
+	assert_true(bool(hero.call("has_sniper_optic")), "scoped blaster enables real sniper optic mode")
+	# Verify full ±88° vertical look range (bypassing headless MOUSE_MODE_CAPTURED limit)
+	hero.call("apply_look_delta", Vector2(0.0, -9000.0))
+	assert_true(rad_to_deg(float(hero.get("_pitch"))) >= 87.5, "hero can look nearly straight up (got %.1f deg)" % rad_to_deg(float(hero.get("_pitch"))))
+	hero.call("apply_look_delta", Vector2(0.0, 18000.0))
+	assert_true(rad_to_deg(float(hero.get("_pitch"))) <= -87.5, "hero can look nearly straight down (got %.1f deg)" % rad_to_deg(float(hero.get("_pitch"))))
+	hero.queue_free()
+
+	# 7. Item #14: All turret seats sit cleanly above ship GLB topY
+	var scat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	var expected_tops := {
+		"cr90_corvette": 17.0,
+		"arquitens_cruiser": 22.6,
+		"venator_destroyer": 34.4,
+		"yt1300": 5.0,
+		"firespray": 8.62,
+		"uwing": 3.16,
+		"wildspace_custom": 3.96,
+	}
+	for sid in expected_tops.keys():
+		var spec: Dictionary = scat.call("get_spec", sid)
+		var top_y: float = float(expected_tops[sid])
+		for ts in (spec.get("turret_seats", []) as Array):
+			var ty: float = ((ts as Dictionary)["pos"] as Vector3).y
+			assert_true(ty > top_y + 0.4, "%s turret '%s' sits above hull topY %.2f (got %.2f)" % [sid, str(ts["label"]), top_y, ty])
+
+	# 8. Item #10: Hero-side blueprint isolation + full hero save fields
+	var store_scr := load("res://scripts/server/account_store.gd") as GDScript
+	var tmp_path: String = "user://test_batch7_store.json"
+	if FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(tmp_path)
+	var store = store_scr.new(tmp_path)
+	store.authenticate("pilot_b7", "secret_b7")
+	var h1_res: Dictionary = store.create_locked_hero("pilot_b7", "HeroOne", "Force Exile", "cobalt")
+	var h2_res: Dictionary = store.create_locked_hero("pilot_b7", "HeroTwo", "Frontier Hunter", "amber")
+	var h1_id: String = str((h1_res["hero"] as Dictionary)["hero_id"])
+	var h2_id: String = str((h2_res["hero"] as Dictionary)["hero_id"])
+	store.save_blueprint("pilot_b7", {"name": "HeroOneSniper", "category": "weapon"}, h1_id)
+	assert_eq((store.get_blueprints("pilot_b7", h1_id) as Array).size(), 1, "Hero 1 owns its saved blueprint")
+	assert_eq((store.get_blueprints("pilot_b7", h2_id) as Array).size(), 0, "Hero 2 does NOT see Hero 1's blueprints")
+	store.save_hero_progress("pilot_b7", h1_id, {
+		"force_mastery": 640.0,
+		"grenade_count": 4,
+		"selected_capital_ship": "venator_destroyer",
+		"selected_speeder": "barc_speeder",
+		"helmet_chip_toggles": {"thermal_xray": false},
+		"weapon_mode": 1,
+	})
+	var store2 = store_scr.new(tmp_path)
+	var h1_loaded: Dictionary = (store2.get_heroes("pilot_b7") as Array)[0]
+	assert_eq(float(h1_loaded.get("force_mastery", 0.0)), 640.0, "force_mastery persisted hero-side")
+	assert_eq(int(h1_loaded.get("grenade_count", 0)), 4, "grenade_count persisted hero-side")
+	assert_eq(str(h1_loaded.get("selected_capital_ship", "")), "venator_destroyer", "selected_capital_ship persisted hero-side")
+	assert_eq(str(h1_loaded.get("selected_speeder", "")), "barc_speeder", "selected_speeder persisted hero-side")
+	assert_eq(bool((h1_loaded.get("helmet_chip_toggles", {}) as Dictionary).get("thermal_xray", true)), false, "helmet_chip_toggles persisted hero-side")
+	assert_eq(int(h1_loaded.get("weapon_mode", -1)), 1, "weapon_mode persisted hero-side")
+	if FileAccess.file_exists(tmp_path):
+		DirAccess.remove_absolute(tmp_path)
+
+	# 9. Item #1 & #2: Hangar sync helper + anti-burial clamp helper exist on mos_vespera
+	var mv_f := FileAccess.open("res://scripts/worlds/mos_vespera.gd", FileAccess.READ)
+	var mv_txt: String = mv_f.get_as_text() if mv_f != null else ""
+	if mv_f != null:
+		mv_f.close()
+	assert_true(mv_txt.contains("func _sync_docked_hangar_ships"), "mos_vespera has unified _sync_docked_hangar_ships")
+	assert_true(mv_txt.contains("_sync_docked_hangar_ships(true)"), "hyperspace & wrap immediately sync docked hangar ships")
+	assert_true(mv_txt.contains("func _clamp_above_surface"), "mos_vespera clamps surface exits above terrain")
+
 	await process_frame
 	return true
 

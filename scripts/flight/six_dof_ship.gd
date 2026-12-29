@@ -1109,17 +1109,29 @@ func _check_touchdown() -> void:
 			_gear_hint_shown = true
 			GameEvents.toast_message.emit("Gear auto-retracted — press G to deploy for landing")
 
-	# 5-Point downward raycast landing gear suspension probe (center + 4 hull corners)
+	# Dynamic 9-point hull footprint raycast landing probe (scaled to full ship length!)
 	var space := get_world_3d().direct_space_state
 	var excl: Array[RID] = [get_rid()]
 	for sb in _solid_hull_bodies:
 		if is_instance_valid(sb):
 			excl.append(sb.get_rid())
-	var ray_len: float = bottom_offset + 6.0
+	var slen: float = float(ship_spec.get("ship_length", 14.0))
+	var half_z: float = clampf(slen * 0.40, 2.4, 68.0)
+	var half_x: float = clampf(slen * 0.18, 2.1, 24.0)
+	var start_y: float = maxf(16.0, bottom_offset + 14.0)
+	var ray_len: float = start_y + bottom_offset + 28.0
+	var min_ground_pad: float = bottom_offset + (0.32 if bool(ship_spec.get("capital_class", false)) else 0.15)
 	var hits: int = 0
 	var max_hit_y: float = -9999.0
-	for pt in [Vector3(0.0, 0.6, 0.0), Vector3(-2.1, 0.6, -2.4), Vector3(2.1, 0.6, -2.4), Vector3(-2.1, 0.6, 2.0), Vector3(2.1, 0.6, 2.0)]:
-		var orig: Vector3 = global_transform * pt
+	var yaw_basis := Basis(Vector3.UP, rotation.y)
+	for pt in [
+		Vector3.ZERO,
+		Vector3(-half_x, 0.0, -half_z), Vector3(half_x, 0.0, -half_z),
+		Vector3(-half_x, 0.0, half_z), Vector3(half_x, 0.0, half_z),
+		Vector3(0.0, 0.0, -half_z), Vector3(0.0, 0.0, half_z),
+		Vector3(-half_x, 0.0, 0.0), Vector3(half_x, 0.0, 0.0),
+	]:
+		var orig: Vector3 = global_position + yaw_basis * pt + Vector3(0.0, start_y, 0.0)
 		var q := PhysicsRayQueryParameters3D.create(orig, orig + Vector3.DOWN * ray_len, 1 << 0, excl)
 		var hit: Dictionary = space.intersect_ray(q)
 		if not hit.is_empty():
@@ -1128,29 +1140,34 @@ func _check_touchdown() -> void:
 	if hits == 0:
 		return
 
-	var clearance: float = global_position.y - bottom_offset - max_hit_y
+	var clearance: float = global_position.y - min_ground_pad - max_hit_y
 	var vsi: float = velocity.y
 	var bank_deg: float = absf(rad_to_deg(rotation.z))
 	var pitch_deg: float = absf(rad_to_deg(rotation.x))
 
+	# Hard anti-burial floor clamp so wings/prow/keel can never sink beneath terrain!
+	if global_position.y < max_hit_y + min_ground_pad and velocity.y <= 0.0:
+		global_position.y = max_hit_y + min_ground_pad
+		clearance = 0.0
+
 	# Gentle low-speed arrival auto-deploys landing gear for reliable touchdown
-	if not gear_down and clearance <= 2.2 and velocity.length() <= 10.5 and absf(vsi) <= 6.5 and throttle <= 0.25 and bank_deg <= 32.0 and pitch_deg <= 32.0:
+	if not gear_down and clearance <= 2.8 and velocity.length() <= 11.5 and absf(vsi) <= 6.5 and throttle <= 0.25 and bank_deg <= 32.0 and pitch_deg <= 32.0:
 		gear_down = true
 		GameEvents.toast_message.emit("Landing gear auto-deployed")
 
 	# Gear-down precision spring-damper cushion near ground
-	if gear_down and clearance < 1.85 and vsi < 2.5:
+	if gear_down and clearance < 2.2 and vsi < 2.5:
 		if vsi < -12.5 or bank_deg > 34.0 or pitch_deg > 34.0:
 			apply_crash_impact(Vector3.UP, Vector3(global_position.x, max_hit_y, global_position.z), maxf(absf(vsi) * 1.45, velocity.length() * 0.65), velocity)
 			return
-		var comp: float = clampf(1.35 - clearance, 0.0, 1.35)
+		var comp: float = clampf(1.5 - clearance, 0.0, 1.5)
 		velocity.y += comp * 18.0 * 0.016
 		velocity.x *= 0.88
 		velocity.z *= 0.88
-		if (clearance <= 1.6 or is_on_floor()) and velocity.length() <= 7.5 and absf(vsi) <= 8.5 and (throttle <= 0.25 or Input.is_action_pressed("crouch")):
+		if (clearance <= 1.8 or is_on_floor()) and velocity.length() <= 8.5 and absf(vsi) <= 8.5 and (throttle <= 0.25 or Input.is_action_pressed("crouch")):
 			var keep_yaw: float = rotation.y
 			rotation = Vector3(0.0, keep_yaw, 0.0)
-			global_position.y = max_hit_y + bottom_offset + 0.02
+			global_position.y = max_hit_y + min_ground_pad
 			velocity = Vector3.ZERO
 			throttle = 0.0
 			_mouse_dx = 0.0
@@ -1245,26 +1262,37 @@ func _physics_process(delta: float) -> void:
 				)
 			elif _air_density > 0.05:
 				# Unmanned ship with Autopilot OFF falls under real planetary gravity!
-				# Uses direct 5-point downward raycasts (independent of _outer_col_shape.disabled!).
+				# Uses a dynamic 9-point hull footprint probe scaled to ship length so big ships never bury underground.
 				velocity.y = maxf(velocity.y - 9.8 * _air_density * delta, -48.0)
 				velocity.x *= (1.0 - 0.18 * delta)
 				velocity.z *= (1.0 - 0.18 * delta)
-				rotation.x = lerp_angle(rotation.x, deg_to_rad(-16.0), delta * 0.42)
 				var motion: Vector3 = velocity * delta
 				var blocked: bool = false
 				var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-				if space != null and velocity.y < 0.0:
+				var slen_f: float = float(ship_spec.get("ship_length", 14.0))
+				var half_zf: float = clampf(slen_f * 0.40, 2.4, 68.0)
+				var half_xf: float = clampf(slen_f * 0.18, 2.1, 24.0)
+				var start_yf: float = maxf(16.0, bottom_offset + 14.0)
+				var min_pad_f: float = bottom_offset + (0.32 if bool(ship_spec.get("capital_class", false)) else 0.15)
+				var hit_found: bool = false
+				var best_hit_y: float = -100000.0
+				var best_normal := Vector3.UP
+				var best_pos := global_position
+				if space != null:
 					var excl: Array[RID] = [get_rid()]
 					for sb in _solid_hull_bodies:
 						if is_instance_valid(sb):
 							excl.append(sb.get_rid())
-					var ray_len: float = bottom_offset + maxf(0.45, absf(motion.y) + 0.6)
-					var hit_found: bool = false
-					var best_hit_y: float = -100000.0
-					var best_normal := Vector3.UP
-					var best_pos := global_position
-					for off in [Vector3.ZERO, Vector3(-2.0, 0.0, -2.5), Vector3(2.0, 0.0, -2.5), Vector3(-2.0, 0.0, 2.5), Vector3(2.0, 0.0, 2.5)]:
-						var origin_p: Vector3 = global_position + off
+					var ray_len: float = start_yf + bottom_offset + maxf(24.0, absf(motion.y) + 12.0)
+					var yb_f := Basis(Vector3.UP, rotation.y)
+					for off in [
+						Vector3.ZERO,
+						Vector3(-half_xf, 0.0, -half_zf), Vector3(half_xf, 0.0, -half_zf),
+						Vector3(-half_xf, 0.0, half_zf), Vector3(half_xf, 0.0, half_zf),
+						Vector3(0.0, 0.0, -half_zf), Vector3(0.0, 0.0, half_zf),
+						Vector3(-half_xf, 0.0, 0.0), Vector3(half_xf, 0.0, 0.0),
+					]:
+						var origin_p: Vector3 = global_position + yb_f * off + Vector3(0.0, start_yf, 0.0)
 						var q := PhysicsRayQueryParameters3D.create(origin_p, origin_p + Vector3.DOWN * ray_len, 1 << 0, excl)
 						var h: Dictionary = space.intersect_ray(q)
 						if not h.is_empty():
@@ -1274,22 +1302,35 @@ func _physics_process(delta: float) -> void:
 								best_hit_y = hp.y
 								best_normal = h["normal"]
 								best_pos = hp
-					if hit_found:
-						var next_y: float = global_position.y + motion.y
-						var clearance: float = next_y - (best_hit_y + bottom_offset)
-						if clearance <= 0.18:
-							blocked = true
-							var impact_spd: float = absf(velocity.y)
-							if impact_spd >= 11.5 or (not gear_down and impact_spd >= 6.5):
-								apply_crash_impact(best_normal, best_pos, impact_spd, velocity)
-							else:
-								global_position.y = best_hit_y + bottom_offset + 0.02
-								is_landed = true
-								velocity = Vector3.ZERO
-								throttle = 0.0
-								landed_changed.emit(true)
+				# Level pitch & roll cleanly near the ground so bow never dives into terrain!
+				var dist_g: float = (global_position.y - min_pad_f - best_hit_y) if hit_found else 999.0
+				if dist_g < 14.0:
+					rotation.x = lerp_angle(rotation.x, 0.0, 1.0 - exp(-6.0 * delta))
+					rotation.z = lerp_angle(rotation.z, 0.0, 1.0 - exp(-6.0 * delta))
+				else:
+					rotation.x = lerp_angle(rotation.x, deg_to_rad(-8.0), delta * 0.35)
+				if hit_found and velocity.y <= 0.0:
+					var next_y: float = global_position.y + motion.y
+					var clearance: float = next_y - (best_hit_y + min_pad_f)
+					if clearance <= 0.18:
+						blocked = true
+						var impact_spd: float = absf(velocity.y)
+						global_position.y = best_hit_y + min_pad_f
+						rotation.x = 0.0
+						rotation.z = 0.0
+						if impact_spd >= 11.5 or (not gear_down and impact_spd >= 6.5):
+							apply_crash_impact(best_normal, best_pos, impact_spd, velocity)
+						else:
+							is_landed = true
+							velocity = Vector3.ZERO
+							throttle = 0.0
+							landed_changed.emit(true)
 				if not blocked:
 					global_position += motion
+					if hit_found and global_position.y < best_hit_y + min_pad_f:
+						global_position.y = best_hit_y + min_pad_f
+						rotation.x = 0.0
+						rotation.z = 0.0
 			elif cruise_active and cruise_velocity.length_squared() > 0.01:
 				global_position += cruise_velocity * delta
 			last_frame_delta = global_position - prev_pos

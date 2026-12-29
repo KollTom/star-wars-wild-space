@@ -878,8 +878,8 @@ func _draw_vectors() -> void:
 
 	var cam: Camera3D = _active_cam_override if _active_cam_override != null else get_viewport().get_camera_3d()
 
-	# Target Lock Diamond + Crimson Lead-Prediction Pip
-	if bool(_telemetry.get("has_target", false)) and cam != null:
+	# Target Lock Diamond + Crimson Lead-Prediction Pip (Pilot mode)
+	if not _is_turret_mode and bool(_telemetry.get("has_target", false)) and cam != null:
 		var tgt: Node3D = _telemetry.get("target_node", null)
 		if tgt != null and is_instance_valid(tgt) and not cam.is_position_behind(tgt.global_position):
 			var sp: Vector2 = cam.unproject_position(tgt.global_position)
@@ -892,6 +892,66 @@ func _draw_vectors() -> void:
 				var lp: Vector2 = cam.unproject_position(lead_p)
 				_vector_layer.draw_arc(lp, 9.0, 0.0, TAU, 18, COL_RED, 1.8)
 				_vector_layer.draw_line(sp, lp, Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.45), 1.1)
+
+	# Turret mode: mark ALL spaceships (hostile red + lead pip, friendly/neutral cyan)
+	if _is_turret_mode and cam != null and get_tree() != null:
+		var hostiles: Array = get_tree().get_nodes_in_group("enemy_starfighters")
+		var all_ships: Array = get_tree().get_nodes_in_group("targetable_ships")
+		var seen_ids: Dictionary = {}
+		var best_hostile: Node3D = null
+		var best_ctr_dist: float = 1e9
+		for node in hostiles:
+			var e := node as Node3D
+			if e == null or e == _ship_ref or not is_instance_valid(e) or not e.is_visible_in_tree():
+				continue
+			if e.get("is_dead") == true:
+				continue
+			var eid: int = e.get_instance_id()
+			seen_ids[eid] = true
+			var d_m: float = cam.global_position.distance_to(e.global_position)
+			if d_m > 1800.0:
+				continue
+			var proj_e: Dictionary = FlightHUD.project_waypoint_to_edge(cam, e.global_position, sz, 44.0, 44.0, 108.0)
+			var ename: String = "HOSTILE"
+			if e.get("display_name") != null and str(e.get("display_name")) != "":
+				ename = str(e.get("display_name")).to_upper()
+			elif e.get("ship_spec") is Dictionary:
+				ename = str((e.get("ship_spec") as Dictionary).get("name", "FIGHTER")).to_upper()
+			_draw_waypoint_badge(proj_e["pos"], bool(proj_e["on_screen"]), proj_e["dir"], "%s · %.0fm" % [ename, d_m], COL_RED, sz)
+			if bool(proj_e["on_screen"]):
+				var cd: float = (proj_e["pos"] as Vector2).distance_to(ctr)
+				if cd < best_ctr_dist:
+					best_ctr_dist = cd
+					best_hostile = e
+		if best_hostile != null:
+			var hvel := Vector3.ZERO
+			if best_hostile is CharacterBody3D:
+				hvel = (best_hostile as CharacterBody3D).velocity
+			elif best_hostile.get("velocity") is Vector3:
+				hvel = best_hostile.get("velocity")
+			var t_flight: float = clampf(cam.global_position.distance_to(best_hostile.global_position) / 330.0, 0.0, 2.2)
+			var lead_w: Vector3 = best_hostile.global_position + hvel * t_flight
+			if not cam.is_position_behind(lead_w) and not cam.is_position_behind(best_hostile.global_position):
+				var sp_h: Vector2 = cam.unproject_position(best_hostile.global_position)
+				var lp_h: Vector2 = cam.unproject_position(lead_w)
+				_vector_layer.draw_arc(lp_h, 9.5, 0.0, TAU, 18, COL_RED, 1.9)
+				_vector_layer.draw_line(sp_h, lp_h, Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.50), 1.1)
+		for node in all_ships:
+			var s := node as Node3D
+			if s == null or s == _ship_ref or not is_instance_valid(s) or not s.is_visible_in_tree():
+				continue
+			if seen_ids.has(s.get_instance_id()) or s.get("is_dead") == true:
+				continue
+			var dm_s: float = cam.global_position.distance_to(s.global_position)
+			if dm_s > 2200.0:
+				continue
+			var proj_s: Dictionary = FlightHUD.project_waypoint_to_edge(cam, s.global_position, sz, 44.0, 44.0, 108.0)
+			var sname: String = "VESSEL"
+			if s.get("ship_spec") is Dictionary:
+				sname = str((s.get("ship_spec") as Dictionary).get("name", "SHIP")).to_upper()
+			elif s.name != "":
+				sname = str(s.name).to_upper()
+			_draw_waypoint_badge(proj_s["pos"], bool(proj_s["on_screen"]), proj_s["dir"], "%s · %.0fm" % [sname, dm_s], COL_CYAN, sz)
 
 	# Diegetic Interplanetary Corridor Waypoint Diamonds / Edge Chevrons in High Orbit
 	if cam != null and not _orbital_waypoints.is_empty():

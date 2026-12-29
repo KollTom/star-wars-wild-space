@@ -77,6 +77,12 @@ var placed_structures: Dictionary = {}
 var has_companion_droid: bool = false
 var companion_droid_bp: Dictionary = {}
 var companion_droid_template: String = "bd7_unit"
+var equipped_grenade: Dictionary = {}
+var grenade_count: int = 3
+var helmet_chip_toggles: Dictionary = {}
+var selected_capital_ship: String = "cr90_corvette"
+var selected_speeder: String = "speeder_74z"
+var saved_weapon_mode: int = -1
 var modular_loadouts: Dictionary = {}
 var resources: Dictionary = {
 	"durasteel": 16,
@@ -197,6 +203,14 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	var raw_dbp: Variant = hero_data.get("companion_droid_bp", {})
 	companion_droid_bp = (raw_dbp as Dictionary).duplicate(true) if raw_dbp is Dictionary else {}
 	companion_droid_template = str(hero_data.get("companion_droid_template", "bd7_unit"))
+	var raw_eg: Variant = hero_data.get("equipped_grenade", {})
+	equipped_grenade = (raw_eg as Dictionary).duplicate(true) if raw_eg is Dictionary else {}
+	grenade_count = clampi(int(hero_data.get("grenade_count", 3)), 0, 99)
+	var raw_hct: Variant = hero_data.get("helmet_chip_toggles", {})
+	helmet_chip_toggles = (raw_hct as Dictionary).duplicate(true) if raw_hct is Dictionary else {}
+	selected_capital_ship = str(hero_data.get("selected_capital_ship", "cr90_corvette"))
+	selected_speeder = str(hero_data.get("selected_speeder", "speeder_74z"))
+	saved_weapon_mode = clampi(int(hero_data.get("weapon_mode", -1)), -1, 2)
 	var raw_ml: Variant = hero_data.get("modular_loadouts", {})
 	modular_loadouts = (raw_ml as Dictionary).duplicate(true) if raw_ml is Dictionary else {}
 
@@ -273,6 +287,12 @@ func to_progress_dict() -> Dictionary:
 		"has_companion_droid": has_companion_droid,
 		"companion_droid_bp": companion_droid_bp.duplicate(true),
 		"companion_droid_template": companion_droid_template,
+		"equipped_grenade": equipped_grenade.duplicate(true),
+		"grenade_count": grenade_count,
+		"helmet_chip_toggles": helmet_chip_toggles.duplicate(true),
+		"selected_capital_ship": selected_capital_ship,
+		"selected_speeder": selected_speeder,
+		"weapon_mode": saved_weapon_mode,
 		"modular_loadouts": modular_loadouts.duplicate(true),
 		"resources": resources.duplicate(true),
 		"discovered_materials": disc_arr,

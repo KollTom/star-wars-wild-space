@@ -40,10 +40,10 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (planet_curvature > 0.0) {
 		vec3 cam_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
-		if (cam_pos.y < 275.0) {
+		if (cam_pos.y < 960.0) {
 			float d = length(wp.xz - cam_pos.xz);
 			float ex = max(0.0, d - curvature_flat_radius);
-			float fade = 1.0 - smoothstep(245.0, 275.0, cam_pos.y);
+			float fade = 1.0 - smoothstep(790.0, 960.0, cam_pos.y);
 			float drop = min(ex * ex * planet_curvature * fade, 1400.0);
 			if (drop > 0.001) {
 				VERTEX.y -= drop;

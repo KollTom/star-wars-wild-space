@@ -1930,6 +1930,11 @@ func _place_workbench_and_studio() -> void:
 func _setup_shipyard_pad() -> void:
 	if _hero != null and _hero.equipped_ship_id != "":
 		_selected_ship_id = _hero.equipped_ship_id
+	if _hero != null and _hero.stats != null:
+		if _hero.stats.selected_capital_ship != "":
+			_selected_capital_ship_id = _hero.stats.selected_capital_ship
+		if _hero.stats.selected_speeder != "":
+			_selected_speeder_id = _hero.stats.selected_speeder
 
 	# Shipyard Terminal kiosk beside octagonal pad walkway
 	var term := StaticBody3D.new()
@@ -2394,6 +2399,8 @@ func _on_ship_destroyed() -> void:
 		_distant_planet_mesh.visible = false
 		_distant_planet_atmo.visible = false
 		_hero_aboard_ship = false
+		if _hero != null:
+			_hero.set_ship_gravity_frame(null)
 		_spawn_active_ship(_selected_ship_id)
 		if was_seated or was_aboard or (_hero != null and _hero.is_downed):
 			_hero.respawn_at_start(Vector3(17.5, 0.25, 10.5))
@@ -2428,6 +2435,10 @@ func _deploy_ship_by_id(ship_id: String) -> void:
 	_spawn_active_ship(_selected_ship_id)
 	var spec: Dictionary = _active_ship.ship_spec
 	if bool(spec.get("capital_class", false)):
+		_selected_capital_ship_id = ship_id
+		if _hero != null and _hero.stats != null:
+			_hero.stats.selected_capital_ship = ship_id
+			_hero.commit_hero_progress()
 		GameEvents.toast_message.emit("Deployed %s (%dm) on East Capital Drydock — walk aboard up the rear Boarding Ramp" % [str(spec.get("name", "Capital Ship")), int(round(float(spec.get("ship_length", 0.0))))])
 	else:
 		GameEvents.toast_message.emit("Docked ship: %s (%s)" % [str(spec.get("name", "Ship")), str(spec.get("class_label", "Vessel"))])
@@ -2476,20 +2487,47 @@ func _enter_turret_mode(idx: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func _sync_docked_hangar_ships(snap_physics: bool = false) -> void:
+	if _capital_ship == null or not is_instance_valid(_capital_ship):
+		return
+	var stale: Array = []
+	for key in _hangar_dock_xfs.keys():
+		var sh := key as SixDofShip
+		if sh == null or not is_instance_valid(sh) or sh == _capital_ship:
+			stale.append(key)
+			continue
+		if _controlled_ship == sh and _player_mode == "pilot":
+			var inside_bay: bool = _is_point_in_hangar_bay(sh.global_position, 2.5)
+			CurvedWorldHelper.set_curvature_enabled(sh, not inside_bay)
+			if not sh.is_landed and not inside_bay:
+				sh.remove_meta("_docked_in_capital")
+				stale.append(key)
+			continue
+		var rel_xf: Transform3D = _hangar_dock_xfs[sh]
+		sh.global_transform = _capital_ship.global_transform * rel_xf
+		sh.velocity = _capital_ship.velocity
+		sh.is_landed = true
+		if snap_physics:
+			sh.reset_physics_interpolation()
+	for s in stale:
+		_hangar_dock_xfs.erase(s)
+
+
 func _exit_seat_to_foot() -> void:
 	var ship_ref: SixDofShip = _controlled_ship if (_controlled_ship != null and is_instance_valid(_controlled_ship)) else _active_ship
-	var is_hangar_exit: bool = (_hangar_ship != null and ship_ref == _hangar_ship)
-	var is_cap_exit: bool = (not is_hangar_exit) and _active_ship != null and bool(_active_ship.ship_spec.get("capital_class", false))
+	var is_cap_exit: bool = (ship_ref != null and bool(ship_ref.ship_spec.get("capital_class", false)))
+	var is_non_cap_ship: bool = (ship_ref != null and not is_cap_exit)
+	var is_hangar_exit: bool = (is_non_cap_ship and _capital_ship != null and is_instance_valid(_capital_ship) and _is_point_in_hangar_bay(ship_ref.global_position, 3.2))
 	if _player_mode == "turret":
 		if _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
 			_active_ship.turrets[_active_turret_idx].set_active(false)
 		_active_turret_idx = -1
 		var cb_t: Dictionary = _active_ship.ship_spec.get("cabin_bounds", {})
-		_hero.global_position = _active_ship.global_transform * (cb_t.get("exit_local", Vector3(0.0, 5.15, -33.2)) if is_cap_exit else Vector3(0.0, 0.48, -1.2))
+		var tx: Vector3 = _active_ship.global_transform * (cb_t.get("exit_local", Vector3(0.0, 5.15, -33.2)) if is_cap_exit else Vector3(0.0, 0.48, -1.2))
+		_hero.global_position = _clamp_above_surface(tx) if not is_cap_exit and _active_ship.is_landed else tx
 		_hero_aboard_ship = bool(_active_ship.ship_spec.get("walkable", false))
 	elif _player_mode == "pilot" and ship_ref != null:
-		var in_hangar: bool = is_hangar_exit and _is_point_in_hangar_bay(ship_ref.global_position, 3.0)
-		if in_hangar and not ship_ref.is_landed and ship_ref.velocity.length() <= 16.0:
+		if is_hangar_exit and not ship_ref.is_landed and ship_ref.velocity.length() <= 18.0:
 			ship_ref.is_landed = true
 			ship_ref.velocity = Vector3.ZERO
 			ship_ref.throttle = 0.0
@@ -2497,23 +2535,34 @@ func _exit_seat_to_foot() -> void:
 		if not bool(res["ok"]):
 			GameEvents.toast_message.emit(str(res["reason"]))
 			return
-		if in_hangar:
-			_hangar_dock_local_xf = _active_ship.global_transform.affine_inverse() * ship_ref.global_transform
-			_hangar_ship_docked = true
+		var exit_p: Vector3 = res["exit_pos"]
+		if is_hangar_exit:
+			var rel_xf: Transform3D = _capital_ship.global_transform.affine_inverse() * ship_ref.global_transform
+			_hangar_dock_xfs[ship_ref] = rel_xf
+			ship_ref.set_meta("_docked_in_capital", true)
+			if ship_ref == _hangar_ship:
+				_hangar_dock_local_xf = rel_xf
+				_hangar_ship_docked = true
 			CurvedWorldHelper.set_curvature_enabled(ship_ref, false)
-			_hero.global_position = res["exit_pos"]
+			_hero.set_ship_gravity_frame(_capital_ship if not _capital_ship.is_landed else null)
+			_hero.global_position = exit_p
 			_hero.velocity = Vector3.ZERO
 			_hero_aboard_ship = true
-			GameEvents.toast_message.emit("Docked inside %s Hangar Bay" % str(_active_ship.ship_spec.get("name", "Capital Ship")))
+			GameEvents.toast_message.emit("Docked inside %s Hangar Bay" % str(_capital_ship.ship_spec.get("name", "Capital Ship")))
 		elif is_cap_exit:
-			_hero.global_position = res["exit_pos"]
+			_hero.set_ship_gravity_frame(ship_ref if not ship_ref.is_landed else null)
+			_hero.global_position = exit_p
 			_hero.velocity = Vector3.ZERO
 			_hero_aboard_ship = true
 			GameEvents.toast_message.emit("Command Bridge deck — descend Grand Ramp to Hangar Bay")
 		else:
-			_hero.global_position = res["exit_pos"]
+			if _hangar_dock_xfs.has(ship_ref):
+				_hangar_dock_xfs.erase(ship_ref)
+				ship_ref.remove_meta("_docked_in_capital")
+			_hero.set_ship_gravity_frame(null)
+			_hero.global_position = _clamp_above_surface(exit_p) if ship_ref.is_landed else exit_p
 			_hero.velocity = Vector3.ZERO
-			_hero_aboard_ship = (not is_hangar_exit) and bool(_active_ship.ship_spec.get("walkable", false))
+			_hero_aboard_ship = bool(ship_ref.ship_spec.get("walkable", false))
 	_controlled_ship = _active_ship
 	if _flight_hud != null and _active_ship != null:
 		_flight_hud.bind_ship(_active_ship)
@@ -2528,6 +2577,21 @@ func _exit_seat_to_foot() -> void:
 	_hud.visible = true
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _clamp_above_surface(pos: Vector3) -> Vector3:
+	if not is_inside_tree() or get_world_3d() == null or pos.y > 260.0:
+		return pos
+	var excl: Array[RID] = []
+	if _hero != null and is_instance_valid(_hero):
+		excl.append(_hero.get_rid())
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0.0, 18.0, 0.0), pos + Vector3(0.0, -14.0, 0.0), 1 << 0, excl)
+	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var hy: float = (hit["position"] as Vector3).y
+		if pos.y < hy + 0.25:
+			pos.y = hy + 0.25
+	return pos
 
 
 func _on_hyperspace_jump(planet_id: String) -> void:
@@ -2572,6 +2636,8 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 			_active_ship.is_landed = false
 			_active_ship.global_position = Vector3(0.0, ORBIT_CENTER_Y, 0.0)
 			_active_ship.velocity = -_active_ship.global_basis.z * 48.0
+			_active_ship.reset_physics_interpolation()
+		_sync_docked_hangar_ships(true)
 		if _flight_hud != null:
 			_flight_hud.set_planet_label(str(t["name"]), _current_system_planet)
 		if _heat_sys != null:
@@ -2635,6 +2701,7 @@ func _update_toroidal_world_wrap(obs_pos: Vector3) -> void:
 			_active_ship.global_position = Vector3(sp_x, _active_ship.global_position.y, sp_z)
 			_active_ship.sync_autopilot_hold_pos()
 			_active_ship.reset_physics_interpolation()
+			_sync_docked_hangar_ships(true)
 	if _active_speeder != null and not _active_speeder.pilot_active:
 		var vx: float = _active_speeder.global_position.x + round((obs_pos.x - _active_speeder.global_position.x) / ws) * ws
 		var vz: float = _active_speeder.global_position.z + round((obs_pos.z - _active_speeder.global_position.z) / ws) * ws
@@ -2654,17 +2721,8 @@ func _physics_process(_delta: float) -> void:
 		_wrap_entity_if_needed(_active_speeder)
 	if _wrap_entity_if_needed(fly_ship_p) and _hero_aboard_ship and fly_ship_p == _active_ship:
 		_wrap_entity_if_needed(_hero)
-	if _hangar_ship != null and is_instance_valid(_hangar_ship):
-		var cap_host: SixDofShip = _capital_ship if (_capital_ship != null and is_instance_valid(_capital_ship)) else _active_ship
-		if cap_host != null:
-			for hs_d in _hangar_ships:
-				if is_instance_valid(hs_d) and _controlled_ship != hs_d and hs_d.is_landed and _hangar_dock_xfs.has(hs_d):
-					hs_d.global_transform = cap_host.global_transform * (_hangar_dock_xfs[hs_d] as Transform3D)
-			if _hangar_ship_docked and _controlled_ship != _hangar_ship:
-				_hangar_ship.global_transform = cap_host.global_transform * _hangar_dock_local_xf
-			elif _controlled_ship == _hangar_ship:
-				var inside_bay: bool = _is_point_in_hangar_bay(_hangar_ship.global_position, 1.5)
-				CurvedWorldHelper.set_curvature_enabled(_hangar_ship, not inside_bay)
+	if _capital_ship != null and is_instance_valid(_capital_ship):
+		_sync_docked_hangar_ships(false)
 	var obs_phys: Vector3 = fly_ship_p.global_position if _player_mode == "pilot" or _player_mode == "turret" else (_active_speeder.global_position if _player_mode == "vehicle" and _active_speeder != null else _hero.global_position)
 	if Vector2(obs_phys.x, obs_phys.z).distance_squared_to(_last_wrap_obs_xz) >= 64.0:
 		_update_toroidal_world_wrap(obs_phys)
@@ -3592,6 +3650,9 @@ func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
 	if _active_speeder == null:
 		return
 	_selected_speeder_id = vid
+	if _hero != null and _hero.stats != null:
+		_hero.stats.selected_speeder = vid
+		_hero.commit_hero_progress()
 	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
 	_active_speeder.global_position = bay_pos
 	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
