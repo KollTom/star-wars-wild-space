@@ -72,6 +72,7 @@ var _model_root: Node3D
 var _boarding_ramp: Node3D
 var _ramp_angle: float = 0.0
 var _sfoil_nodes: Array[Node3D] = []
+var _sfoil_t: float = 0.0
 var _sfoil_angle: float = 0.0
 var _solid_hull_bodies: Array[StaticBody3D] = []
 var _capital_flight_cols: Array[CollisionShape3D] = []
@@ -202,6 +203,7 @@ func load_ship_spec(spec: Dictionary) -> void:
 		_upgrade_root = null
 	torpedoes = int(spec.get("torpedoes", 6))
 	sfoils_open = false
+	_sfoil_t = 0.0
 	_sfoil_angle = 0.0
 	_sfoil_nodes.clear()
 	_solid_hull_bodies.clear()
@@ -935,6 +937,8 @@ func exit_pilot_seat() -> Dictionary:
 				throttle = 0.0
 				gear_down = true
 				is_landed = true
+				if bool(ship_spec.get("has_sfoils", false)) and sfoils_open:
+					set_sfoils_open(false, true)
 				landed_changed.emit(true)
 		if not is_landed:
 			return {"ok": false, "reason": "Land ship before exiting fighter cockpit", "exit_pos": global_position}
@@ -988,13 +992,20 @@ func apply_remote_state(pos: Vector3, rot: Quaternion, vel: Vector3, thr: float,
 	sfoils_open = sfoils
 
 
-func toggle_sfoils() -> bool:
+func set_sfoils_open(open: bool, silent: bool = false) -> bool:
 	if not bool(ship_spec.get("has_sfoils", false)):
 		return false
-	sfoils_open = not sfoils_open
-	AudioDirector.play_sfx("sfoil_actuate", -2.5, 0.03)
-	GameEvents.toast_message.emit("S-Foils locked in attack position" if sfoils_open else "S-Foils closed for cruise")
+	if sfoils_open == open:
+		return sfoils_open
+	sfoils_open = open
+	if not silent:
+		AudioDirector.play_sfx("sfoil_actuate", -2.5, 0.03)
+		GameEvents.toast_message.emit("S-Foils locked in attack position" if sfoils_open else "S-Foils closed for cruise")
 	return sfoils_open
+
+
+func toggle_sfoils() -> bool:
+	return set_sfoils_open(not sfoils_open, false)
 
 
 func set_power_mode(m: PowerRouter.Mode) -> void:
@@ -1056,7 +1067,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("gadget_cloak"):
 		toggle_coupled_mode()
 	elif event.is_action_pressed("gadget_pulse"):
-		toggle_sfoils()
+		if is_landed and bool(ship_spec.get("has_sfoils", false)) and not sfoils_open:
+			GameEvents.toast_message.emit("Cannot open S-Foils while landed — take off first")
+		else:
+			toggle_sfoils()
 	elif event.is_action_pressed("power_wep"):
 		set_power_mode(PowerRouter.Mode.WEP)
 	elif event.is_action_pressed("power_eng"):
@@ -1096,6 +1110,8 @@ func trigger_liftoff() -> void:
 	if _engine_audio != null and _engine_audio.stream != null and not _engine_audio.playing and not DisplayServer.get_name().begins_with("headless"):
 		_engine_audio.play()
 	landed_changed.emit(false)
+	if bool(ship_spec.get("has_sfoils", false)) and not sfoils_open:
+		set_sfoils_open(true, false)
 	GameEvents.toast_message.emit("Liftoff — hold W for gas, S to brake")
 
 
@@ -1176,6 +1192,8 @@ func _check_touchdown() -> void:
 			_yaw_vel = 0.0
 			_roll_vel = 0.0
 			is_landed = true
+			if bool(ship_spec.get("has_sfoils", false)) and sfoils_open:
+				set_sfoils_open(false, false)
 			landed_changed.emit(true)
 			AudioDirector.play_sfx("footstep_sand", -2.0, 0.05, 0.55)
 			GameEvents.toast_message.emit("Smooth touchdown — press F to exit seat")
@@ -1714,8 +1732,10 @@ func _spawn_crash_burst(hit_pos: Vector3, large: bool) -> void:
 
 
 func _animate_sfoils(delta: float) -> void:
-	var target_sfoil: float = deg_to_rad(16.0) if sfoils_open else 0.0
-	_sfoil_angle = move_toward(_sfoil_angle, target_sfoil, delta * 1.4)
+	var target_t: float = 1.0 if sfoils_open else 0.0
+	_sfoil_t = move_toward(_sfoil_t, target_t, delta * 0.95)
+	var eased: float = _sfoil_t * _sfoil_t * (3.0 - 2.0 * _sfoil_t)
+	_sfoil_angle = deg_to_rad(16.0) * eased
 	for n in _sfoil_nodes:
 		var nm: String = str(n.name)
 		var sx: float = -1.0 if nm.contains("L") else 1.0
@@ -1744,6 +1764,8 @@ func _pick_lock_target() -> void:
 func fire_laser() -> void:
 	if is_destroyed or not pilot_active or controls_locked or remote_driven or _laser_cd > 0.0:
 		return
+	if bool(ship_spec.get("has_sfoils", false)) and not is_landed and not sfoils_open:
+		set_sfoils_open(true, false)
 	var mults: Dictionary = power_router.get_multipliers()
 	_laser_cd = 0.16 / maxf(0.6, float(mults["wep"]))
 	_laser_side = -_laser_side
@@ -1894,7 +1916,9 @@ func _emit_telemetry() -> void:
 		"heading_deg": heading_deg,
 		"pitch_deg": pitch_deg,
 		"roll_rad": atan2(global_basis.x.y, global_basis.y.y),
+		"has_sfoils": bool(ship_spec.get("has_sfoils", false)),
 		"sfoils_open": sfoils_open,
+		"sfoil_angle_deg": rad_to_deg(_sfoil_angle),
 		"has_target": has_target,
 		"target_node": _locked_target,
 		"lead_world_pos": lead_pt,

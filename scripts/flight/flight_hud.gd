@@ -720,7 +720,10 @@ func _on_telemetry(data: Dictionary) -> void:
 		var mode_txt: String = "SIM ROLL" if (GameSettings == null or GameSettings.flight_mouse_roll) else "YAW MODE"
 		var vsi: float = float(data.get("vsi", 0.0))
 		var aoa: float = float(data.get("aoa_deg", 0.0))
-		_sim_status_lbl.text = "%s · %s · %s · VSI %+.1f · AoA %.0f°" % [g_txt, c_txt, mode_txt, vsi, aoa]
+		var foil_txt: String = ""
+		if bool(data.get("has_sfoils", false)):
+			foil_txt = " · S-FOILS OPEN" if bool(data.get("sfoils_open", false)) else " · S-FOILS CLOSED"
+		_sim_status_lbl.text = "%s · %s · %s · VSI %+.1f · AoA %.0f°%s" % [g_txt, c_txt, mode_txt, vsi, aoa, foil_txt]
 	if _atmo_veil_rect != null and _atmo_veil_mat != null:
 		var flash_on: bool = (GameSettings == null or GameSettings.flash_effects_enabled)
 		var veil: float = float(data.get("atmo_veil", 0.0)) if flash_on else 0.0
