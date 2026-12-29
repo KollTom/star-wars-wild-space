@@ -1,9 +1,5 @@
 shader_type spatial;
-// Animated curved-world molten lava river shader (Ignis Prime).
-// Uses fast VERTEX.y -= drop (zero inverse(MODEL_MATRIX)!) matching Kessara/Ignis terrain curvature.
-
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
+// Animated flat-world molten lava river shader (Ignis Prime).
 uniform vec2 flow_dir = vec2(0.85, 0.25);
 uniform float flow_speed : hint_range(0.0, 2.0) = 0.14;
 uniform float crust_scale : hint_range(0.02, 1.0) = 0.16;
@@ -37,21 +33,7 @@ float fbm(vec2 p) {
 }
 
 void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	if (planet_curvature > 0.0) {
-		vec3 cam_pos = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
-		if (cam_pos.y < 960.0) {
-			float d = length(wp.xz - cam_pos.xz);
-			float ex = max(0.0, d - curvature_flat_radius);
-			float fade = 1.0 - smoothstep(790.0, 960.0, cam_pos.y);
-			float drop = min(ex * ex * planet_curvature * fade, 1400.0);
-			if (drop > 0.001) {
-				VERTEX.y -= drop;
-				wp.y -= drop;
-			}
-		}
-	}
-	v_wp = wp;
+	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {

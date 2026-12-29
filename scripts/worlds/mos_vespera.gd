@@ -173,6 +173,10 @@ var _sky_hor_day := Color(0.92, 0.58, 0.36)
 var _sky_gnd_day := Color(0.62, 0.34, 0.22)
 var _sky_space := Color(0.012, 0.016, 0.030)
 var _last_wrap_obs_xz: Vector2 = Vector2(1e9, 1e9)
+var _last_space_blend: float = -1.0
+var _last_sky_planet: String = ""
+var _orbit_ties: Array[AIStarfighter] = []
+var _last_ties_active: int = -1
 var _interact_scan_accum: float = 1.0
 var _last_interact_pos: Vector3 = Vector3(1e9, 1e9, 1e9)
 var _last_loc_label: String = ""
@@ -420,6 +424,8 @@ func _setup_lighting_and_sky() -> void:
 			_virelia_sky_mat.set_shader_parameter("space_fade", 0.0)
 
 	_sky_res = Sky.new()
+	_sky_res.radiance_size = Sky.RADIANCE_SIZE_64
+	_sky_res.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	_sky_res.sky_material = _pano_sky_mat if _pano_sky_mat != null else _sky_mat
 
 	_world_env = Environment.new()
@@ -432,9 +438,13 @@ func _setup_lighting_and_sky() -> void:
 	_world_env.tonemap_exposure = 0.96
 	_world_env.ssao_enabled = false
 	_world_env.fog_enabled = true
+	_world_env.fog_mode = Environment.FOG_MODE_DEPTH
 	_world_env.fog_light_color = Color(0.84, 0.54, 0.44)
-	_world_env.fog_density = 0.0022
-	_world_env.fog_aerial_perspective = 0.35
+	_world_env.fog_density = 1.0
+	_world_env.fog_depth_begin = 140.0
+	_world_env.fog_depth_end = 640.0
+	_world_env.fog_depth_curve = 1.35
+	_world_env.fog_aerial_perspective = 0.38
 	_world_env.fog_sky_affect = 0.0
 	_world_env.glow_enabled = true
 	_world_env.glow_intensity = 0.48
@@ -622,7 +632,7 @@ func _add_solid_box(size: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3
 		bm.subdivide_depth = clampi(int(size.z / 6.0), 1, 12)
 	mi.mesh = bm
 	mi.material_override = mat
-	mi.extra_cull_margin = 150.0
+	mi.extra_cull_margin = 0.0
 	sb.add_child(mi)
 	(parent if parent != null else _mos_vespera_hub).add_child(sb)
 	return sb
@@ -845,11 +855,14 @@ func _spawn_landing_beacon(parent: Node, pos: Vector3, col: Color) -> void:
 	var sm := SphereMesh.new()
 	sm.radius = 0.65
 	sm.height = 1.3
+	sm.radial_segments = 12
+	sm.rings = 8
 	var omat := StandardMaterial3D.new()
 	omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	omat.albedo_color = col
 	sm.material = omat
 	orb.mesh = sm
+	orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	orb.position = pos + Vector3(0, 9.4, 0)
 	parent.add_child(orb)
 
@@ -1477,8 +1490,10 @@ func _build_orbital_layer() -> void:
 		var core_mi := MeshInstance3D.new()
 		var csm := SphereMesh.new()
 		csm.radius = 2.0; csm.height = 4.0
+		csm.radial_segments = 12; csm.rings = 8
 		csm.material = buoy_glow if bi != 1 else buoy_amber
 		core_mi.mesh = csm
+		core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		bnode.add_child(core_mi)
 		var ant_mi := MeshInstance3D.new()
 		var acm := CylinderMesh.new()
@@ -2002,6 +2017,13 @@ func _setup_shipyard_pad() -> void:
 			tie.position = scenter + Vector3(cos(ang_t) * tie.orbit_radius, float(k - 1) * 22.0, sin(ang_t) * tie.orbit_radius)
 			_orbit_group.add_child(tie)
 			tie.set_target(_active_ship, self)
+			_orbit_ties.append(tie)
+			if tie.has_method("set_orbit_active"):
+				tie.call("set_orbit_active", false)
+			else:
+				tie.set_physics_process(false)
+				tie.set_process(false)
+				tie.visible = false
 			tie_idx += 1
 
 
@@ -2802,36 +2824,69 @@ func _process(delta: float) -> void:
 		)
 	var active_pano: ShaderMaterial = _pano_sky_mat if _current_system_planet == "kessara" else (_ignis_sky_mat if _current_system_planet == "ignis" else _virelia_sky_mat)
 	var use_pano: bool = (active_pano != null and space_blend < 0.75)
-	if _sky_res != null:
-		if use_pano:
-			if _sky_res.sky_material != active_pano:
-				_sky_res.sky_material = active_pano
-			active_pano.set_shader_parameter("energy_multiplier", lerpf(1.12, 0.14, smoothstep(0.0, 0.75, space_blend)))
-			active_pano.set_shader_parameter("space_fade", smoothstep(0.15, 0.78, space_blend))
-		else:
-			if _sky_res.sky_material != _sky_mat:
-				_sky_res.sky_material = _sky_mat
-	var p_top: Color = _sky_top_day
-	var p_hor: Color = _sky_hor_day
-	var p_gnd: Color = _sky_gnd_day
-	if _current_system_planet == "ignis":
-		p_top = Color(0.18, 0.07, 0.06)
-		p_hor = Color(0.86, 0.26, 0.08)
-		p_gnd = Color(0.32, 0.10, 0.06)
-	elif _current_system_planet == "virelia":
-		p_top = Color(0.10, 0.22, 0.26)
-		p_hor = Color(0.28, 0.56, 0.50)
-		p_gnd = Color(0.14, 0.24, 0.20)
-	_sky_mat.sky_top_color = p_top.lerp(_sky_space, space_blend)
-	_sky_mat.sky_horizon_color = p_hor.lerp(_sky_space, space_blend)
-	_sky_mat.ground_horizon_color = p_gnd.lerp(_sky_space, space_blend)
-	_sky_mat.ground_bottom_color = p_gnd.darkened(0.55).lerp(_sky_space, space_blend)
-	_world_env.background_mode = Environment.BG_COLOR if space_blend >= 0.98 else Environment.BG_SKY
-	_world_env.background_color = _sky_space
-	_world_env.fog_enabled = space_blend < 0.98
-	var base_fog: float = 0.0022 if _current_system_planet == "kessara" else 0.0013
-	_world_env.fog_density = base_fog * (1.0 - space_blend)
-	_world_env.fog_light_color = p_hor.lerp(_sky_space, space_blend)
+	if absf(space_blend - _last_space_blend) > 0.005 or _last_sky_planet != _current_system_planet:
+		_last_space_blend = space_blend
+		_last_sky_planet = _current_system_planet
+		if _sky_res != null:
+			if use_pano:
+				if _sky_res.sky_material != active_pano:
+					_sky_res.sky_material = active_pano
+				active_pano.set_shader_parameter("energy_multiplier", lerpf(1.12, 0.14, smoothstep(0.0, 0.75, space_blend)))
+				active_pano.set_shader_parameter("space_fade", smoothstep(0.15, 0.78, space_blend))
+			else:
+				if _sky_res.sky_material != _sky_mat:
+					_sky_res.sky_material = _sky_mat
+		var p_top: Color = _sky_top_day
+		var p_hor: Color = _sky_hor_day
+		var p_gnd: Color = _sky_gnd_day
+		var p_fog_col: Color = Color(0.84, 0.54, 0.44)  # Kessara warm desert haze
+		var p_fog_begin: float = 140.0
+		var p_fog_end: float = 640.0
+		var p_fog_curve: float = 1.35
+		var p_fog_aerial: float = 0.38
+		if _current_system_planet == "ignis":
+			p_top = Color(0.18, 0.07, 0.06)
+			p_hor = Color(0.86, 0.26, 0.08)
+			p_gnd = Color(0.32, 0.10, 0.06)
+			p_fog_col = Color(0.58, 0.22, 0.12)  # Ignis volcanic ash haze
+			p_fog_begin = 115.0
+			p_fog_end = 600.0
+			p_fog_curve = 1.25
+			p_fog_aerial = 0.32
+		elif _current_system_planet == "virelia":
+			p_top = Color(0.10, 0.22, 0.26)
+			p_hor = Color(0.28, 0.56, 0.50)
+			p_gnd = Color(0.14, 0.24, 0.20)
+			p_fog_col = Color(0.25, 0.54, 0.47)  # Virelia emerald mist
+			p_fog_begin = 110.0
+			p_fog_end = 590.0
+			p_fog_curve = 1.30
+			p_fog_aerial = 0.34
+		_sky_mat.sky_top_color = p_top.lerp(_sky_space, space_blend)
+		_sky_mat.sky_horizon_color = p_hor.lerp(_sky_space, space_blend)
+		_sky_mat.ground_horizon_color = p_gnd.lerp(_sky_space, space_blend)
+		_sky_mat.ground_bottom_color = p_gnd.darkened(0.55).lerp(_sky_space, space_blend)
+		_world_env.background_mode = Environment.BG_COLOR if space_blend >= 0.98 else Environment.BG_SKY
+		_world_env.background_color = _sky_space
+		_world_env.fog_enabled = space_blend < 0.98
+		_world_env.fog_mode = Environment.FOG_MODE_DEPTH
+		_world_env.fog_depth_begin = p_fog_begin
+		_world_env.fog_depth_end = p_fog_end
+		_world_env.fog_depth_curve = p_fog_curve
+		_world_env.fog_aerial_perspective = p_fog_aerial * (1.0 - space_blend)
+		_world_env.fog_density = 1.0 - space_blend
+		_world_env.fog_light_color = p_fog_col.lerp(_sky_space, space_blend)
+	var tie_active_int: int = 1 if _in_orbit_view else 0
+	if tie_active_int != _last_ties_active:
+		_last_ties_active = tie_active_int
+		for tie in _orbit_ties:
+			if is_instance_valid(tie):
+				if tie.has_method("set_orbit_active"):
+					tie.call("set_orbit_active", _in_orbit_view)
+				else:
+					tie.set_physics_process(_in_orbit_view)
+					tie.set_process(_in_orbit_view)
+					tie.visible = _in_orbit_view
 	_stars_mesh.visible = space_blend > 0.12
 	_stars_mesh.global_position = obs_pos
 

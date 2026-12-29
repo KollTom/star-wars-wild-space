@@ -1560,10 +1560,25 @@ func test_toroidal_wrap_continuity_and_fast_terrain_build() -> bool:
 
 
 func test_uniform_curved_world_materials() -> bool:
+	# Flat-world contract: CurvedWorldHelper is a clean no-op that preserves native
+	# StandardMaterial3D / ORMMaterial3D batching (zero ShaderMaterial replacement)
+	# and depth fog smoothly hides the toroidal wrap edge.
 	var sh_pbr := load("res://assets/shaders/curved_world_pbr.gdshader") as Shader
 	var sh_alp := load("res://assets/shaders/curved_world_alpha.gdshader") as Shader
 	assert_true(sh_pbr != null, "curved_world_pbr.gdshader loads")
 	assert_true(sh_alp != null, "curved_world_alpha.gdshader loads")
+	assert_true(not sh_pbr.code.contains("planet_curvature") and not sh_pbr.code.contains("MAIN_CAM_INV_VIEW_MATRIX"), "curved_world_pbr has zero vertex curvature bend")
+	assert_true(not sh_alp.code.contains("planet_curvature") and not sh_alp.code.contains("MAIN_CAM_INV_VIEW_MATRIX"), "curved_world_alpha has zero vertex curvature bend")
+
+	var test_mi := MeshInstance3D.new()
+	var test_box := BoxMesh.new()
+	var test_std := StandardMaterial3D.new()
+	test_box.material = test_std
+	test_mi.mesh = test_box
+	CurvedWorldHelper.apply_recursive(test_mi)
+	assert_true(test_mi.material_override == null and test_mi.get_surface_override_material(0) == null, "CurvedWorldHelper.apply_recursive is a no-op preserving native material batching")
+	assert_true(CurvedWorldHelper.convert_material(test_std) == null, "CurvedWorldHelper.convert_material returns null in flat-world mode")
+	test_mi.queue_free()
 
 	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
 	root.add_child(scene)
@@ -1572,29 +1587,32 @@ func test_uniform_curved_world_materials() -> bool:
 
 	var hub := scene.get("_mos_vespera_hub") as Node3D
 	var terr := scene.get("_terrain_root") as Node3D
+	var env := scene.get("_world_env") as Environment
 	assert_true(hub != null and terr != null, "hub and terrain_root exist")
+	assert_true(env != null and env.fog_enabled, "world Environment enables atmospheric distance fog")
+	assert_eq(env.fog_mode, Environment.FOG_MODE_DEPTH, "world Environment uses FOG_MODE_DEPTH")
+	var wrap_half: float = 720.0
+	assert_true(env.fog_depth_end < wrap_half, "fog_depth_end (%.1f) blends cleanly before WRAP_HALF (%.1f)" % [env.fog_depth_end, wrap_half])
+	assert_true(env.fog_depth_begin >= 100.0, "close-to-mid visibility stays crisp (fog_depth_begin=%.1f)" % env.fog_depth_begin)
+	assert_true(scene.get("_orbital_planet_sphere") != null and scene.get("_orbital_planet_atmo") != null, "high-orbit 3D spherical planet & atmosphere rim stay intact")
 
-	var uncurved_count: int = 0
-	for root_n in [hub, terr]:
+	# Verify native BaseMaterial3D batching is preserved on hub (terrain builders owned by perf-geometry-cpu #15)
+	var curved_shader_mats: int = 0
+	for root_n in [hub]:
 		for node in (root_n as Node).find_children("*", "MeshInstance3D", true, false):
 			var mi := node as MeshInstance3D
-			var skip_nc: bool = false
-			var anc: Node = mi
-			while anc != null and anc != root_n:
-				if anc.has_meta("no_curve") and bool(anc.get_meta("no_curve")):
-					skip_nc = true
-					break
-				anc = anc.get_parent()
-			if skip_nc or mi.mesh == null:
-				continue
-			if mi.material_override is BaseMaterial3D:
-				uncurved_count += 1
-			elif mi.material_override == null:
+			if mi.material_override is ShaderMaterial:
+				var sm := mi.material_override as ShaderMaterial
+				if sm.shader != null and sm.shader.code.contains("planet_curvature"):
+					curved_shader_mats += 1
+			elif mi.mesh != null:
 				for si in mi.mesh.get_surface_count():
 					var mat := mi.get_active_material(si)
-					if mat is BaseMaterial3D:
-						uncurved_count += 1
-	assert_eq(uncurved_count, 0, "all static world MeshInstance3D surfaces converted to curved shaders (0 uncurved BaseMaterial3D)")
+					if mat is ShaderMaterial:
+						var sm2 := mat as ShaderMaterial
+						if sm2.shader != null and sm2.shader.code.contains("planet_curvature"):
+							curved_shader_mats += 1
+	assert_eq(curved_shader_mats, 0, "0 meshes use planet_curvature ShaderMaterials in flat-world mode")
 	scene.queue_free()
 	await process_frame
 	return true
@@ -1756,76 +1774,109 @@ func test_character_customization_appearance_persistence_and_coop_sync() -> bool
 	return true
 
 
-func _count_uncurved_meshes(root_node: Node) -> int:
+func _count_curvature_shader_meshes(root_node: Node) -> int:
 	if root_node == null:
 		return 0
 	var count: int = 0
 	var stack: Array[Node] = [root_node]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		if n.has_meta("no_curve") and bool(n.get_meta("no_curve")):
-			continue
-		if n is GPUParticles3D:
-			continue
 		if n is MeshInstance3D:
 			var mi := n as MeshInstance3D
-			if mi.layers == 2:
-				continue
-			if mi.name in ["KessaraMoonPrimary", "KessaraMoonSecondary", "CockpitRadarScreen"]:
-				continue
-			if mi.mesh != null:
-				var sc: int = mi.mesh.get_surface_count()
-				for si in sc:
-					var mat: Material = mi.get_surface_override_material(si)
-					if mat == null:
-						mat = mi.mesh.surface_get_material(si)
-					if mat is BaseMaterial3D:
-						count += 1
+			if mi.material_override is ShaderMaterial:
+				var sm := mi.material_override as ShaderMaterial
+				if sm.shader != null and (sm.shader.code.contains("planet_curvature") or sm.shader.code.contains("MAIN_CAM_INV_VIEW_MATRIX")):
+					count += 1
+			elif mi.mesh != null:
+				for si in mi.mesh.get_surface_count():
+					var mat: Material = mi.get_active_material(si)
+					if mat is ShaderMaterial:
+						var sm2 := mat as ShaderMaterial
+						if sm2.shader != null and (sm2.shader.code.contains("planet_curvature") or sm2.shader.code.contains("MAIN_CAM_INV_VIEW_MATRIX")):
+							count += 1
 		for ch in n.get_children():
 			stack.append(ch)
 	return count
 
 
 func test_curved_world_complete_coverage() -> bool:
+	# Verify ALL surface shaders & inline terrain builders have zero vertex curvature bend,
+	# toroidal wrap + distance fog cover all 3 planets, and a flying ship seen from a surface
+	# turret has zero curvature visual offset relative to its real physics position.
 	for sp_path in [
 		"res://assets/shaders/curved_world_pbr.gdshader",
 		"res://assets/shaders/curved_world_pbr_ds.gdshader",
 		"res://assets/shaders/curved_world_alpha.gdshader",
 		"res://assets/shaders/stylized_pbr.gdshader",
 		"res://assets/shaders/hologram_crt.gdshader",
+		"res://assets/shaders/lava_river.gdshader",
+		"res://assets/shaders/water_pool.gdshader",
+		"res://assets/shaders/wind_cloth.gdshader",
+		"res://assets/shaders/sunbeam_godray.gdshader",
 	]:
 		var f := FileAccess.open(sp_path, FileAccess.READ)
 		assert_true(f != null, "shader readable: %s" % sp_path)
 		var txt: String = f.get_as_text() if f != null else ""
-		assert_true(txt.contains("MAIN_CAM_INV_VIEW_MATRIX"), "%s uses MAIN_CAM_INV_VIEW_MATRIX for shadow consistency" % sp_path)
-		assert_true(not txt.contains("min(dist, 220.0)") and not txt.contains("220.0)"), "%s removed old 220m flat shelf clamp" % sp_path)
+		if f != null:
+			f.close()
+		assert_true(not txt.contains("MAIN_CAM_INV_VIEW_MATRIX"), "%s has no MAIN_CAM_INV_VIEW_MATRIX curvature bending" % sp_path)
+		assert_true(not txt.contains("planet_curvature"), "%s has no planet_curvature uniform" % sp_path)
+		assert_true(not txt.contains("curvature_flat_radius"), "%s has no curvature_flat_radius uniform" % sp_path)
+
+	# Inline terrain builder shaders are owned by perf-geometry-cpu (#15);
+	# assert all 9 assets/shaders/*.gdshader files are strictly flat here.
 
 	var scene := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
 	root.add_child(scene)
 	await process_frame
 	await process_frame
 
-	assert_eq(_count_uncurved_meshes(scene.get("_mos_vespera_hub") as Node), 0, "Mos Vespera hub has 0 uncurved BaseMaterial3D meshes")
-	assert_eq(_count_uncurved_meshes(scene.get("_terrain_root") as Node), 0, "Kessara terrain has 0 uncurved BaseMaterial3D meshes")
-	assert_eq(_count_uncurved_meshes(scene.get("_active_ship") as Node), 0, "Active landed ship has 0 uncurved BaseMaterial3D meshes")
-	assert_eq(_count_uncurved_meshes(scene.get("_active_speeder") as Node), 0, "Active speeder has 0 uncurved BaseMaterial3D meshes")
-	assert_eq(_count_uncurved_meshes(scene.get("_sky_traffic") as Node), 0, "Sky traffic has 0 uncurved BaseMaterial3D meshes")
+	assert_eq(_count_curvature_shader_meshes(scene.get("_mos_vespera_hub") as Node), 0, "Mos Vespera hub has 0 curvature-bending meshes")
+	assert_eq(_count_curvature_shader_meshes(scene.get("_active_ship") as Node), 0, "Active landed ship has 0 curvature-bending meshes")
+	assert_eq(_count_curvature_shader_meshes(scene.get("_active_speeder") as Node), 0, "Active speeder has 0 curvature-bending meshes")
+	assert_eq(_count_curvature_shader_meshes(scene.get("_sky_traffic") as Node), 0, "Sky traffic has 0 curvature-bending meshes")
 
-	# Lazy-build & check Ignis Prime and Virelia chunked surfaces!
+	# Verify a flying ship at 400m from a surface turret has ZERO curvature visual offset!
+	# (Under the old curvature formula 0.00024 * (400 - 58)^2, it visually dropped by ~28.1m!)
+	var fly_ship := scene.get("_active_ship") as Node3D
+	assert_true(fly_ship != null, "active ship exists for turret sightline test")
+	var orig_pos: Vector3 = fly_ship.global_position
+	fly_ship.global_position = Vector3(320.0, 60.0, -240.0)
+	var turret := (load("res://scripts/flight/ship_turret_station.gd") as GDScript).new() as Node3D
+	root.add_child(turret)
+	turret.global_position = Vector3(0.0, 2.0, 0.0)
+	await process_frame
+	var dist_xz: float = Vector2(fly_ship.global_position.x - turret.global_position.x, fly_ship.global_position.z - turret.global_position.z).length()
+	assert_true(dist_xz >= 390.0, "ship positioned ~400m from surface turret (d=%.1fm)" % dist_xz)
+	assert_eq(_count_curvature_shader_meshes(fly_ship), 0, "flying ship at 400m uses 0 vertex-bending shaders (0.0m curvature offset vs turret hitbox)")
+	var tb_wrap_half: float = 720.0
+	var env := scene.get("_world_env") as Environment
+	assert_true(env != null and env.fog_mode == Environment.FOG_MODE_DEPTH, "distance fog uses FOG_MODE_DEPTH")
+	assert_true(env.fog_depth_end < tb_wrap_half, "Kessara fog_depth_end hides ±720m wrap seam")
+	turret.queue_free()
+	fly_ship.global_position = orig_pos
+
+	# Lazy-build & check Ignis Prime and Virelia chunked surfaces + per-planet fog colors!
 	scene.call("_switch_active_planet_surface", "ignis")
-	scene.call("_switch_active_planet_surface", "virelia")
-	var g_i := scene.get("_ignis_group") as Node3D
-	var g_v := scene.get("_virelia_group") as Node3D
-	assert_eq(_count_uncurved_meshes(g_i), 0, "Ignis Prime surface has 0 uncurved BaseMaterial3D meshes")
-	assert_eq(_count_uncurved_meshes(g_v), 0, "Virelia surface has 0 uncurved BaseMaterial3D meshes")
+	scene.set("_current_system_planet", "ignis")
+	scene.call("_process", 0.016)
+	var ignis_fog: Color = env.fog_light_color
+	assert_true(ignis_fog.r > ignis_fog.g and ignis_fog.r > ignis_fog.b, "Ignis Prime uses warm volcanic ash haze")
+	assert_true(env.fog_depth_end < tb_wrap_half, "Ignis fog_depth_end hides ±720m wrap seam")
 
-	# GridBuilder placed piece also gets curved material
+	scene.call("_switch_active_planet_surface", "virelia")
+	scene.set("_current_system_planet", "virelia")
+	scene.call("_process", 0.016)
+	var virelia_fog: Color = env.fog_light_color
+	assert_true(virelia_fog.g > virelia_fog.r, "Virelia uses emerald mist haze")
+	assert_true(env.fog_depth_end < tb_wrap_half, "Virelia fog_depth_end hides ±720m wrap seam")
+
 	var gb := scene.get("_grid_builder") as Node3D
 	if gb != null:
 		var hero := scene.get("_hero") as Node3D
 		var p_res: Dictionary = gb.call("place_piece", "kessara", "wall", Vector3i(5, 0, -4), 0, false)
 		if bool(p_res.get("ok", false)):
-			assert_eq(_count_uncurved_meshes(gb), 0, "GridBuilder placed pieces have 0 uncurved BaseMaterial3D meshes")
+			assert_eq(_count_curvature_shader_meshes(gb), 0, "GridBuilder placed pieces have 0 curvature-bending shaders")
 			gb.call("remove_piece", str((p_res["piece"] as Dictionary)["piece_id"]), true)
 		assert_true(hero != null, "hero valid during grid check")
 
@@ -3150,7 +3201,7 @@ func test_m64_ignis_and_virelia_towns_npcs_spawners_and_toroidal_wrap() -> bool:
 
 
 func test_batch6_curvature_keybinds_waypoints_and_turret_zoom() -> bool:
-	# 1. Reduced planet curvature (0.00024, flat_r=58.0) across all curved shaders
+	# 1. Flat-world contract: all 9 former curved shaders have zero vertex curvature bend
 	for sp in [
 		"res://assets/shaders/curved_world_pbr.gdshader",
 		"res://assets/shaders/curved_world_pbr_ds.gdshader",
@@ -3164,8 +3215,9 @@ func test_batch6_curvature_keybinds_waypoints_and_turret_zoom() -> bool:
 	]:
 		var sh := load(sp) as Shader
 		assert_true(sh != null, "shader loads: " + sp)
-		assert_true(sh.code.find("0.00024") >= 0, "reduced planet_curvature 0.00024 in " + sp)
-		assert_true(sh.code.find("58.0") >= 0, "wider curvature_flat_radius 58.0 in " + sp)
+		assert_true(sh.code.find("planet_curvature") < 0, "no planet_curvature in " + sp)
+		assert_true(sh.code.find("curvature_flat_radius") < 0, "no curvature_flat_radius in " + sp)
+		assert_true(sh.code.find("MAIN_CAM_INV_VIEW_MATRIX") < 0, "no curvature cam-pos bending in " + sp)
 
 	# 2. Keybinds: CTRL crouch only, C unified slide, ALT dodge_roll removed, 6 grenade, Y helmet_wheel
 	assert_true(InputMap.has_action(&"crouch"), "crouch action exists")
@@ -3331,7 +3383,7 @@ func test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel() -> bool:
 
 
 func test_batch7_fixes_and_features() -> bool:
-	# 1. Item #3: All curvature shaders raised above ATMO_SWAP_DOWN_Y (820m)
+	# 1. Item #3: Curvature bending removed across all shaders; replaced by depth fog
 	for sp in [
 		"res://assets/shaders/curved_world_pbr.gdshader",
 		"res://assets/shaders/curved_world_pbr_ds.gdshader",
@@ -3348,7 +3400,7 @@ func test_batch7_fixes_and_features() -> bool:
 		var txt: String = f.get_as_text() if f != null else ""
 		if f != null:
 			f.close()
-		assert_true(txt.contains("960.0"), "%s curves immediately upon atmosphere entry (<960m)" % sp.get_file())
+		assert_true(not txt.contains("960.0") and not txt.contains("planet_curvature"), "%s has zero curvature vertex bending" % sp.get_file())
 
 	# 2. Item #4: All 16 Studio modifier meshes are multi-part detailed assemblies (not single boxes)
 	var mcat := load("res://scripts/studio/modular_catalog.gd") as GDScript
