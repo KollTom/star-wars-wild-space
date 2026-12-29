@@ -198,6 +198,7 @@ var _last_ui_grenade_name: String = ""
 var health: HealthComponent
 var collision_shape: CollisionShape3D
 var model_root: Node3D
+var _loaded_model_path: String = ""
 var animator: HeroAnimator
 var saber_3p: Lightsaber
 var blaster_3p: Node3D
@@ -260,56 +261,8 @@ func _build_rig() -> void:
 		collision_shape.position = Vector3(0.0, 0.89, 0.0)
 		add_child(collision_shape)
 
-	# 3P Blender Hero Model
-	var hero_scene := load("res://assets/models/characters/hero_exile.glb") as PackedScene
-	if hero_scene != null:
-		model_root = hero_scene.instantiate() as Node3D
-		model_root.name = "HeroModel"
-		add_child(model_root)
-		animator = HeroAnimator.new()
-		animator.name = "HeroAnimator"
-		add_child(animator)
-		animator.setup(model_root)
-
-		# Attach 3P Lightsaber & Blaster to WeaponSocket.R bone!
-		var skel := model_root.find_children("*", "Skeleton3D", true, false)
-		if not skel.is_empty():
-			var bone_att := BoneAttachment3D.new()
-			bone_att.name = "WeaponSocketAttachment"
-			bone_att.bone_name = "WeaponSocket.R"
-			(skel[0] as Skeleton3D).add_child(bone_att)
-
-			saber_3p = Lightsaber.new()
-			saber_3p.name = "Lightsaber3P"
-			saber_3p.set_owner_body(self)
-			bone_att.add_child(saber_3p)
-			saber_3p.set_ignited(true, true)
-
-			var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
-			if b_scene != null:
-				blaster_3p = b_scene.instantiate() as Node3D
-				blaster_3p.name = "Blaster3P"
-				blaster_3p.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-				blaster_3p.visible = false
-				bone_att.add_child(blaster_3p)
-			_grenade_mesh_3p = _build_grenade_mesh()
-			_grenade_mesh_3p.name = "GrenadeHeld3P"
-			_grenade_mesh_3p.visible = false
-			bone_att.add_child(_grenade_mesh_3p)
-			_grapple_hand_bone = bone_att
-
-		# Attach conditional 3D Jetpack to Chest bone (visible ONLY when armor has "jetpack" modifier!)
-		if not skel.is_empty():
-			var jp_att := BoneAttachment3D.new()
-			jp_att.name = "JetpackSocketAttachment"
-			jp_att.bone_name = "Chest"
-			(skel[0] as Skeleton3D).add_child(jp_att)
-			_jetpack_mesh_node = _build_jetpack_mesh()
-			jp_att.add_child(_jetpack_mesh_node)
-		else:
-			_jetpack_mesh_node = _build_jetpack_mesh()
-			model_root.add_child(_jetpack_mesh_node)
-		_sync_jetpack_visual()
+	# 3P Blender Hero Model (per-hero-identity GLB)
+	_load_hero_model(HeroStats.DEFAULT_MODEL_PATH)
 
 	_grenade_arc_mesh = ImmediateMesh.new()
 	_grenade_arc_mi = MeshInstance3D.new()
@@ -542,6 +495,85 @@ func _sync_saber_lights() -> void:
 		fp_rig.saber.glow_light.visible = show_1p_light
 
 
+func _load_hero_model(path: String) -> void:
+	var target: String = HeroStats.resolve_model_path(path)
+	if model_root != null and is_instance_valid(model_root) and _loaded_model_path == target:
+		return
+	if model_root != null and is_instance_valid(model_root):
+		remove_child(model_root)
+		model_root.queue_free()
+		model_root = null
+	if animator != null and is_instance_valid(animator):
+		remove_child(animator)
+		animator.queue_free()
+		animator = null
+	saber_3p = null
+	blaster_3p = null
+	_grenade_mesh_3p = null
+	_grapple_hand_bone = null
+	_jetpack_mesh_node = null
+	_custom_helmet_root_3p = null
+	_custom_armor_root_3p = null
+	var hero_scene := load(target) as PackedScene
+	if hero_scene == null:
+		target = HeroStats.DEFAULT_MODEL_PATH
+		hero_scene = load(target) as PackedScene
+	if hero_scene == null:
+		return
+	_loaded_model_path = target
+	model_root = hero_scene.instantiate() as Node3D
+	model_root.name = "HeroModel"
+	add_child(model_root)
+	animator = HeroAnimator.new()
+	animator.name = "HeroAnimator"
+	add_child(animator)
+	animator.setup(model_root)
+
+	# Attach 3P Lightsaber, Blaster & Grenade to WeaponSocket.R bone
+	var skel := model_root.find_children("*", "Skeleton3D", true, false)
+	if not skel.is_empty():
+		var bone_att := BoneAttachment3D.new()
+		bone_att.name = "WeaponSocketAttachment"
+		bone_att.bone_name = "WeaponSocket.R"
+		(skel[0] as Skeleton3D).add_child(bone_att)
+
+		saber_3p = Lightsaber.new()
+		saber_3p.name = "Lightsaber3P"
+		saber_3p.set_owner_body(self)
+		bone_att.add_child(saber_3p)
+		saber_3p.set_ignited(true, true)
+
+		var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
+		if b_scene != null:
+			blaster_3p = b_scene.instantiate() as Node3D
+			blaster_3p.name = "Blaster3P"
+			blaster_3p.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+			blaster_3p.visible = false
+			bone_att.add_child(blaster_3p)
+		_grenade_mesh_3p = _build_grenade_mesh()
+		_grenade_mesh_3p.name = "GrenadeHeld3P"
+		_grenade_mesh_3p.visible = false
+		bone_att.add_child(_grenade_mesh_3p)
+		_grapple_hand_bone = bone_att
+
+	# Attach conditional 3D Jetpack to Chest bone (visible ONLY when armor has "jetpack" modifier!)
+	if not skel.is_empty():
+		var jp_att := BoneAttachment3D.new()
+		jp_att.name = "JetpackSocketAttachment"
+		jp_att.bone_name = "Chest"
+		(skel[0] as Skeleton3D).add_child(jp_att)
+		_jetpack_mesh_node = _build_jetpack_mesh()
+		jp_att.add_child(_jetpack_mesh_node)
+	else:
+		_jetpack_mesh_node = _build_jetpack_mesh()
+		model_root.add_child(_jetpack_mesh_node)
+	_sync_jetpack_visual()
+
+
+func get_loaded_model_path() -> String:
+	return _loaded_model_path
+
+
 func apply_hero_profile(hero_data: Dictionary) -> void:
 	if hero_data.is_empty():
 		return
@@ -550,6 +582,7 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 	var kcol: Color = AccountStore.get_kyber_color(kyber_id)
 
 	stats.load_from_hero_dict(hero_data)
+	_load_hero_model(stats.model_path)
 	equipped_ship_id = str(hero_data.get("equipped_ship", "yt1300"))
 	stats.remove_source("archetype")
 	stats.remove_source("custom_armor")

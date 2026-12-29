@@ -122,6 +122,7 @@ func run_all() -> void:
 		"test_batch9_ui_audio_and_gameplay",
 		"test_batch10_polish_and_fixes",
 		"test_batch11_combat_studio_and_fixes",
+		"test_per_hero_models_and_sw_presets",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -2118,7 +2119,8 @@ func test_force_only_lightsaber_gating() -> bool:
 	})
 	assert_true(bool(hero.call("has_force_access")), "Force Exile reports Force access")
 	assert_eq(int(hero.get("weapon_mode")), 0, "Force Exile spawns in LIGHTSABER mode")
-	assert_true(s3p.visible and bool(s3p.get("ignited")), "Force Exile lightsaber visible and ignited")
+	s3p = hero.get("saber_3p") as Node3D
+	assert_true(s3p != null and s3p.visible and bool(s3p.get("ignited")), "Force Exile lightsaber visible and ignited")
 
 	# Preview viewport toggles saber vs blaster cleanly
 	var pv: Control = (load("res://scripts/ui/hero_preview_viewport.gd") as GDScript).new() as Control
@@ -4039,6 +4041,115 @@ func test_batch11_combat_studio_and_fixes() -> bool:
 	assert_true(mv.call("_resolve_highlight_node", "pilot", Vector3.ZERO) == null, "Pilot seat never highlights whole ship")
 	assert_true(mv.call("_resolve_highlight_node", "turret", Vector3.ZERO) == null, "Turret seat never highlights whole ship")
 	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_per_hero_models_and_sw_presets() -> bool:
+	print("-- test_per_hero_models_and_sw_presets --")
+	assert_eq(HeroStats.PRESETS.size(), 5, "Five Star Wars hero identity presets exist")
+	var expected_ids: Array[String] = ["luke_skywalker", "sabine_wren", "din_djarin", "boba_fett", "han_solo"]
+	var expected_names: Array[String] = ["Luke Skywalker", "Sabine Wren", "Din Djarin", "Boba Fett", "Han Solo"]
+	var seen_paths: Dictionary = {}
+
+	for i in HeroStats.PRESETS.size():
+		var p: Dictionary = HeroStats.PRESETS[i]
+		var pid: String = str(p.get("id", ""))
+		var pname: String = str(p.get("name", ""))
+		var mpath: String = str(p.get("model_path", ""))
+		assert_eq(pid, expected_ids[i], "Preset %d id matches %s" % [i, expected_ids[i]])
+		assert_eq(pname, expected_names[i], "Preset %d name matches %s" % [i, expected_names[i]])
+		assert_eq(mpath, "res://assets/models/characters/hero_%s.glb" % pid, "Preset %s has dedicated model_path" % pid)
+		assert_true(not seen_paths.has(mpath), "Preset %s model_path is distinct" % pid)
+		seen_paths[mpath] = true
+		assert_true(ResourceLoader.exists(mpath), "Model file exists: %s" % mpath)
+		var ps := load(mpath) as PackedScene
+		assert_true(ps != null, "Model scene loads: %s" % mpath)
+		var inst := ps.instantiate() as Node3D
+		assert_true(inst != null, "Model instantiates as Node3D: %s" % mpath)
+		var skels := inst.find_children("*", "Skeleton3D", true, false)
+		assert_true(not skels.is_empty(), "Model has Skeleton3D: %s" % mpath)
+		var aps := inst.find_children("*", "AnimationPlayer", true, false)
+		assert_true(not aps.is_empty(), "Model has AnimationPlayer: %s" % mpath)
+		var ap := aps[0] as AnimationPlayer
+		var anim_list: PackedStringArray = ap.get_animation_list()
+		assert_true(anim_list.size() >= 20, "Model %s has >=20 animations (got %d)" % [mpath, anim_list.size()])
+		assert_true(anim_list.has(&"idle") or anim_list.has(&"saber_idle_hold"), "Model %s has idle animation" % mpath)
+		inst.free()
+
+	# Legacy preset aliases resolve cleanly
+	var aliases: Dictionary = {
+		"kaelen_voss": "luke_skywalker",
+		"bex_daro": "sabine_wren",
+		"tala_wren": "din_djarin",
+		"dax_kor": "boba_fett",
+		"nira_sol": "han_solo",
+	}
+	for old_id in aliases.keys():
+		var new_id: String = str(aliases[old_id])
+		assert_eq(HeroStats.normalize_preset_id(str(old_id)), new_id, "Legacy alias %s -> %s" % [old_id, new_id])
+		assert_eq(
+			HeroStats.resolve_model_path(str(old_id)),
+			"res://assets/models/characters/hero_%s.glb" % new_id,
+			"Legacy alias %s resolves model_path" % old_id
+		)
+
+	# AccountStore persists preset_id & model_path and HeroStats round-trips them
+	var tmp_db := "user://test_per_hero_models.json"
+	if FileAccess.file_exists(tmp_db):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_db))
+	var store := AccountStore.new(tmp_db)
+	store.authenticate("testpilot", "pass123")
+	var cr: Dictionary = store.create_locked_hero(
+		"testpilot",
+		"Din Test",
+		"Frontier Hunter",
+		"cobalt",
+		(HeroStats.PRESETS[2]["attributes"] as Dictionary).duplicate(true),
+		HeroAppearance.default_appearance("din_djarin"),
+		"din_djarin",
+		"res://assets/models/characters/hero_din_djarin.glb"
+	)
+	assert_true(bool(cr.get("ok", false)), "AccountStore creates hero with preset_id and model_path")
+	var hero_dict: Dictionary = cr["hero"]
+	assert_eq(str(hero_dict.get("preset_id", "")), "din_djarin", "Saved hero preset_id persisted")
+	assert_eq(str(hero_dict.get("model_path", "")), "res://assets/models/characters/hero_din_djarin.glb", "Saved hero model_path persisted")
+	var hs := HeroStats.new()
+	hs.load_from_hero_dict(hero_dict)
+	assert_eq(hs.preset_id, "din_djarin", "HeroStats loads preset_id")
+	assert_eq(hs.model_path, "res://assets/models/characters/hero_din_djarin.glb", "HeroStats loads model_path")
+	var pd: Dictionary = hs.to_progress_dict()
+	assert_eq(str(pd.get("preset_id", "")), "din_djarin", "HeroStats progress dict preserves preset_id")
+	assert_eq(str(pd.get("model_path", "")), "res://assets/models/characters/hero_din_djarin.glb", "HeroStats progress dict preserves model_path")
+	if FileAccess.file_exists(tmp_db):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_db))
+
+	# HeroController swaps model on apply_hero_profile()
+	var hero_ps := load("res://scenes/player/hero.tscn") as PackedScene
+	var hero := hero_ps.instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	hero.call("apply_hero_profile", hero_dict)
+	assert_eq(str(hero.call("get_loaded_model_path")), "res://assets/models/characters/hero_din_djarin.glb", "HeroController swaps to hero_din_djarin.glb")
+	hero.queue_free()
+
+	# HeroPreviewViewport swaps model and still applies custom appearance colors
+	var hpv_scr := load("res://scripts/ui/hero_preview_viewport.gd") as GDScript
+	var hpv := hpv_scr.new() as Control
+	root.add_child(hpv)
+	await process_frame
+	hpv.call("set_model_path", "res://assets/models/characters/hero_sabine_wren.glb")
+	assert_eq(str(hpv.call("get_loaded_model_path")), "res://assets/models/characters/hero_sabine_wren.glb", "HeroPreviewViewport swaps to hero_sabine_wren.glb")
+	var custom_app: Dictionary = HeroAppearance.default_appearance("sabine_wren")
+	custom_app["outfit_primary"] = "rebel_orange"
+	hpv.call("set_appearance", custom_app)
+	var pv_model := hpv.get("_model_root") as Node3D
+	assert_true(pv_model != null, "Preview model root exists after swap")
+	var pv_mesh := pv_model.find_child("HeroExileMesh", true, false) as MeshInstance3D
+	if pv_mesh != null:
+		var mat0 := pv_mesh.get_surface_override_material(0) as StandardMaterial3D
+		assert_true(mat0 != null and mat0.albedo_color.is_equal_approx(HeroAppearance.get_color(HeroAppearance.OUTFIT_PRIMARY_SWATCHES, "rebel_orange")), "Appearance tint applies cleanly to swapped hero model")
+	hpv.queue_free()
 	await process_frame
 	return true
 

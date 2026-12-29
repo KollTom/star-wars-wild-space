@@ -110,6 +110,7 @@ var _edit_appearance: Dictionary = HeroAppearance.default_appearance()
 var _hero_preview: HeroPreviewViewport
 var _preview_panel: PanelContainer
 var _draft_appearance: Dictionary = HeroAppearance.default_appearance()
+var _draft_preset_id: String = "luke_skywalker"
 
 var _heroes: Array = []
 var _selected_hero_id: String = ""
@@ -1143,6 +1144,7 @@ func _open_edit_hero() -> void:
 	_edit_customizer.set_has_force(HeroStats.dict_has_force_access(sel))
 	_edit_customizer.set_appearance(_edit_appearance, false)
 	if _hero_preview != null:
+		_hero_preview.set_model_path(HeroStats.resolve_model_path(sel))
 		_hero_preview.set_has_force(HeroStats.dict_has_force_access(sel))
 		_hero_preview.set_appearance(_edit_appearance)
 		_hero_preview.set_equipped_gear(sel.get("equipped_gear", {}) if sel.get("equipped_gear", {}) is Dictionary else {})
@@ -1184,9 +1186,11 @@ func _sync_roster_preview() -> void:
 		return
 	var sel: Dictionary = _get_selected_hero()
 	if sel.is_empty():
+		_hero_preview.set_model_path(HeroStats.resolve_model_path("luke_skywalker"))
 		_hero_preview.set_appearance(HeroAppearance.default_appearance())
 		_hero_preview.set_has_force(true)
 	else:
+		_hero_preview.set_model_path(HeroStats.resolve_model_path(sel))
 		_hero_preview.set_appearance(HeroAppearance.sanitize(sel.get("appearance", null), str(sel.get("kyber_id", "cobalt"))))
 		_hero_preview.set_has_force(HeroStats.dict_has_force_access(sel))
 		_hero_preview.set_equipped_gear(sel.get("equipped_gear", {}) if sel.get("equipped_gear", {}) is Dictionary else {})
@@ -1212,12 +1216,13 @@ func _open_create_hero() -> void:
 	_create_section.visible = true
 	_preview_panel.visible = true
 	_set_create_tab(false)
-	_apply_preset("kaelen_voss")
+	_apply_preset("luke_skywalker")
 	_hero_name_edit.grab_focus()
 
 
 func _apply_preset(preset_id: String) -> void:
 	var p: Dictionary = HeroStats.get_preset(preset_id)
+	_draft_preset_id = str(p["id"])
 	_hero_name_edit.text = str(p["name"])
 	var arch: String = str(p["archetype"])
 	for i in _arch_opt.item_count:
@@ -1225,9 +1230,11 @@ func _apply_preset(preset_id: String) -> void:
 			_arch_opt.select(i)
 			_on_arch_selected(i)
 			break
-	_draft_appearance = HeroAppearance.default_appearance(preset_id)
+	_draft_appearance = HeroAppearance.default_appearance(_draft_preset_id)
 	_customizer_panel.set_appearance(_draft_appearance, false)
 	if _hero_preview != null:
+		_hero_preview.set_model_path(HeroStats.resolve_model_path(p))
+		_hero_preview.set_equipped_gear({})
 		_hero_preview.set_appearance(_draft_appearance)
 	_attr_vals = (p["attributes"] as Dictionary).duplicate(true)
 	_refresh_attr_ui()
@@ -1274,7 +1281,7 @@ func _on_confirm_create_hero() -> void:
 	_set_error("")
 	var arch: String = _arch_opt.get_item_text(_arch_opt.selected)
 	var kyber: String = str(_draft_appearance.get("kyber_id", "cobalt"))
-	HolonetNet.request_create_hero(_hero_name_edit.text.strip_edges(), arch, kyber, _attr_vals.duplicate(true), _draft_appearance.duplicate(true))
+	HolonetNet.request_create_hero(_hero_name_edit.text.strip_edges(), arch, kyber, _attr_vals.duplicate(true), _draft_appearance.duplicate(true), _draft_preset_id, HeroStats.resolve_model_path(_draft_preset_id))
 
 
 func _on_heroes_updated(heroes: Array, err: String) -> void:

@@ -28,7 +28,10 @@ func setup(pid: int, hero_data: Dictionary) -> void:
 	_has_force = HeroStats.dict_has_force_access(hero_data)
 	add_to_group("remote_heroes")
 
-	var hero_scene := load("res://assets/models/characters/hero_exile.glb") as PackedScene
+	var model_path: String = HeroStats.resolve_model_path(hero_data)
+	var hero_scene := load(model_path) as PackedScene
+	if hero_scene == null:
+		hero_scene = load(HeroStats.DEFAULT_MODEL_PATH) as PackedScene
 	if hero_scene != null:
 		_model_root = hero_scene.instantiate() as Node3D
 		add_child(_model_root)

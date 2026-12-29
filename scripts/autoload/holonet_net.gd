@@ -129,16 +129,16 @@ func request_login(username: String, password: String) -> void:
 	rpc_login.rpc_id(1, username, password, ServerConfig.PROTOCOL_VERSION)
 
 
-func request_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}, appearance: Dictionary = {}) -> void:
+func request_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}, appearance: Dictionary = {}, preset_id: String = "", model_path: String = "") -> void:
 	if is_offline_solo:
 		var uname: String = str(active_account.get("username", "offline_local"))
-		var res: Dictionary = _offline_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes, appearance)
+		var res: Dictionary = _offline_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes, appearance, preset_id, model_path)
 		if bool(res["ok"]):
 			heroes_updated.emit(res["heroes"], "")
 		else:
 			heroes_updated.emit(_offline_store.get_heroes(uname), str(res["error"]))
 		return
-	rpc_create_hero.rpc_id(1, hero_name, archetype, kyber_id, attributes, appearance)
+	rpc_create_hero.rpc_id(1, hero_name, archetype, kyber_id, attributes, appearance, preset_id, model_path)
 
 
 func save_hero_progress(delta: Dictionary) -> void:
@@ -374,7 +374,7 @@ func rpc_login_result(payload: Dictionary) -> void:
 
 
 @rpc("any_peer", "reliable")
-func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}, appearance: Dictionary = {}) -> void:
+func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String, attributes: Dictionary = {}, appearance: Dictionary = {}, preset_id: String = "", model_path: String = "") -> void:
 	if not is_server_mode or not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
@@ -382,7 +382,7 @@ func rpc_create_hero(hero_name: String, archetype: String, kyber_id: String, att
 		rpc_heroes_updated.rpc_id(sender, [], "Sign in first")
 		return
 	var uname: String = str(_peer_sessions[sender]["username"])
-	var res: Dictionary = _server_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes, appearance)
+	var res: Dictionary = _server_store.create_locked_hero(uname, hero_name, archetype, kyber_id, attributes, appearance, preset_id, model_path)
 	if bool(res["ok"]):
 		rpc_heroes_updated.rpc_id(sender, res["heroes"], "")
 	else:

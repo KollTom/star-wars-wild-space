@@ -3329,8 +3329,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					_sabacc_ui.start_game(25)
 			"wardrobe_plaza", "wardrobe_cabin":
 				if _wardrobe_ui != null and _hero != null and _hero.stats != null:
+					_wardrobe_ui.set_model_path(_hero.get_loaded_model_path())
 					_wardrobe_ui.set_has_force(_hero.has_force_access())
 					_wardrobe_ui.set_appearance(_hero.stats.appearance, false)
+					_wardrobe_ui.set_equipped_gear(_hero.stats.equipped_gear)
 					_open_m5_modal(_wardrobe_ui)
 			"bounties":
 				if _bv_ui != null and _bounty_sys != null:

@@ -25,6 +25,8 @@ var _dragging: bool = false
 var _closeup: bool = false
 var _has_force: bool = true
 var _current_app: Dictionary = HeroAppearance.default_appearance()
+var _current_equipped_gear: Dictionary = {}
+var _loaded_model_path: String = ""
 
 
 func _ready() -> void:
@@ -317,31 +319,65 @@ func _build_studio_stage() -> void:
 	brass_ring.position = Vector3(0.0, 0.0, 0.0)
 	_turntable.add_child(brass_ring)
 
-	var hero_scene := load("res://assets/models/characters/hero_exile.glb") as PackedScene
-	if hero_scene != null:
-		_model_root = hero_scene.instantiate() as Node3D
-		_turntable.add_child(_model_root)
-		_animator = HeroAnimator.new()
-		_turntable.add_child(_animator)
-		_animator.setup(_model_root)
-		_animator.update_locomotion(&"saber_idle_hold" if _has_force else &"blaster_idle_aim")
+	set_model_path(HeroStats.resolve_model_path("luke_skywalker"))
 
-		var skels := _model_root.find_children("*", "Skeleton3D", true, false)
-		if not skels.is_empty():
-			var att := BoneAttachment3D.new()
-			att.bone_name = "WeaponSocket.R"
-			(skels[0] as Skeleton3D).add_child(att)
-			_saber = Lightsaber.new()
-			att.add_child(_saber)
-			_saber.visible = _has_force
-			_saber.set_ignited(_has_force, true)
 
-			var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
-			if b_scene != null:
-				_blaster = b_scene.instantiate() as Node3D
-				_blaster.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-				_blaster.visible = not _has_force
-				att.add_child(_blaster)
+func set_model_path(path: String) -> void:
+	var target: String = HeroStats.resolve_model_path(path)
+	if _model_root != null and is_instance_valid(_model_root) and _loaded_model_path == target:
+		return
+	if _model_root != null and is_instance_valid(_model_root):
+		_turntable.remove_child(_model_root)
+		_model_root.queue_free()
+		_model_root = null
+	if _animator != null and is_instance_valid(_animator):
+		_turntable.remove_child(_animator)
+		_animator.queue_free()
+		_animator = null
+	_saber = null
+	_blaster = null
+	_preview_helmet = null
+	_preview_armor = null
+	_preview_jetpack = null
+
+	var hero_scene := load(target) as PackedScene
+	if hero_scene == null:
+		target = HeroStats.DEFAULT_MODEL_PATH
+		hero_scene = load(target) as PackedScene
+	if hero_scene == null or _turntable == null:
+		return
+	_loaded_model_path = target
+	_model_root = hero_scene.instantiate() as Node3D
+	_turntable.add_child(_model_root)
+	_animator = HeroAnimator.new()
+	_turntable.add_child(_animator)
+	_animator.setup(_model_root)
+	_animator.update_locomotion(&"saber_idle_hold" if _has_force else &"blaster_idle_aim")
+
+	var skels := _model_root.find_children("*", "Skeleton3D", true, false)
+	if not skels.is_empty():
+		var att := BoneAttachment3D.new()
+		att.bone_name = "WeaponSocket.R"
+		(skels[0] as Skeleton3D).add_child(att)
+		_saber = Lightsaber.new()
+		att.add_child(_saber)
+		_saber.visible = _has_force
+		_saber.set_ignited(_has_force, true)
+
+		var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
+		if b_scene != null:
+			_blaster = b_scene.instantiate() as Node3D
+			_blaster.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+			_blaster.visible = not _has_force
+			att.add_child(_blaster)
+	set_appearance(_current_app)
+	set_has_force(_has_force)
+	if not _current_equipped_gear.is_empty():
+		set_equipped_gear(_current_equipped_gear)
+
+
+func get_loaded_model_path() -> String:
+	return _loaded_model_path
 
 
 func set_has_force(has_force: bool) -> void:
@@ -356,6 +392,7 @@ func set_has_force(has_force: bool) -> void:
 
 
 func set_equipped_gear(equipped_gear: Dictionary) -> void:
+	_current_equipped_gear = equipped_gear.duplicate(true)
 	if _preview_helmet != null and is_instance_valid(_preview_helmet):
 		_preview_helmet.queue_free(); _preview_helmet = null
 	if _preview_armor != null and is_instance_valid(_preview_armor):

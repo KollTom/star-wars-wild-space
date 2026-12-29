@@ -90,38 +90,39 @@ const KYBER_SWATCHES: Dictionary = {
 }
 
 const PRESET_DEFAULTS: Dictionary = {
-	"kaelen_voss": {
-		"skin_id": "warm_tan", "hair_style": "frontier", "hair_color": "umber",
+	"luke_skywalker": {
+		"skin_id": "fair", "hair_style": "frontier", "hair_color": "blonde",
 		"outfit_primary": "sand", "outfit_accent": "ochre", "glove_color": "dark_leather",
 		"eye_color": "cerulean", "show_poncho": true, "kyber_id": "cobalt",
 	},
-	"bex_daro": {
-		"skin_id": "bronze", "hair_style": "crest", "hair_color": "obsidian",
+	"sabine_wren": {
+		"skin_id": "warm_tan", "hair_style": "crest", "hair_color": "crimson",
 		"outfit_primary": "charcoal", "outfit_accent": "cobalt", "glove_color": "beskar_grey",
 		"eye_color": "amber", "show_poncho": false, "kyber_id": "amber",
 	},
-	"tala_wren": {
-		"skin_id": "mirialan_sage", "hair_style": "ponytail", "hair_color": "obsidian",
-		"outfit_primary": "forest_olive", "outfit_accent": "ochre", "glove_color": "tan_suede",
-		"eye_color": "emerald", "show_poncho": true, "kyber_id": "cobalt",
+	"din_djarin": {
+		"skin_id": "warm_tan", "hair_style": "frontier", "hair_color": "obsidian",
+		"outfit_primary": "imperial_slate", "outfit_accent": "ochre", "glove_color": "dark_leather",
+		"eye_color": "umber", "show_poncho": true, "kyber_id": "cobalt",
 	},
-	"dax_kor": {
-		"skin_id": "deep_umber", "hair_style": "hood", "hair_color": "ash",
-		"outfit_primary": "imperial_slate", "outfit_accent": "crimson", "glove_color": "charcoal",
+	"boba_fett": {
+		"skin_id": "bronze", "hair_style": "hood", "hair_color": "ash",
+		"outfit_primary": "forest_olive", "outfit_accent": "crimson", "glove_color": "charcoal",
 		"eye_color": "umber", "show_poncho": true, "kyber_id": "amber",
 	},
-	"nira_sol": {
-		"skin_id": "twilek_cyan", "hair_style": "lekku", "hair_color": "umber",
-		"outfit_primary": "ivory", "outfit_accent": "cobalt", "glove_color": "navy_leather",
-		"eye_color": "violet", "show_poncho": false, "kyber_id": "viridian",
+	"han_solo": {
+		"skin_id": "fair", "hair_style": "frontier", "hair_color": "umber",
+		"outfit_primary": "ivory", "outfit_accent": "obsidian", "glove_color": "dark_leather",
+		"eye_color": "cerulean", "show_poncho": false, "kyber_id": "viridian",
 	},
 }
 
 
 static func default_appearance(preset_id: String = "") -> Dictionary:
-	if PRESET_DEFAULTS.has(preset_id):
-		return (PRESET_DEFAULTS[preset_id] as Dictionary).duplicate(true)
-	return (PRESET_DEFAULTS["kaelen_voss"] as Dictionary).duplicate(true)
+	var norm: String = HeroStats.normalize_preset_id(preset_id) if preset_id != "" else "luke_skywalker"
+	if PRESET_DEFAULTS.has(norm):
+		return (PRESET_DEFAULTS[norm] as Dictionary).duplicate(true)
+	return (PRESET_DEFAULTS["luke_skywalker"] as Dictionary).duplicate(true)
 
 
 static func sanitize(raw: Variant, fallback_kyber: String = "") -> Dictionary:

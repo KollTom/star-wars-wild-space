@@ -18,46 +18,60 @@ const MAX_CREATE_ATTR: int = 10
 const MAX_LEVEL: int = 30
 const POINTS_PER_LEVEL: int = 2
 const TOTAL_CREATE_SUM: int = BASE_ATTR * 5 + CUSTOM_POOL  # 23
+const DEFAULT_MODEL_PATH: String = "res://assets/models/characters/hero_exile.glb"
+
+const LEGACY_PRESET_ALIASES: Dictionary = {
+	"kaelen_voss": "luke_skywalker",
+	"bex_daro": "sabine_wren",
+	"tala_wren": "din_djarin",
+	"dax_kor": "boba_fett",
+	"nira_sol": "han_solo",
+}
 
 const PRESETS: Array[Dictionary] = [
 	{
-		"id": "kaelen_voss",
-		"name": "Kaelen Voss",
+		"id": "luke_skywalker",
+		"name": "Luke Skywalker",
 		"archetype": "Force Exile",
 		"kyber_id": "cobalt",
-		"summary": "Balanced duelist with strong Force attunement",
+		"model_path": "res://assets/models/characters/hero_luke_skywalker.glb",
+		"summary": "Balanced Jedi duelist with strong Force attunement",
 		"attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 8},
 	},
 	{
-		"id": "bex_daro",
-		"name": "Bex Daro",
+		"id": "sabine_wren",
+		"name": "Sabine Wren",
 		"archetype": "Slicer / Engineer",
 		"kyber_id": "amber",
-		"summary": "Master fabricator — unlocks Studio schematics early",
+		"model_path": "res://assets/models/characters/hero_sabine_wren.glb",
+		"summary": "Mandalorian engineer — unlocks Studio schematics early",
 		"attributes": {"str": 2, "agi": 5, "int": 9, "vit": 5, "for": 2},
 	},
 	{
-		"id": "tala_wren",
-		"name": "Tala Wren",
+		"id": "din_djarin",
+		"name": "Din Djarin",
 		"archetype": "Frontier Hunter",
 		"kyber_id": "cobalt",
-		"summary": "Agile scout with high crit chance and steady grit",
+		"model_path": "res://assets/models/characters/hero_din_djarin.glb",
+		"summary": "Disciplined bounty hunter with high crit and steady grit",
 		"attributes": {"str": 5, "agi": 7, "int": 4, "vit": 5, "for": 2},
 	},
 	{
-		"id": "dax_kor",
-		"name": "Dax Kor",
+		"id": "boba_fett",
+		"name": "Boba Fett",
 		"archetype": "Frontier Hunter",
 		"kyber_id": "amber",
-		"summary": "Heavy brawler built for close-quarters deflecting",
+		"model_path": "res://assets/models/characters/hero_boba_fett.glb",
+		"summary": "Armored veteran brawler built for close-quarters combat",
 		"attributes": {"str": 7, "agi": 3, "int": 5, "vit": 6, "for": 2},
 	},
 	{
-		"id": "nira_sol",
-		"name": "Nira Sol",
+		"id": "han_solo",
+		"name": "Han Solo",
 		"archetype": "Ace Drifter",
 		"kyber_id": "viridian",
-		"summary": "Fast-reflex pilot with latent Force intuition",
+		"model_path": "res://assets/models/characters/hero_han_solo.glb",
+		"summary": "Fast-reflex Corellian pilot with sharp instincts and luck",
 		"attributes": {"str": 3, "agi": 7, "int": 5, "vit": 4, "for": 4},
 	},
 ]
@@ -100,6 +114,8 @@ var gear_inventory: Array[Dictionary] = []
 var equipped_gear: Dictionary = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}}
 var kyber_id: String = "cobalt"
 var archetype: String = "Force Exile"
+var preset_id: String = "luke_skywalker"
+var model_path: String = "res://assets/models/characters/hero_luke_skywalker.glb"
 var appearance: Dictionary = HeroAppearance.default_appearance()
 
 # List of {source: String, stat: String, op: String ("add"|"mul"), value: float}
@@ -132,11 +148,68 @@ static func validate_attributes(attrs: Dictionary) -> Dictionary:
 	return {"ok": true, "error": "", "attributes": out}
 
 
-static func get_preset(preset_id: String) -> Dictionary:
+static func normalize_preset_id(raw_preset_id: String) -> String:
+	var pid: String = raw_preset_id.strip_edges().to_lower()
+	if LEGACY_PRESET_ALIASES.has(pid):
+		return str(LEGACY_PRESET_ALIASES[pid])
 	for p in PRESETS:
-		if str(p["id"]) == preset_id:
+		if str(p["id"]) == pid:
+			return pid
+	return str(PRESETS[0]["id"])
+
+
+static func default_preset_for_archetype(arch: String) -> String:
+	match arch:
+		"Slicer / Engineer":
+			return "sabine_wren"
+		"Frontier Hunter":
+			return "din_djarin"
+		"Ace Drifter":
+			return "han_solo"
+		_:
+			return "luke_skywalker"
+
+
+static func get_preset(raw_preset_id: String) -> Dictionary:
+	var norm: String = normalize_preset_id(raw_preset_id)
+	for p in PRESETS:
+		if str(p["id"]) == norm:
 			return p.duplicate(true)
 	return PRESETS[0].duplicate(true)
+
+
+static func resolve_model_path(hero_or_preset: Variant) -> String:
+	var candidate: String = ""
+	if hero_or_preset is String:
+		var s: String = (hero_or_preset as String).strip_edges()
+		if s.begins_with("res://") and s.ends_with(".glb"):
+			candidate = s
+		elif s != "":
+			candidate = str(get_preset(s).get("model_path", DEFAULT_MODEL_PATH))
+	elif hero_or_preset is Dictionary:
+		var d: Dictionary = hero_or_preset
+		var mp: String = str(d.get("model_path", "")).strip_edges()
+		if mp != "":
+			candidate = mp
+		else:
+			var pid: String = str(d.get("preset_id", "")).strip_edges()
+			if pid == "":
+				pid = str(d.get("id", "")).strip_edges()
+			if pid != "" and (LEGACY_PRESET_ALIASES.has(pid.to_lower()) or _has_preset(pid.to_lower())):
+				candidate = str(get_preset(pid).get("model_path", DEFAULT_MODEL_PATH))
+			else:
+				var arch_pid: String = default_preset_for_archetype(str(d.get("archetype", "Force Exile")))
+				candidate = str(get_preset(arch_pid).get("model_path", DEFAULT_MODEL_PATH))
+	if candidate != "" and ResourceLoader.exists(candidate):
+		return candidate
+	return DEFAULT_MODEL_PATH
+
+
+static func _has_preset(pid: String) -> bool:
+	for p in PRESETS:
+		if str(p["id"]) == pid:
+			return true
+	return false
 
 
 static func xp_to_next(lvl: int) -> int:
@@ -267,6 +340,9 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	kyber_id = str(hero_data.get("kyber_id", "cobalt"))
 	if not HeroAppearance.KYBER_SWATCHES.has(kyber_id):
 		kyber_id = "cobalt"
+	var raw_pid: String = str(hero_data.get("preset_id", "")).strip_edges()
+	preset_id = normalize_preset_id(raw_pid) if raw_pid != "" else default_preset_for_archetype(archetype)
+	model_path = resolve_model_path(hero_data)
 	appearance = HeroAppearance.sanitize(hero_data.get("appearance", null), kyber_id)
 	kyber_id = str(appearance["kyber_id"])
 
@@ -311,6 +387,8 @@ func to_progress_dict() -> Dictionary:
 		"gear_inventory": inv_arr,
 		"equipped_gear": equipped_gear.duplicate(true),
 		"kyber_id": kyber_id,
+		"preset_id": preset_id,
+		"model_path": model_path,
 		"appearance": appearance.duplicate(true),
 	}
 

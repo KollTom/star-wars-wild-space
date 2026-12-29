@@ -24,6 +24,8 @@ var _swatch_buttons: Dictionary = {}  # field -> Array[{key, btn}]
 var _style_buttons: Dictionary = {}   # style_key -> Button
 var _kyber_label: Label
 var _has_force: bool = true
+var _model_path: String = ""
+var _equipped_gear: Dictionary = {}
 
 
 func _init(is_modal: bool = false) -> void:
@@ -78,6 +80,10 @@ func _build_ui() -> void:
 		_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		pv_frame.add_child(_preview)
+		if _model_path != "":
+			_preview.set_model_path(_model_path)
+		if not _equipped_gear.is_empty():
+			_preview.set_equipped_gear(_equipped_gear)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -236,6 +242,18 @@ func set_has_force(has_force: bool) -> void:
 func set_preview_closeup(on: bool) -> void:
 	if _preview != null:
 		_preview.set_closeup(on)
+
+
+func set_model_path(path: String) -> void:
+	_model_path = path
+	if _preview != null and _model_path != "":
+		_preview.set_model_path(_model_path)
+
+
+func set_equipped_gear(equipped_gear: Dictionary) -> void:
+	_equipped_gear = equipped_gear.duplicate(true)
+	if _preview != null:
+		_preview.set_equipped_gear(_equipped_gear)
 
 
 func _refresh_active_highlights() -> void:

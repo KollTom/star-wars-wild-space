@@ -145,7 +145,7 @@ func get_heroes(username: String) -> Array:
 	return (acc.get("heroes", []) as Array).duplicate(true)
 
 
-func create_locked_hero(username: String, hero_name: String, archetype: String, kyber_id: String = "cobalt", attributes: Dictionary = {}, appearance: Dictionary = {}) -> Dictionary:
+func create_locked_hero(username: String, hero_name: String, archetype: String, kyber_id: String = "cobalt", attributes: Dictionary = {}, appearance: Dictionary = {}, preset_id: String = "", model_path: String = "") -> Dictionary:
 	var clean_user: String = username.strip_edges().to_lower()
 	var accounts: Dictionary = _data["accounts"]
 	if not accounts.has(clean_user):
@@ -191,12 +191,16 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 
 	var clean_appearance: Dictionary = HeroAppearance.sanitize(appearance, clean_kyber)
 	clean_kyber = str(clean_appearance["kyber_id"])
+	var resolved_preset: String = HeroStats.normalize_preset_id(preset_id) if preset_id.strip_edges() != "" else HeroStats.default_preset_for_archetype(archetype)
+	var resolved_model: String = HeroStats.resolve_model_path(model_path if model_path.strip_edges() != "" else resolved_preset)
 
 	var hero := {
 		"hero_id": hero_id,
 		"name": clean_name,
 		"archetype": archetype,
 		"archetype_locked": true,
+		"preset_id": resolved_preset,
+		"model_path": resolved_model,
 		"kyber_id": clean_kyber,
 		"appearance": clean_appearance,
 		"attributes": resolved_attrs,
@@ -216,9 +220,12 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"helmet_chip_toggles": {},
 		"companion_droid_template": "bd7_unit",
 		"weapon_mode": -1,
+		"active_blaster_slot": 0,
 		"blueprints": [],
 		"modular_loadouts": {},
-		"equipped_gear": {"weapon": {}, "helmet": {}, "armor": {}},
+		"modular_template_configs": {},
+		"purchased_vehicle_upgrades": {},
+		"equipped_gear": {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}},
 		"gear_inventory": [],
 		"planet": "Kessara",
 		"inventory": starter_items,
@@ -386,8 +393,18 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["selected_speeder"] = str(delta["selected_speeder"])
 			if delta.has("companion_droid_template"):
 				h["companion_droid_template"] = str(delta["companion_droid_template"])
+			if delta.has("preset_id"):
+				h["preset_id"] = HeroStats.normalize_preset_id(str(delta["preset_id"]))
+			if delta.has("model_path"):
+				h["model_path"] = HeroStats.resolve_model_path(str(delta["model_path"]))
 			if delta.has("weapon_mode"):
-				h["weapon_mode"] = clampi(int(delta["weapon_mode"]), -1, 2)
+				h["weapon_mode"] = clampi(int(delta["weapon_mode"]), -1, 3)
+			if delta.has("active_blaster_slot"):
+				h["active_blaster_slot"] = clampi(int(delta["active_blaster_slot"]), 0, 1)
+			if delta.has("modular_template_configs") and delta["modular_template_configs"] is Dictionary:
+				h["modular_template_configs"] = (delta["modular_template_configs"] as Dictionary).duplicate(true)
+			if delta.has("purchased_vehicle_upgrades") and delta["purchased_vehicle_upgrades"] is Dictionary:
+				h["purchased_vehicle_upgrades"] = (delta["purchased_vehicle_upgrades"] as Dictionary).duplicate(true)
 			if delta.has("blueprints") and delta["blueprints"] is Array:
 				h["blueprints"] = (delta["blueprints"] as Array).duplicate(true)
 			if delta.has("active_bounty") and delta["active_bounty"] is Dictionary:
