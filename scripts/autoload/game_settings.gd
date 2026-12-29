@@ -109,7 +109,7 @@ func reset_defaults() -> void:
 	prefer_first_person = true
 	fp_head_bob = true
 	fov_deg = 76.0
-	graphics_preset = "balanced"
+	graphics_preset = "igpu"
 	camera_shake_enabled = true
 	flash_effects_enabled = true
 	dev_mode = false

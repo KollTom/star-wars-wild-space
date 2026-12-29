@@ -298,8 +298,8 @@ const SHIPS: Dictionary = {
 		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
 			{"label": "Dorsal Dual Turbolaser", "pos": Vector3(0.0, 17.55, -14.0), "dir": 1},
-			{"label": "Aft Defense Battery", "pos": Vector3(0.0, 17.35, 6.0), "dir": 1},
-			{"label": "Forward Prow Turbolaser", "pos": Vector3(0.0, 17.35, -36.0), "dir": 1},
+			{"label": "Aft Defense Battery", "pos": Vector3(0.0, 17.45, 6.0), "dir": 1},
+			{"label": "Forward Prow Turbolaser", "pos": Vector3(0.0, 17.45, -36.0), "dir": 1},
 		],
 		"hull": 1400.0,
 		"shields": 1000.0,

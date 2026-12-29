@@ -578,8 +578,34 @@ func test_six_dof_ship_sfoils_and_custom_mesh() -> bool:
 	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
 	ship.call("load_ship_spec", cat.call("get_spec", "xwing"))
 	await process_frame
-	assert_eq((ship.get("_sfoil_nodes") as Array).size(), 4, "X-Wing binds all 4 separate S-Foil wing pivots")
+	var sfoils: Array = ship.get("_sfoil_nodes") as Array
+	assert_eq(sfoils.size(), 4, "X-Wing binds all 4 separate S-Foil wing pivots")
 	assert_true(bool(ship.call("toggle_sfoils")), "X-Wing S-Foils open into attack position")
+	# Verify smoothstep easing mid-swing and exact +-16 deg symmetry across all 4 pivots
+	ship.call("_animate_sfoils", 0.5)
+	var mid_deg: float = rad_to_deg(float(ship.get("_sfoil_angle")))
+	assert_true(mid_deg > 1.0 and mid_deg < 15.0, "S-Foil animation eases smoothly mid-swing (%.2f deg)" % mid_deg)
+	ship.call("_animate_sfoils", 1.0)
+	var full_deg: float = rad_to_deg(float(ship.get("_sfoil_angle")))
+	assert_true(absf(full_deg - 16.0) < 0.05, "S-Foil animation settles at 16.0 deg (got %.2f)" % full_deg)
+	for sf in sfoils:
+		var sf_node := sf as Node3D
+		var nm: String = str(sf_node.name)
+		var expected_sign: float = (-1.0 if nm.contains("L") else 1.0) * (1.0 if nm.contains("T") else -1.0)
+		assert_true(absf(rad_to_deg(sf_node.rotation.z) - expected_sign * 16.0) < 0.05, "S-Foil %s rotates to %.1f deg" % [nm, expected_sign * 16.0])
+	# Verify trigger_liftoff() auto-opens closed S-Foils
+	ship.call("set_sfoils_open", false, true)
+	ship.set("is_landed", true)
+	ship.call("trigger_liftoff")
+	assert_true(bool(ship.get("sfoils_open")), "trigger_liftoff() auto-opens X-Wing S-Foils")
+	# Verify fire_laser() auto-opens closed S-Foils while airborne
+	ship.call("set_sfoils_open", false, true)
+	ship.set("is_landed", false)
+	ship.set("pilot_active", true)
+	ship.set("controls_locked", false)
+	ship.set("_laser_cd", 0.0)
+	ship.call("fire_laser")
+	assert_true(bool(ship.get("sfoils_open")), "fire_laser() auto-opens X-Wing S-Foils when airborne")
 	ship.set("is_landed", false)
 	ship.call("trigger_barrel_roll", 1.0)
 	assert_true(float(ship.get("_barrel_timer")) > 0.3, "barrel roll triggers cleanly while airborne")
@@ -2179,7 +2205,7 @@ func test_m63_settings_keybindings_conflict_swap_and_persistence() -> bool:
 	assert_eq(gs.call("save_settings", tmp_path), OK, "settings save to tmp path")
 
 	gs.call("reset_defaults")
-	assert_eq(str(gs.get("graphics_preset")), "balanced", "reset restores balanced preset")
+	assert_eq(str(gs.get("graphics_preset")), "igpu", "reset restores igpu preset")
 	assert_true(bool(gs.call("load_settings", tmp_path)), "settings load from tmp path")
 	assert_eq(str(gs.get("graphics_preset")), "cinematic", "graphics_preset persisted")
 	assert_eq(float(gs.get("fov_deg")), 105.0, "FOV clamped to 105 and persisted")
