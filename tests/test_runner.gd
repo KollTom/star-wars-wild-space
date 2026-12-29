@@ -98,6 +98,11 @@ func run_all() -> void:
 		"test_capital_dock_hitboxes_interior_and_walkable_ships",
 		"test_force_telekinesis_weight_lag_and_gating",
 		"test_real_sky_traffic_helmet_minimap_and_studio_glbs",
+		"test_speeder_escape_pause_and_reparented_rider",
+		"test_studio_workbench_fit_and_weapon_hardpoint_alignment",
+		"test_aaa_companion_droid_and_hold_key_combat_command",
+		"test_capital_ground_spawn_open_hangar_and_fighter_landing",
+		"test_world_loading_substeps_and_glb_cache",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -1555,7 +1560,14 @@ func test_uniform_curved_world_materials() -> bool:
 	for root_n in [hub, terr]:
 		for node in (root_n as Node).find_children("*", "MeshInstance3D", true, false):
 			var mi := node as MeshInstance3D
-			if mi.has_meta("no_curve") or mi.mesh == null:
+			var skip_nc: bool = false
+			var anc: Node = mi
+			while anc != null and anc != root_n:
+				if anc.has_meta("no_curve") and bool(anc.get_meta("no_curve")):
+					skip_nc = true
+					break
+				anc = anc.get_parent()
+			if skip_nc or mi.mesh == null:
 				continue
 			if mi.material_override is BaseMaterial3D:
 				uncurved_count += 1
@@ -2419,29 +2431,36 @@ func test_capital_dock_hitboxes_interior_and_walkable_ships() -> bool:
 		assert_true(sh.get("_boarding_ramp") != null, "%s GLB includes animated BoardingRamp" % sid)
 		sh.queue_free()
 
-	# 2. Capital ship uses compound hitboxes & detailed Command Bridge interior!
+	# 2. Capital ship uses hollow compound hitboxes, open Hangar Bay & live built-in interior (no hide-swap)!
 	var cap := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
 	root.add_child(cap)
 	cap.call("load_ship_spec", cat.call("get_spec", "cr90_corvette"))
-	assert_true((cap.get("_capital_flight_cols") as Array).size() >= 4, "CR90 builds compound hull flight hitboxes")
-	assert_true(bool(cap.call("has_capital_interior")), "CR90 loads detailed ship_interior_capital.glb")
+	assert_true((cap.get("_capital_flight_cols") as Array).size() >= 6, "CR90 builds hollow compound hull & ramp flight hitboxes")
+	assert_true(bool(cap.call("has_capital_interior")), "CR90 has live built-in interior & hangar bay")
+	assert_true((cap.get("ship_spec") as Dictionary).has("hangar_bay"), "CR90 defines open hangar_bay metadata")
+	assert_true(cap.find_child("CapitalCabinLights", true, false) != null, "CR90 mounts CapitalCabinLights")
 	cap.call("set_interior_deck_active", true)
-	assert_true((cap.get("_capital_interior_root") as Node3D).visible, "Capital interior deck visible when active")
-	assert_eq((cap.get("_model_root") as Node3D).visible, false, "Exterior hull hidden while inside bridge deck (clear viewports)")
+	assert_true((cap.get("_model_root") as Node3D).visible, "Capital hull stays permanently visible & walkable (no teleport hide-swap)")
 	cap.queue_free()
 
-	# 3. Split Shipyard Terminals: Pad 1 hides capital ships, Capital Dock shows ONLY capital ships!
+	# 3. Split Shipyard Terminals: zero shuttle/boarding teleport button; Pad 1 / Capital / Hangar filtering!
 	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
 	root.add_child(mv)
 	await process_frame
-	assert_true(mv.find_child("CapitalFleetDock", true, false) != null, "East Capital Fleet Mooring Dock built in Mos Vespera")
+	assert_true(mv.find_child("CapitalFleetDock", true, false) != null, "East Capital Fleet Drydock Apron built in Mos Vespera")
 	var sy := (load("res://scripts/ui/shipyard_selector_ui.gd") as GDScript).new() as Control
 	root.add_child(sy)
+	assert_eq(sy.has_signal("board_capital_requested"), false, "ShipyardSelectorUI removed board_capital_requested teleport signal")
+	assert_true(sy.get("_shuttle_btn") == null, "ShipyardSelectorUI removed shuttle boarding button")
 	sy.call("open_terminal", "yt1300", "", "standard")
 	assert_eq((sy.get("_specs_by_id") as Dictionary).has("venator_destroyer"), false, "Pad 1 Shipyard Terminal excludes capital ships")
-	sy.call("open_terminal", "cr90_corvette", "CR90 Blockade Runner", "capital")
+	sy.call("open_terminal", "cr90_corvette", "", "capital")
 	assert_true((sy.get("_specs_by_id") as Dictionary).has("venator_destroyer"), "Capital Dock Terminal shows capital ships")
 	assert_eq((sy.get("_specs_by_id") as Dictionary).has("xwing"), false, "Capital Dock Terminal excludes small fighters")
+	sy.call("open_terminal", "xwing", "", "hangar")
+	assert_true((sy.get("_specs_by_id") as Dictionary).has("xwing"), "Hangar Terminal shows small fighters")
+	assert_eq((sy.get("_specs_by_id") as Dictionary).has("yt1300"), false, "Hangar Terminal excludes walkable freighters")
+	assert_eq((sy.get("_specs_by_id") as Dictionary).has("venator_destroyer"), false, "Hangar Terminal excludes capital ships")
 	sy.queue_free()
 	mv.queue_free()
 	await process_frame
@@ -2539,6 +2558,170 @@ func test_real_sky_traffic_helmet_minimap_and_studio_glbs() -> bool:
 		var has_glb: bool = str(mnode.get_child(0).name).begins_with("GLB_")
 		assert_true(has_glb, "Studio %s/%s uses real GLB model (got %s)" % [pair[0], pair[1], str(mnode.get_child(0).name)])
 		mnode.free()
+	await process_frame
+	return true
+
+
+func test_speeder_escape_pause_and_reparented_rider() -> bool:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var speeder := (load("res://scripts/vehicles/hover_vehicle.gd") as GDScript).new() as CharacterBody3D
+	holder.add_child(speeder)
+	speeder.call("load_vehicle_spec", (load("res://scripts/vehicles/vehicle_catalog.gd") as GDScript).call("get_spec", "speeder_74z"))
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	holder.add_child(hero)
+	await process_frame
+
+	# Reparented rider moves in 1:1 lockstep with speeder (zero frame lag!)
+	speeder.call("attach_rider", hero)
+	assert_eq(hero.get_parent(), speeder, "Hero reparented under HoverVehicle when mounted")
+	var start_diff: Vector3 = hero.global_position - speeder.global_position
+	speeder.global_position += Vector3(14.0, 2.5, -9.0)
+	var moved_diff: Vector3 = hero.global_position - speeder.global_position
+	assert_true(moved_diff.distance_to(start_diff) < 0.05, "Mounted hero stays locked to speeder seat with zero lag")
+	speeder.call("detach_rider", holder)
+	assert_eq(hero.get_parent(), holder, "Hero detached cleanly back to world parent")
+
+	# Pressing Escape while riding speeder opens Pause Menu instead of being swallowed by studio_open guard
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate() as CanvasLayer
+	root.add_child(hud)
+	await process_frame
+	hud.call("set_hero", hero)
+	hero.set("studio_open", true)
+	hero.set("_mounted_vehicle", true)
+	var esc := InputEventAction.new()
+	esc.action = "pause_menu"
+	esc.pressed = true
+	hud.call("_unhandled_input", esc)
+	assert_true(bool(hud.get("_paused")), "Escape opens Pause Menu while mounted on speeder")
+	hud.queue_free()
+	holder.queue_free()
+	await process_frame
+	return true
+
+
+func test_studio_workbench_fit_and_weapon_hardpoint_alignment() -> bool:
+	# 1. BlueprintStudio top bar & docks fit cleanly inside 1280px width without clipping
+	var bs := (load("res://scenes/studio/blueprint_studio.tscn") as PackedScene).instantiate() as CanvasLayer
+	root.add_child(bs)
+	await process_frame
+	bs.call("open_mode", true)
+	await process_frame
+	var name_ed := bs.get("_name_edit") as Control
+	var cat_opt := bs.get("_cat_opt") as Control
+	var tpl_opt := bs.get("_template_opt") as Control
+	assert_true(name_ed != null and name_ed.custom_minimum_size.x <= 120.0, "Studio _name_edit compacted to fit")
+	assert_true(cat_opt != null and cat_opt.custom_minimum_size.x <= 80.0, "Studio _cat_opt compacted to fit")
+	assert_true(tpl_opt != null and tpl_opt.custom_minimum_size.x <= 120.0, "Studio _template_opt compacted to fit")
+	bs.visible = false
+	bs.call("_sync_preview_update_modes", false)
+	var pvp := bs.get("_preview_vp") as SubViewport
+	assert_true(pvp != null and pvp.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Studio SubViewport paused when closed")
+	bs.queue_free()
+
+	# 2. Blaster GLB faces -Z naturally (no bogus -90 deg X tilt) & attachments parent under _base_mesh_node
+	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
+	var bnode := mc.call("build_base_preview_mesh", "weapon", "dl44_pistol") as Node3D
+	assert_true(bnode != null and bnode.get_child_count() > 0, "DL-44 base preview built")
+	var b_inst := bnode.get_child(0) as Node3D
+	assert_true(absf(b_inst.rotation_degrees.x) < 0.1, "blaster_frontier.glb not double-rotated on X")
+	bnode.free()
+
+	var mo := (load("res://scripts/studio/modular_outfitter.gd") as GDScript).new() as Control
+	root.add_child(mo)
+	await process_frame
+	mo.call("select_category", "weapon")
+	await process_frame
+	var base_n := mo.get("_base_mesh_node") as Node3D
+	assert_true(base_n != null, "ModularOutfitter creates _base_mesh_node")
+	var dummy_opt: Dictionary = {"id": "scope_test", "name": "Test Scope", "style": "scope"}
+	mo.call("_snap_part_3d", "optic", dummy_opt, Vector3(0.0, 0.08, -0.05), Vector3.UP, false)
+	var attached: Dictionary = mo.get("_attached_part_nodes")
+	assert_true(attached.has("optic") and (attached["optic"] as Node).get_parent() == base_n, "Weapon attachment parented inside _base_mesh_node (zero AABB drift)")
+	mo.queue_free()
+	await process_frame
+	return true
+
+
+func test_aaa_companion_droid_and_hold_key_combat_command() -> bool:
+	assert_true(InputMap.has_action("droid_command"), "droid_command action registered in InputMap")
+	var ge := root.get_node_or_null("GameEvents")
+	assert_true(ge != null and ge.has_signal("player_damaged_target"), "player_damaged_target signal exists on GameEvents")
+
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	var enemy1 := Node3D.new()
+	enemy1.name = "EnemyOne"
+	root.add_child(enemy1)
+	var enemy2 := Node3D.new()
+	enemy2.name = "EnemyTwo"
+	root.add_child(enemy2)
+	var droid := (load("res://scripts/npcs/companion_droid.gd") as GDScript).new() as Node3D
+	root.add_child(droid)
+	await process_frame
+
+	droid.call("setup", hero, {}, "bd7_unit")
+	var vroot := droid.get("_visual_root") as Node3D
+	assert_true(vroot != null and bool(vroot.get_meta("no_curve", false)), "Droid visual root marked no_curve")
+	assert_true(vroot.find_child("GLB_CompanionDroid", true, false) != null, "Companion droid loads AAA GLB_CompanionDroid")
+
+	# Direct target command works & stays locked when droid_command is NOT held on other hits
+	droid.call("assign_combat_target", enemy1)
+	assert_eq(droid.call("get_assigned_target"), enemy1, "Companion droid locks commanded target")
+	ge.emit_signal("player_damaged_target", enemy2, 12)
+	assert_eq(droid.call("get_assigned_target"), enemy1, "Without holding [5], droid ignores incidental hits on other targets")
+
+	droid.queue_free()
+	enemy1.queue_free()
+	enemy2.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_capital_ground_spawn_open_hangar_and_fighter_landing() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+
+	# 1. Ground-spawned CR90 rests solidly on East Drydock Apron (NOT hovering in air!)
+	mv.call("_deploy_ship_by_id", "cr90_corvette")
+	var cap := mv.get("_active_ship") as CharacterBody3D
+	assert_true(cap != null and bool(cap.get("is_landed")), "Capital ship spawns landed on ground apron")
+	assert_eq(bool(cap.get_meta("capital_moored", false)), false, "Capital ship not floating as moored hull")
+	assert_true(cap.global_position.y < 15.0, "Capital ship rests near ground deck height (got %.2f)" % cap.global_position.y)
+
+	# 2. Spawn X-Wing inside open Hangar Bay, launch it, then land back inside & auto-dock!
+	mv.call("_spawn_hangar_ship", "xwing")
+	var hship := mv.get("_hangar_ship") as CharacterBody3D
+	assert_true(hship != null, "Hangar starfighter spawned inside capital bay")
+	assert_true(bool(mv.get("_hangar_ship_docked")), "Hangar starfighter docked on bay pad")
+	assert_true(bool(mv.call("_is_point_in_hangar_bay", hship.global_position)), "Hangar starfighter positioned within bay bounds")
+
+	mv.call("_enter_pilot_mode", hship)
+	assert_eq(mv.get("_controlled_ship"), hship, "Pilot mode switches control to hangar starfighter")
+	assert_eq(bool(mv.get("_hangar_ship_docked")), false, "Launching undocks hangar starfighter")
+
+	hship.set("velocity", Vector3(0.0, 0.0, 4.0))
+	mv.call("_exit_seat_to_foot")
+	assert_true(bool(mv.get("_hangar_ship_docked")), "Exiting slow fighter inside hangar bay auto-docks it")
+	assert_true(bool(mv.get("_hero_aboard_ship")), "Pilot steps out onto capital hangar deck")
+
+	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_world_loading_substeps_and_glb_cache() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	var steps: Array = mv.get("BUILD_STEPS")
+	assert_eq(steps.size(), 12, "Mos Vespera defines 12 granular loading sub-steps")
+	assert_true(bool(mv.get("_world_built")), "Mos Vespera finishes all build steps synchronously in headless mode")
+	var cache: Dictionary = mv.get("_glb_cache")
+	assert_true(cache.size() >= 3, "Mos Vespera caches GLB PackedScenes across repeated props (cached=%d)" % cache.size())
+	mv.queue_free()
 	await process_frame
 	return true
 

@@ -122,6 +122,8 @@ func _physics_process(delta: float) -> void:
 				hc.take_damage(damage, mark_crit, hpos, src)
 				if not is_enemy_bolt:
 					GameEvents.hit_confirmed.emit(mark_crit)
+					if col is Node3D and shooter != null and shooter.is_in_group("player"):
+						GameEvents.player_damaged_target.emit(col as Node3D, int(round(damage)))
 			if is_stun and col.has_method("apply_combat_knockback"):
 				col.call("apply_combat_knockback", velocity.normalized() * 4.5 + Vector3(0.0, 1.2, 0.0))
 		AudioDirector.play_sfx_3d("blaster_impact", hpos, -4.0, 0.1)

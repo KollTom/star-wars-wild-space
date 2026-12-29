@@ -27,17 +27,17 @@ const TEMPLATES: Dictionary = {
 			"base_crit": 0.06,
 			"base_cost": {"durasteel": 4, "circuits": 2},
 			"hardpoints": [
-				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.095, -0.04), "normal": Vector3(0, 1, 0), "options": [
+				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.068, -0.07), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Iron sights", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0},
 					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0},
 					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.22, "dps": 6.0},
 				]},
-				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.04, -0.34), "normal": Vector3(0, 0, -1), "options": [
+				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.034, -0.33), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Standard muzzle", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0},
 					{"id": "ext_barrel", "label": "Precision barrel", "req_level": 3, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 9.0, "crit": 0.06},
 					{"id": "plasma_stab", "label": "Plasma stabilizer", "req_level": 6, "style": "plasma_tip", "cost": {"tibanna": 2, "circuits": 1}, "dps": 16.0, "crit": 0.08},
 				]},
-				{"slot": "core", "label": "Power core", "pos": Vector3(0.0, -0.02, -0.08), "normal": Vector3(1, 0, 0), "options": [
+				{"slot": "core", "label": "Power core", "pos": Vector3(0.030, 0.026, -0.06), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Standard cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
 					{"id": "stun_cap", "label": "Stun capacitor", "req_level": 3, "style": "core_blue", "cost": {"circuits": 2, "tibanna": 1}, "dps": 4.0, "mod": "stun"},
 					{"id": "overcharge", "label": "Overcharge module", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 14.0, "mod": "overcharge"},
@@ -53,16 +53,16 @@ const TEMPLATES: Dictionary = {
 			"base_crit": 0.10,
 			"base_cost": {"durasteel": 6, "circuits": 3, "tibanna": 1},
 			"hardpoints": [
-				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.095, -0.06), "normal": Vector3(0, 1, 0), "options": [
+				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.072, -0.11), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Rail mount", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0},
 					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0},
 					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.24, "dps": 8.0},
 				]},
-				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.04, -0.44), "normal": Vector3(0, 0, -1), "options": [
+				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.036, -0.49), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Carbine shroud", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0},
 					{"id": "ext_barrel", "label": "Heavy sniper barrel", "req_level": 4, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 14.0, "crit": 0.08},
 				]},
-				{"slot": "core", "label": "Core", "pos": Vector3(0.0, -0.02, -0.10), "normal": Vector3(1, 0, 0), "options": [
+				{"slot": "core", "label": "Core", "pos": Vector3(0.032, 0.028, -0.09), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Standard gas cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
 					{"id": "overcharge", "label": "Overcharge module", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 16.0, "mod": "overcharge"},
 				]},
@@ -77,12 +77,12 @@ const TEMPLATES: Dictionary = {
 			"base_crit": 0.12,
 			"base_cost": {"durasteel": 4, "kyber": 1, "circuits": 2},
 			"hardpoints": [
-				{"slot": "emitter", "label": "Emitter", "pos": Vector3(0.0, 0.22, 0.0), "normal": Vector3(0, 1, 0), "options": [
+				{"slot": "emitter", "label": "Emitter", "pos": Vector3(0.0, 0.155, 0.0), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Standard shroud", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
 					{"id": "crossguard", "label": "Crossguard vents", "req_level": 7, "style": "crossguard", "cost": {"beskar": 1, "tibanna": 1}, "dps": 14.0},
 					{"id": "plasma_stab", "label": "Focused emitter", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2}, "dps": 8.0},
 				]},
-				{"slot": "core", "label": "Kyber matrix", "pos": Vector3(0.0, 0.04, 0.06), "normal": Vector3(0, 0, 1), "options": [
+				{"slot": "core", "label": "Kyber matrix", "pos": Vector3(0.0, 0.028, 0.032), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Balanced kyber", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
 					{"id": "overcharge", "label": "Unstable crystal", "req_level": 8, "style": "core_amber", "cost": {"kyber": 1}, "dps": 18.0, "mod": "overcharge"},
 				]},
@@ -544,9 +544,9 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 				if ps != null:
 					var b_inst := ps.instantiate() as Node3D
 					b_inst.name = "GLB_Blaster_" + template_id
-					b_inst.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+					# blaster_frontier.glb exported from Blender +Y forward -> ALREADY -Z forward in Godot!
 					if template_id == "e11s_carbine":
-						b_inst.scale = Vector3(1.05, 1.48, 1.05)
+						b_inst.scale = Vector3(1.04, 1.04, 1.48)
 					root.add_child(b_inst)
 					return root
 	elif category == "vehicle":
@@ -609,18 +609,18 @@ static func build_part_mesh(style: String) -> Node3D:
 
 	match style:
 		"scope":
-			_pbox(root, Vector3(0.05, 0.05, 0.24), Vector3(0, 0.04, 0), metal)
-			_pbox(root, Vector3(0.04, 0.04, 0.03), Vector3(0, 0.04, -0.13), glow_cyan)
+			_pbox(root, Vector3(0.032, 0.032, 0.14), Vector3(0, 0.022, 0), metal)
+			_pbox(root, Vector3(0.026, 0.026, 0.020), Vector3(0, 0.022, -0.075), glow_cyan)
 		"holo_sight":
-			_pbox(root, Vector3(0.06, 0.06, 0.08), Vector3(0, 0.03, 0), metal)
-			_pbox(root, Vector3(0.03, 0.03, 0.01), Vector3(0, 0.04, 0), glow_amber)
+			_pbox(root, Vector3(0.036, 0.034, 0.052), Vector3(0, 0.018, 0), metal)
+			_pbox(root, Vector3(0.018, 0.018, 0.008), Vector3(0, 0.024, 0), glow_amber)
 		"barrel_ext":
-			_pbox(root, Vector3(0.04, 0.04, 0.28), Vector3(0, 0, -0.10), metal)
+			_pbox(root, Vector3(0.028, 0.028, 0.16), Vector3(0, 0, -0.08), metal)
 		"plasma_tip":
-			_pbox(root, Vector3(0.07, 0.07, 0.14), Vector3(0, 0, -0.05), glow_cyan)
+			_pbox(root, Vector3(0.044, 0.044, 0.08), Vector3(0, 0, -0.04), glow_cyan)
 		"crossguard":
-			_pbox(root, Vector3(0.32, 0.04, 0.04), Vector3(0, 0, 0), metal)
-			_pbox(root, Vector3(0.56, 0.02, 0.02), Vector3(0, 0, 0), glow_amber)
+			_pbox(root, Vector3(0.24, 0.032, 0.032), Vector3(0, 0, 0), metal)
+			_pbox(root, Vector3(0.42, 0.016, 0.016), Vector3(0, 0, 0), glow_amber)
 		"thruster_pod":
 			for sx in [-0.36, 0.36]:
 				_pbox(root, Vector3(0.26, 0.26, 0.72), Vector3(sx, 0, 0), metal)
@@ -652,11 +652,11 @@ static func build_part_mesh(style: String) -> Node3D:
 			_pbox(root, Vector3(0.02, 0.26, 0.02), Vector3(0, 0.12, 0), metal)
 			_pbox(root, Vector3(0.06, 0.03, 0.04), Vector3(-0.02, 0.25, 0), glow_cyan)
 		"core_blue":
-			_pbox(root, Vector3(0.08, 0.08, 0.10), Vector3(0, 0, 0), glow_cyan)
+			_pbox(root, Vector3(0.036, 0.036, 0.052), Vector3(0, 0, 0), glow_cyan)
 		"core_amber":
-			_pbox(root, Vector3(0.08, 0.08, 0.10), Vector3(0, 0, 0), glow_amber)
+			_pbox(root, Vector3(0.036, 0.036, 0.052), Vector3(0, 0, 0), glow_amber)
 		"core_green":
-			_pbox(root, Vector3(0.08, 0.08, 0.10), Vector3(0, 0, 0), glow_green)
+			_pbox(root, Vector3(0.036, 0.036, 0.052), Vector3(0, 0, 0), glow_green)
 	return root
 
 

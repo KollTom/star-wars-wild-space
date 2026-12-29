@@ -640,7 +640,7 @@ func _on_died() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or _mounted_vehicle:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -870,6 +870,7 @@ func _execute_plunge_impact() -> void:
 			var hc := t.get_node_or_null("HealthComponent") as HealthComponent
 			if hc != null:
 				hc.take_damage(dmg, true, t.global_position + Vector3(0.0, 1.1, 0.0), "saber_plunge")
+				GameEvents.player_damaged_target.emit(t, int(round(dmg)))
 				hit_any = true
 			if t.has_method("apply_combat_knockback"):
 				var kb: Vector3 = diff.normalized() if diff.length_squared() > 0.01 else -global_basis.z
@@ -1169,7 +1170,9 @@ func trigger_force_push() -> void:
 			target.call("apply_combat_knockback", push_vec)
 		var hc := target.get_node_or_null("HealthComponent") as HealthComponent
 		if hc != null:
-			hc.take_damage(18.0 * push_mult * _force_push_bonus, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
+			var push_dmg: float = 18.0 * push_mult * _force_push_bonus
+			hc.take_damage(push_dmg, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
+			GameEvents.player_damaged_target.emit(target, int(round(push_dmg)))
 	if hit_any:
 		grant_force_xp(18)
 
@@ -1278,7 +1281,8 @@ func try_saber_throw() -> bool:
 			if proj >= 0.0 and proj <= 18.5 and (rel - fwd * proj).length() <= 2.4:
 				var hc := t.get_node_or_null("HealthComponent") as HealthComponent
 				if hc != null:
-					hc.take_damage(throw_dmg, true, t.global_position + Vector3(0, 1.2, 0), "saber_throw"))
+					hc.take_damage(throw_dmg, true, t.global_position + Vector3(0, 1.2, 0), "saber_throw")
+					GameEvents.player_damaged_target.emit(t, int(round(throw_dmg))))
 	tw.tween_property(disc, "global_position", origin, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(disc.queue_free)
 	return true

@@ -31,6 +31,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Combat",   "action": "saber_ignite",    "label": "Ignite / Retract saber"},
 	{"group": "Combat",   "action": "force_push",      "label": "Force push"},
 	{"group": "Combat",   "action": "force_telekinesis", "label": "Force telekinesis (hold)"},
+	{"group": "Combat",   "action": "droid_command",   "label": "Droid command target (hold)"},
 	{"group": "Combat",   "action": "saber_throw",     "label": "Saber throw"},
 	{"group": "Combat",   "action": "gadget_pulse",    "label": "Sensor pulse"},
 	{"group": "Combat",   "action": "gadget_cloak",    "label": "Thermal cloak"},

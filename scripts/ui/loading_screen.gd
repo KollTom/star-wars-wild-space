@@ -127,11 +127,11 @@ func _process(delta: float) -> void:
 		_pct_lbl.text = "%d%%" % int(round(_display_pct))
 	if _stage_lbl != null:
 		if _display_pct < 38.0:
-			_stage_lbl.text = "Loading terrain & textures..."
+			_stage_lbl.text = "Loading scene resources..."
 		elif _display_pct < 78.0:
-			_stage_lbl.text = "Preparing Mos Vespera..."
+			_stage_lbl.text = "Preparing Kessara sector..."
 		else:
-			_stage_lbl.text = "Entering Wild Space..."
+			_stage_lbl.text = "Initializing world builder..."
 
 	if loaded_now and _display_pct >= 99.0:
 		_done = true

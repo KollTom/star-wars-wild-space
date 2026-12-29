@@ -92,7 +92,7 @@ func _build_ui() -> void:
 
 	# LEFT DOCK: Categories & Unlockable Base Templates
 	var left_p := PanelContainer.new()
-	left_p.custom_minimum_size = Vector2(236, 0)
+	left_p.custom_minimum_size = Vector2(218, 0)
 	left_p.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
 	cols.add_child(left_p)
 	var ls := ScrollContainer.new()
@@ -167,7 +167,7 @@ func _build_ui() -> void:
 
 	# RIGHT DOCK: Upgrade Hardpoints (scroll) + Pinned Specs & Apply Button
 	var right_p := PanelContainer.new()
-	right_p.custom_minimum_size = Vector2(272, 0)
+	right_p.custom_minimum_size = Vector2(256, 0)
 	right_p.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
 	cols.add_child(right_p)
 	var right_outer := VBoxContainer.new()
@@ -414,6 +414,11 @@ func _rebuild_preview_model() -> void:
 	_update_cam()
 
 
+func set_preview_active(on: bool) -> void:
+	if _preview_vp != null:
+		_preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+
+
 func _snap_part_3d(slot_id: String, opt: Dictionary, target_pos: Vector3, normal: Vector3, animate: bool) -> void:
 	if _attached_part_nodes.has(slot_id):
 		var old_n: Node3D = _attached_part_nodes[slot_id]
@@ -421,14 +426,15 @@ func _snap_part_3d(slot_id: String, opt: Dictionary, target_pos: Vector3, normal
 			old_n.queue_free()
 		_attached_part_nodes.erase(slot_id)
 	var style: String = str(opt.get("style", "none"))
-	if style == "none" or _preview_pivot == null:
+	var attach_parent: Node3D = _base_mesh_node if (_base_mesh_node != null and is_instance_valid(_base_mesh_node)) else _preview_pivot
+	if style == "none" or attach_parent == null:
 		return
 	var part_node: Node3D = ModularCatalog.build_part_mesh(style)
-	_preview_pivot.add_child(part_node)
+	attach_parent.add_child(part_node)
 	_attached_part_nodes[slot_id] = part_node
 	_snap_count += 1
 
-	var offset_dist: float = 1.6 if active_category == "ship" else (0.95 if active_category == "vehicle" else 0.36)
+	var offset_dist: float = 1.6 if active_category == "ship" else (0.95 if active_category == "vehicle" else 0.24)
 	var n_dir: Vector3 = normal.normalized() if normal.length_squared() > 0.001 else Vector3.UP
 	if animate and is_inside_tree():
 		part_node.position = target_pos + n_dir * offset_dist
@@ -444,9 +450,12 @@ func _snap_part_3d(slot_id: String, opt: Dictionary, target_pos: Vector3, normal
 
 
 func _spawn_snap_spark(local_pos: Vector3) -> void:
+	var attach_parent: Node3D = _base_mesh_node if (_base_mesh_node != null and is_instance_valid(_base_mesh_node)) else _preview_pivot
+	if attach_parent == null:
+		return
 	var flash := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	sm.radius = 0.09 if active_category != "ship" else 0.42
+	sm.radius = 0.05 if active_category == "weapon" else (0.09 if active_category != "ship" else 0.42)
 	sm.height = sm.radius * 2.0
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -455,7 +464,7 @@ func _spawn_snap_spark(local_pos: Vector3) -> void:
 	sm.material = mat
 	flash.mesh = sm
 	flash.position = local_pos
-	_preview_pivot.add_child(flash)
+	attach_parent.add_child(flash)
 	var tw := flash.create_tween().set_parallel(true)
 	tw.tween_property(flash, "scale", Vector3(2.8, 2.8, 2.8), 0.20)
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.20)

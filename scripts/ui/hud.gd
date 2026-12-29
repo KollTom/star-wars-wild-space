@@ -363,6 +363,7 @@ func _build_ui() -> void:
 		["V", "1P / 3P camera"],
 		["1 / 2 / 3 / Q", "Saber / Blaster / Unarmed"],
 		["4 (Hold)", "Force telekinesis"],
+		["5 (Hold+Hit)", "Command droid target"],
 		["R", "Ignite / stow blade"],
 		["LMB", "3-hit combo / Fire"],
 		["RMB", "Block / Perfect deflect"],
@@ -924,7 +925,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 			if _pause_resume_btn != null:
 				_pause_resume_btn.grab_focus()
-		elif _hero_ref != null and _hero_ref.studio_open and not _paused:
+		elif _hero_ref != null and _hero_ref.studio_open and not bool(_hero_ref.get("_mounted_vehicle")) and not _paused:
 			# Let higher-layer custom GUI (Studio / Sabacc / Vendor / Shrine / Planet Map) close itself!
 			return
 		else:

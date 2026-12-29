@@ -122,12 +122,13 @@ func open_mode(workbench_mode: bool) -> void:
 	if _modular_outfitter != null:
 		_modular_outfitter.set_sandbox(sandbox_free_materials)
 	if _mode_lbl != null:
-		_mode_lbl.text = "Fabrication workbench" if workbench_mode else "Datapad studio"
+		_mode_lbl.text = "Workbench" if workbench_mode else "Datapad"
 	if _fab_btn != null:
-		_fab_btn.text = "Fabricate & equip" if workbench_mode else "Test equip"
+		_fab_btn.text = "Fabricate" if workbench_mode else "Test equip"
 	_refresh_tech_locks()
 	_refresh_saved_list()
 	visible = true
+	_sync_preview_update_modes(true)
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _smith_guide != null and _hero_ref != null and _hero_ref.stats != null:
@@ -194,34 +195,39 @@ func _build_ui() -> void:
 	_root.add_child(margin)
 
 	var outer := VBoxContainer.new()
+	outer.clip_contents = true
 	outer.add_theme_constant_override("separation", 8)
 	margin.add_child(outer)
 
 	# ---- TOP BAR ----
 	var top := PanelContainer.new()
-	top.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 12, 6))
+	top.clip_contents = true
+	top.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 8, 6))
 	outer.add_child(top)
 	var trow := HBoxContainer.new()
-	trow.add_theme_constant_override("separation", 6)
+	trow.add_theme_constant_override("separation", 4)
 	top.add_child(trow)
 
 	_mode_lbl = Label.new()
-	_mode_lbl.text = "Datapad studio"
-	_mode_lbl.add_theme_font_size_override("font_size", 13)
+	_mode_lbl.text = "Datapad"
+	_mode_lbl.clip_text = true
+	_mode_lbl.custom_minimum_size = Vector2(72, 0)
+	_mode_lbl.add_theme_font_size_override("font_size", 12)
 	_mode_lbl.add_theme_color_override("font_color", COL_ACCENT)
 	trow.add_child(_mode_lbl)
 
 	_name_edit = LineEdit.new()
 	_name_edit.text = blueprint.name
-	_name_edit.custom_minimum_size = Vector2(146, 28)
-	_name_edit.add_theme_font_size_override("font_size", 12)
+	_name_edit.custom_minimum_size = Vector2(112, 28)
+	_name_edit.add_theme_font_size_override("font_size", 11)
 	_name_edit.add_theme_color_override("font_color", COL_INK)
-	_name_edit.add_theme_stylebox_override("normal", _make_style(Color(0.055, 0.052, 0.048), COL_HAIRLINE, 5, 8, 4))
+	_name_edit.add_theme_stylebox_override("normal", _make_style(Color(0.055, 0.052, 0.048), COL_HAIRLINE, 5, 6, 4))
 	_name_edit.text_changed.connect(func(t: String) -> void: blueprint.name = t)
 	trow.add_child(_name_edit)
 
 	_cat_opt = OptionButton.new()
-	_cat_opt.custom_minimum_size = Vector2(82, 28)
+	_cat_opt.custom_minimum_size = Vector2(72, 28)
+	_cat_opt.clip_text = true
 	_cat_opt.add_theme_font_size_override("font_size", 11)
 	for cat_id in VoxelBlueprintData.CATEGORY_ORDER:
 		_cat_opt.add_item(str(VoxelBlueprintData.CATEGORY_SPECS[cat_id]["label"]))
@@ -231,7 +237,7 @@ func _build_ui() -> void:
 	trow.add_child(_cat_opt)
 
 	_template_opt = OptionButton.new()
-	_template_opt.custom_minimum_size = Vector2(142, 28)
+	_template_opt.custom_minimum_size = Vector2(114, 28)
 	_template_opt.clip_text = true
 	_template_opt.add_theme_font_size_override("font_size", 11)
 	for tpl in VoxelBlueprintData.get_template_ids():
@@ -242,7 +248,7 @@ func _build_ui() -> void:
 	trow.add_child(_template_opt)
 
 	_saved_opt = OptionButton.new()
-	_saved_opt.custom_minimum_size = Vector2(104, 28)
+	_saved_opt.custom_minimum_size = Vector2(86, 28)
 	_saved_opt.clip_text = true
 	_saved_opt.add_theme_font_size_override("font_size", 11)
 	_saved_opt.item_selected.connect(_on_load_saved)
@@ -297,9 +303,9 @@ func _build_ui() -> void:
 	outer.add_child(cols)
 	_cols_2d = cols
 
-	# LEFT DOCK (232px, scrollable vertically so 1280x720 never clips!)
+	# LEFT DOCK (216px, scrollable vertically so 1152x648 & 1280x720 never clip!)
 	var left_panel := PanelContainer.new()
-	left_panel.custom_minimum_size = Vector2(232, 0)
+	left_panel.custom_minimum_size = Vector2(216, 0)
 	left_panel.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
 	cols.add_child(left_panel)
 
@@ -469,9 +475,9 @@ func _build_ui() -> void:
 		_canvas.queue_redraw())
 	z_col.add_child(_onion_btn)
 
-	# RIGHT DOCK (272px: live 3D SubViewport + Specs + Recipe)
+	# RIGHT DOCK (256px: live 3D SubViewport + Specs + Recipe)
 	var right_panel := PanelContainer.new()
-	right_panel.custom_minimum_size = Vector2(272, 0)
+	right_panel.custom_minimum_size = Vector2(256, 0)
 	right_panel.add_theme_stylebox_override("panel", _make_style(COL_PANEL, COL_HAIRLINE, 8, 10, 10))
 	cols.add_child(right_panel)
 
@@ -1041,6 +1047,14 @@ func _on_fabricate_equip() -> void:
 	_on_close()
 
 
+func _sync_preview_update_modes(active: bool) -> void:
+	if _preview_vp != null:
+		_preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	if _modular_outfitter != null and _modular_outfitter.has_method("set_preview_active"):
+		_modular_outfitter.set_preview_active(active)
+
+
 func _on_close() -> void:
 	visible = false
+	_sync_preview_update_modes(false)
 	studio_closed.emit()

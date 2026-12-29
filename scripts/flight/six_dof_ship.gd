@@ -325,12 +325,14 @@ func load_ship_spec(spec: Dictionary) -> void:
 		for cp in compounds:
 			var csz: Vector3 = cp["size"]
 			var cpos: Vector3 = cp["pos"]
-			# Parked StaticBody3D compound hitbox
+			var crot: Vector3 = cp.get("rot_deg", Vector3.ZERO)
+			# Parked StaticBody3D hollow compound hitbox (supports angled Grand Ramp!)
 			var csh := CollisionShape3D.new()
 			var cbx := BoxShape3D.new()
 			cbx.size = csz
 			csh.shape = cbx
 			csh.position = cpos
+			csh.rotation_degrees = crot
 			cap_sb.add_child(csh)
 			# Flight CharacterBody3D compound hitbox (disabled when unpiloted)
 			var fsh := CollisionShape3D.new()
@@ -338,12 +340,41 @@ func load_ship_spec(spec: Dictionary) -> void:
 			fbx.size = csz
 			fsh.shape = fbx
 			fsh.position = cpos
+			fsh.rotation_degrees = crot
 			fsh.disabled = true
 			add_child(fsh)
 			_capital_flight_cols.append(fsh)
 		_model_root.add_child(cap_sb)
 		_solid_hull_bodies.append(cap_sb)
-		_build_capital_interior(spec)
+		# Add real BoardingRamp solid floor collider when landed!
+		if _boarding_ramp != null:
+			for node_r in _boarding_ramp.find_children("*", "MeshInstance3D", true, false):
+				var mir := node_r as MeshInstance3D
+				if mir.mesh != null:
+					mir.create_trimesh_collision()
+					for ch_r in mir.get_children():
+						if ch_r is StaticBody3D:
+							(ch_r as StaticBody3D).collision_layer = 1 << 0
+							(ch_r as StaticBody3D).collision_mask = 0
+							_solid_hull_bodies.append(ch_r as StaticBody3D)
+		# Built-in warm Hangar Bay, Grand Ramp, Reactor & Command Bridge lighting!
+		_cabin_lights = Node3D.new()
+		_cabin_lights.name = "CapitalCabinLights"
+		add_child(_cabin_lights)
+		for lspec in [
+			[Vector3(0.0, 9.5, 14.0), Color(0.76, 0.88, 1.0), 3.4, 28.0],
+			[Vector3(0.0, 6.2, -5.0), Color(1.0, 0.78, 0.44), 2.4, 18.0],
+			[Vector3(0.0, 9.5, -31.0), Color(0.38, 0.88, 1.0), 3.0, 26.0],
+			[Vector3(-8.8, 7.6, -19.0), Color(1.0, 0.74, 0.38), 2.2, 16.0],
+			[Vector3(9.0, 8.2, -23.0), Color(0.28, 0.88, 1.0), 3.2, 18.0],
+		]:
+			var ol := OmniLight3D.new()
+			ol.position = lspec[0]
+			ol.light_color = lspec[1]
+			ol.light_energy = float(lspec[2])
+			ol.omni_range = float(lspec[3])
+			ol.shadow_enabled = false
+			_cabin_lights.add_child(ol)
 
 	bottom_offset = maxf(0.0, -min_y) if has_bounds else 0.0
 	if _outer_col_shape != null and _outer_col_shape.shape is SphereShape3D:
@@ -657,19 +688,16 @@ func _build_capital_interior(spec: Dictionary) -> void:
 		_capital_interior_root.add_child(ol)
 
 
-func set_interior_deck_active(active: bool) -> void:
-	if _capital_interior_root == null:
-		_interior_deck_active = false
-		return
-	_interior_deck_active = active
-	_capital_interior_root.visible = active
+func set_interior_deck_active(_active: bool) -> void:
+	# Hollow capital ship interior & open Hangar Bay are ALWAYS live, solid & seamless inside _model_root!
+	_interior_deck_active = false
 	if _model_root != null:
-		_model_root.visible = not active
+		_model_root.visible = true
 	_sync_collision_mode()
 
 
 func has_capital_interior() -> bool:
-	return _capital_interior_root != null
+	return bool(ship_spec.get("capital_class", false))
 
 
 func get_tk_mass_kg() -> float:

@@ -6,7 +6,6 @@ extends PanelContainer
 # Lists all core vessels, massive capital ships (64m/105m/185m), and custom M3 blueprints.
 
 signal deploy_requested(ship_id: String)
-signal board_capital_requested()
 signal closed()
 
 const BG_PANEL := Color(0.075, 0.080, 0.090, 0.97)
@@ -29,7 +28,6 @@ var _row_buttons: Dictionary = {}
 
 var _h_title_lbl: Label
 var _list_vbox: VBoxContainer
-var _shuttle_btn: Button
 var _title_lbl: Label
 var _class_lbl: Label
 var _meta_lbl: Label
@@ -194,16 +192,6 @@ func _build_ui() -> void:
 			deploy_requested.emit(_selected_id))
 	actions.add_child(_deploy_btn)
 
-	_shuttle_btn = Button.new()
-	_shuttle_btn.text = "Shuttle to capital bridge"
-	_shuttle_btn.custom_minimum_size = Vector2(188, 36)
-	_shuttle_btn.focus_mode = Control.FOCUS_NONE
-	_shuttle_btn.visible = false
-	_style_secondary_btn(_shuttle_btn)
-	_shuttle_btn.pressed.connect(func() -> void:
-		board_capital_requested.emit())
-	actions.add_child(_shuttle_btn)
-
 
 func _style_primary_btn(btn: Button) -> void:
 	btn.add_theme_color_override("font_color", Color(0.08, 0.08, 0.09, 1.0))
@@ -231,16 +219,18 @@ func open_terminal(current_ship_id: String, capital_moored_name: String = "", te
 	_terminal_mode = terminal_mode
 	_rebuild_list()
 	if not _specs_by_id.has(_selected_id):
-		_selected_id = "cr90_corvette" if _terminal_mode == "capital" else "yt1300"
+		_selected_id = "cr90_corvette" if _terminal_mode == "capital" else ("xwing" if _terminal_mode == "hangar" else "yt1300")
 	_select_ship(_selected_id)
-	_shuttle_btn.visible = (_terminal_mode == "capital" and _capital_moored_name != "")
 	if _h_title_lbl != null:
-		_h_title_lbl.text = "Capital Fleet Mooring Dock" if _terminal_mode == "capital" else "Mos Vespera Shipyard"
-	if _terminal_mode == "capital":
-		_shuttle_btn.text = "Board interior / bridge"
-		_header_sub_lbl.text = ("Moored beside East Dock: %s" % _capital_moored_name) if _capital_moored_name != "" else "Deploy massive capital warships moored clear of Mos Vespera"
-	else:
-		_header_sub_lbl.text = "Stage fighters & freighters on Pad 1 · Capital ships launch from East Fleet Dock"
+		if _terminal_mode == "capital":
+			_h_title_lbl.text = "Capital Fleet Drydock"
+			_header_sub_lbl.text = "Deploy capital warships directly onto the East Drydock apron — walk aboard up the ramp"
+		elif _terminal_mode == "hangar":
+			_h_title_lbl.text = "Hangar Bay Launcher"
+			_header_sub_lbl.text = "Spawn & launch small starfighters directly inside this capital ship's open hangar bay"
+		else:
+			_h_title_lbl.text = "Mos Vespera Shipyard"
+			_header_sub_lbl.text = "Stage fighters & freighters on Pad 1 · Capital ships launch from East Drydock"
 
 
 func _rebuild_list() -> void:
@@ -258,17 +248,20 @@ func _rebuild_list() -> void:
 			if _terminal_mode == "capital":
 				_specs_by_id[id_str] = spec
 				cap_ids.append(id_str)
-		else:
-			if _terminal_mode != "capital":
+		elif _terminal_mode == "hangar":
+			if not bool(spec.get("walkable", false)):
 				_specs_by_id[id_str] = spec
 				core_ids.append(id_str)
+		elif _terminal_mode != "capital":
+			_specs_by_id[id_str] = spec
+			core_ids.append(id_str)
 
 	if _terminal_mode == "capital":
 		_add_section_label("Capital fleet warships", true)
 		for sid in cap_ids:
 			_add_ship_row(sid, _specs_by_id[sid])
 	else:
-		_add_section_label("Fighters & freighters", true)
+		_add_section_label("Hangar starfighters" if _terminal_mode == "hangar" else "Fighters & freighters", true)
 		for sid in core_ids:
 			_add_ship_row(sid, _specs_by_id[sid])
 
@@ -403,7 +396,9 @@ func _select_ship(sid: String) -> void:
 	_add_stat_row("Ordnance", "%d proton torpedoes" % int(spec.get("torpedoes", 4)))
 
 	if is_cap:
-		_deploy_note_lbl.text = "Capital ship moors over the eastern canyon gorge with automated repulsors. Use Shuttle to bridge to take command"
+		_deploy_note_lbl.text = "Deploys directly onto the East Capital Drydock apron. Walk aboard up the rear Boarding Ramp"
+	elif _terminal_mode == "hangar":
+		_deploy_note_lbl.text = "Spawns right inside this capital ship's open Hangar Bay — fly out or land back anytime"
 	else:
 		_deploy_note_lbl.text = "Stages directly on Mos Vespera Pad 1"
 

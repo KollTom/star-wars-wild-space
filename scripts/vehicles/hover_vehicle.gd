@@ -36,6 +36,7 @@ var _yaw_input: float = 0.0
 var _bank_rad: float = 0.0
 var _cam_shake: float = 0.0
 var _applied_upgrades: Dictionary = {}
+var _rider: Node3D = null
 
 
 func _ready() -> void:
@@ -225,12 +226,38 @@ func apply_modular_upgrades(upgrades: Dictionary) -> void:
 	hull = minf(hull + maxf(0.0, max_hull - base_hull), max_hull)
 
 
-func get_rider_seat_transform() -> Transform3D:
+func get_rider_seat_local_transform() -> Transform3D:
 	var off: Vector3 = vehicle_spec.get("rider_seat_offset", Vector3(0.0, 0.24, 0.35))
 	var seat_xf := Transform3D(Basis(), off)
 	if _model_root != null:
 		seat_xf.basis = Basis(Vector3.BACK, _bank_rad)
-	return global_transform * seat_xf
+	return seat_xf
+
+
+func get_rider_seat_transform() -> Transform3D:
+	return global_transform * get_rider_seat_local_transform()
+
+
+func attach_rider(hero: Node3D) -> void:
+	if hero == null:
+		return
+	_rider = hero
+	if hero.get_parent() != self:
+		hero.reparent(self, false)
+	hero.transform = get_rider_seat_local_transform()
+	hero.reset_physics_interpolation()
+
+
+func detach_rider(world_parent: Node) -> Vector3:
+	var exit_pos: Vector3 = exit_vehicle()
+	if _rider != null and is_instance_valid(_rider):
+		if world_parent != null and _rider.get_parent() != world_parent:
+			_rider.reparent(world_parent, true)
+		_rider.global_position = exit_pos
+		_rider.rotation = Vector3(0.0, rotation.y, 0.0)
+		_rider.reset_physics_interpolation()
+		_rider = null
+	return exit_pos
 
 
 func get_tk_mass_kg() -> float:
@@ -420,6 +447,8 @@ func _physics_process(delta: float) -> void:
 		_bank_rad = lerpf(_bank_rad, target_bank, 1.0 - exp(-8.0 * delta))
 		if _model_root != null:
 			_model_root.rotation.z = _bank_rad
+		if _rider != null and is_instance_valid(_rider) and _rider.get_parent() == self:
+			_rider.transform = get_rider_seat_local_transform()
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, 9.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 9.0 * delta)
