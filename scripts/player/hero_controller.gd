@@ -138,6 +138,16 @@ var _step_timer: float = 0.0
 var _grapple_point: Vector3 = Vector3.ZERO
 var _grapple_cooldown: float = 0.0
 var _grapple_timer: float = 0.0
+var _tk_active: bool = false
+var _tk_target: Node3D = null
+var _tk_mass_kg: float = 20.0
+var _tk_hold_dist: float = 6.5
+var _tk_vel: Vector3 = Vector3.ZERO
+var _tk_is_ship: bool = false
+var _tk_is_vehicle: bool = false
+var _tk_beam: MeshInstance3D
+var _tk_ring: MeshInstance3D
+var _tk_hint_cd: float = 0.0
 var _mounted_vehicle: bool = false
 var _trauma: float = 0.0
 var _shake_time: float = 0.0
@@ -635,6 +645,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if event is InputEventMouseButton and _tk_active:
+		var mbt := event as InputEventMouseButton
+		if mbt.pressed and mbt.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_tk_hold_dist = clampf(_tk_hold_dist + 1.2, 3.2, 22.0)
+			get_viewport().set_input_as_handled()
+			return
+		elif mbt.pressed and mbt.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_tk_hold_dist = clampf(_tk_hold_dist - 1.2, 3.2, 22.0)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
@@ -685,6 +705,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_end_block()
 	elif event.is_action_pressed("force_push"):
 		trigger_force_push()
+	elif event.is_action_pressed("force_telekinesis") and not event.is_echo():
+		try_begin_telekinesis()
+	elif event.is_action_released("force_telekinesis"):
+		release_telekinesis()
 	elif event.is_action_pressed("saber_throw"):
 		try_saber_throw()
 	elif event.is_action_pressed("dodge_roll") and not event.is_echo():
@@ -745,6 +769,7 @@ func set_mounted_vehicle_pose(mounted: bool) -> void:
 		fp_rig.visible = (not mounted) and is_first_person
 	if mounted:
 		_release_grapple()
+		release_telekinesis()
 		is_blocking = false
 		if animator != null:
 			animator.cancel_action_and_override()
@@ -767,6 +792,9 @@ func toggle_saber_ignition() -> void:
 
 
 func _handle_primary_attack() -> void:
+	if _tk_active:
+		throw_telekinesis()
+		return
 	if weapon_mode == WeaponMode.UNARMED:
 		return
 	if weapon_mode == WeaponMode.LIGHTSABER:
@@ -1340,6 +1368,9 @@ func _physics_process(delta: float) -> void:
 		_saber_throw_cooldown = maxf(0.0, _saber_throw_cooldown - delta)
 	if _double_jump_hint_cd > 0.0:
 		_double_jump_hint_cd = maxf(0.0, _double_jump_hint_cd - delta)
+	if _tk_hint_cd > 0.0:
+		_tk_hint_cd = maxf(0.0, _tk_hint_cd - delta)
+	_tick_force_telekinesis(delta)
 	if _combo_reset_timer > 0.0:
 		_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
 		if _combo_reset_timer <= 0.0:
@@ -1562,7 +1593,7 @@ func _physics_process(delta: float) -> void:
 			_step_timer = clampf(0.46 - h_speed * 0.022, 0.22, 0.44)
 			AudioDirector.play_sfx("footstep_sand", -8.0, 0.12)
 
-	if weapon_mode == WeaponMode.BLASTER and not studio_open and not is_downed and climb_state == ClimbState.NONE and Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if weapon_mode == WeaponMode.BLASTER and not _tk_active and not studio_open and not is_downed and climb_state == ClimbState.NONE and Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		fire_blaster()
 	_update_locomotion_anim(h_speed, want_sprint)
 
@@ -2425,6 +2456,271 @@ func _tick_ledge_mantle(delta: float) -> void:
 		_wall_climb_budget = 2.6
 		_yaw = rotation.y
 		_unholster_after_climb()
+
+
+func get_tk_capacity_kg() -> float:
+	var rank: int = stats.force_rank if stats != null else 0
+	var for_attr: int = stats.get_attr("for") if stats != null else 1
+	var base_cap: float = 90.0
+	if rank == 1:
+		base_cap = 220.0
+	elif rank == 2:
+		base_cap = 450.0
+	elif rank == 3:
+		base_cap = 1200.0
+	elif rank >= 4:
+		base_cap = 26000.0
+	return base_cap * (1.0 + maxf(0.0, float(for_attr - 3)) * 0.14)
+
+
+func _ensure_tk_fx() -> void:
+	if _tk_beam == null:
+		_tk_beam = MeshInstance3D.new()
+		_tk_beam.name = "ForceTKBeam"
+		_tk_beam.top_level = true
+		_tk_beam.visible = false
+		_tk_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.035
+		bm.bottom_radius = 0.022
+		bm.height = 1.0
+		var bmat := StandardMaterial3D.new()
+		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bmat.albedo_color = Color(0.32, 0.86, 1.0, 0.58)
+		bmat.emission_enabled = true
+		bmat.emission = Color(0.28, 0.82, 1.0)
+		bmat.emission_energy_multiplier = 3.2
+		bm.material = bmat
+		_tk_beam.mesh = bm
+		add_child(_tk_beam)
+	if _tk_ring == null:
+		_tk_ring = MeshInstance3D.new()
+		_tk_ring.name = "ForceTKRing"
+		_tk_ring.top_level = true
+		_tk_ring.visible = false
+		_tk_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.55
+		tm.outer_radius = 0.63
+		var tmat := StandardMaterial3D.new()
+		tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		tmat.albedo_color = Color(0.88, 0.68, 0.28, 0.72)
+		tmat.emission_enabled = true
+		tmat.emission = Color(0.88, 0.61, 0.24)
+		tmat.emission_energy_multiplier = 2.8
+		tm.material = tmat
+		_tk_ring.mesh = tm
+		add_child(_tk_ring)
+
+
+func _resolve_tk_candidate(node: Node) -> Dictionary:
+	var walk: Node = node
+	for _d in 5:
+		if walk == null:
+			break
+		if walk == self:
+			return {}
+		if walk.is_in_group("targetable_ships") and walk is Node3D:
+			var sm: float = float(walk.call("get_tk_mass_kg")) if walk.has_method("get_tk_mass_kg") else 8500.0
+			return {"target": walk as Node3D, "mass": sm, "is_ship": true, "is_vehicle": false}
+		if walk.is_in_group("force_telekinesis_vehicles") and walk is Node3D:
+			var vm: float = float(walk.call("get_tk_mass_kg")) if walk.has_method("get_tk_mass_kg") else 620.0
+			return {"target": walk as Node3D, "mass": vm, "is_ship": false, "is_vehicle": true}
+		if walk.is_in_group("force_telekinesis_props") and walk is Node3D:
+			var pm: float = float((walk as RigidBody3D).mass) if walk is RigidBody3D else 28.0
+			return {"target": walk as Node3D, "mass": maxf(4.0, pm), "is_ship": false, "is_vehicle": false}
+		if walk.is_in_group("world_pickups") and walk is Node3D:
+			return {"target": walk as Node3D, "mass": 8.0, "is_ship": false, "is_vehicle": false}
+		if walk.is_in_group("force_pushable") and walk is Node3D:
+			return {"target": walk as Node3D, "mass": 95.0, "is_ship": false, "is_vehicle": false}
+		walk = walk.get_parent()
+	return {}
+
+
+func try_begin_telekinesis(target_override: Node3D = null) -> Dictionary:
+	if not has_force_access():
+		if _tk_hint_cd <= 0.0:
+			_tk_hint_cd = 2.0
+			GameEvents.toast_message.emit("Force Telekinesis requires Force sensitivity")
+		return {"ok": false, "reason": "no_force"}
+	if stamina < 8.0:
+		return {"ok": false, "reason": "low_stamina"}
+
+	var picked: Dictionary = {}
+	if target_override != null:
+		picked = _resolve_tk_candidate(target_override)
+	else:
+		var cam: Camera3D = get_active_camera()
+		if cam != null and get_world_3d() != null:
+			var orig: Vector3 = cam.global_position
+			var dir: Vector3 = -cam.global_basis.z
+			var q := PhysicsRayQueryParameters3D.create(orig, orig + dir * 42.0)
+			q.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5)
+			q.exclude = [get_rid()]
+			var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+			if not hit.is_empty():
+				picked = _resolve_tk_candidate(hit["collider"])
+			if picked.is_empty():
+				# Aim-assist cone scan for small props/pickups/ships
+				var best_dot: float = 0.88
+				for grp in ["force_telekinesis_props", "world_pickups", "force_pushable", "force_telekinesis_vehicles", "targetable_ships"]:
+					for n in get_tree().get_nodes_in_group(grp):
+						var nd := n as Node3D
+						if nd == null or not nd.is_visible_in_tree():
+							continue
+						var rel: Vector3 = nd.global_position - orig
+						var dist: float = rel.length()
+						var max_d: float = 42.0 if grp == "targetable_ships" else 24.0
+						if dist < 1.2 or dist > max_d:
+							continue
+						var dp: float = dir.dot(rel / dist)
+						if dp > best_dot:
+							best_dot = dp
+							picked = _resolve_tk_candidate(nd)
+
+	if picked.is_empty():
+		return {"ok": false, "reason": "no_target"}
+
+	var tgt := picked["target"] as Node3D
+	var mass_kg: float = float(picked["mass"])
+	var cap: float = get_tk_capacity_kg()
+	if mass_kg >= 100000.0:
+		if _tk_hint_cd <= 0.0:
+			_tk_hint_cd = 2.5
+			GameEvents.toast_message.emit("Capital vessel is far too massive to lift")
+		return {"ok": false, "reason": "capital_too_heavy", "mass_kg": mass_kg, "capacity_kg": cap}
+	if mass_kg > cap:
+		if _tk_hint_cd <= 0.0:
+			_tk_hint_cd = 2.5
+			GameEvents.toast_message.emit("Too heavy (%dkg / %dkg) — train at a Force Shrine" % [int(round(mass_kg)), int(round(cap))])
+		return {"ok": false, "reason": "too_heavy", "mass_kg": mass_kg, "capacity_kg": cap}
+
+	_tk_active = true
+	_tk_target = tgt
+	_tk_mass_kg = mass_kg
+	_tk_is_ship = bool(picked["is_ship"])
+	_tk_is_vehicle = bool(picked["is_vehicle"])
+	_tk_vel = Vector3.ZERO
+	var cam_d: Camera3D = get_active_camera()
+	var d_now: float = cam_d.global_position.distance_to(tgt.global_position) if cam_d != null else 6.5
+	_tk_hold_dist = clampf(d_now, 3.2, 20.0 if not _tk_is_ship else 28.0)
+	_ensure_tk_fx()
+	AudioDirector.play_sfx("force_push", -6.0, 0.04, 0.72)
+	return {"ok": true, "target": tgt, "mass_kg": mass_kg, "capacity_kg": cap, "is_ship": _tk_is_ship}
+
+
+func release_telekinesis() -> void:
+	_tk_active = false
+	_tk_target = null
+	_tk_vel = Vector3.ZERO
+	if _tk_beam != null:
+		_tk_beam.visible = false
+	if _tk_ring != null:
+		_tk_ring.visible = false
+
+
+func throw_telekinesis() -> void:
+	if not _tk_active or _tk_target == null or not is_instance_valid(_tk_target):
+		release_telekinesis()
+		return
+	var cam: Camera3D = get_active_camera()
+	var dir: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
+	var cap: float = maxf(1.0, get_tk_capacity_kg())
+	var weight_ratio: float = clampf(_tk_mass_kg / cap, 0.08, 1.0)
+	var throw_spd: float = lerpf(22.0, 3.2, weight_ratio)
+	if _tk_target is RigidBody3D:
+		(_tk_target as RigidBody3D).linear_velocity = dir * throw_spd + Vector3(0.0, 2.2, 0.0)
+	elif _tk_target.has_method("apply_combat_knockback"):
+		_tk_target.call("apply_combat_knockback", dir * throw_spd + Vector3(0.0, 3.5, 0.0))
+	elif _tk_target is CharacterBody3D and not _tk_is_ship:
+		(_tk_target as CharacterBody3D).velocity = dir * throw_spd * 0.65 + Vector3(0.0, 2.0, 0.0)
+	AudioDirector.play_sfx("force_push", -2.0, 0.05, 1.08)
+	spend_stamina(8.0 + 12.0 * weight_ratio)
+	release_telekinesis()
+
+
+func get_tk_state() -> Dictionary:
+	return {
+		"active": _tk_active,
+		"target": _tk_target,
+		"mass_kg": _tk_mass_kg,
+		"hold_dist": _tk_hold_dist,
+		"vel": _tk_vel,
+		"capacity_kg": get_tk_capacity_kg(),
+	}
+
+
+func _tick_force_telekinesis(delta: float) -> void:
+	if not _tk_active:
+		return
+	if _tk_target == null or not is_instance_valid(_tk_target) or is_downed or studio_open:
+		release_telekinesis()
+		return
+	if _tk_is_ship and _tk_target is SixDofShip and (_tk_target as SixDofShip).pilot_active:
+		release_telekinesis()
+		return
+
+	var cap: float = maxf(1.0, get_tk_capacity_kg())
+	var weight_ratio: float = clampf(_tk_mass_kg / cap, 0.08, 1.0)
+	var drain: float = (5.0 + 19.0 * weight_ratio) * delta
+	spend_stamina(drain)
+	if stamina <= 1.0:
+		release_telekinesis()
+		return
+
+	var cam: Camera3D = get_active_camera()
+	var anchor: Vector3 = cam.global_position if cam != null else (global_position + Vector3(0.0, 1.5, 0.0))
+	var fwd: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
+	var desired_pos: Vector3 = anchor + fwd * _tk_hold_dist
+	# Slight subtle Force-strain wobble scaled by object weight
+	var t_now: float = float(Time.get_ticks_msec()) * 0.001
+	var wobble_amp: float = 0.04 + 0.16 * weight_ratio
+	desired_pos += Vector3(sin(t_now * 7.3) * wobble_amp, cos(t_now * 5.9) * wobble_amp, sin(t_now * 4.7) * wobble_amp)
+
+	var stiff: float = lerpf(16.0, 2.0, weight_ratio)
+	var damp: float = lerpf(6.5, 2.4, weight_ratio)
+	var max_spd: float = 1.8 if _tk_is_ship else lerpf(16.0, 2.2, weight_ratio)
+	var err: Vector3 = desired_pos - _tk_target.global_position
+	var accel: Vector3 = err * stiff - _tk_vel * damp
+	_tk_vel += accel * delta
+	if _tk_vel.length() > max_spd:
+		_tk_vel = _tk_vel.normalized() * max_spd
+
+	if _tk_target is RigidBody3D:
+		var rb := _tk_target as RigidBody3D
+		rb.sleeping = false
+		rb.linear_velocity = rb.linear_velocity.lerp(_tk_vel, clampf(delta * 10.0, 0.0, 1.0))
+		rb.angular_velocity = rb.angular_velocity.lerp(Vector3(0.25, 0.45, 0.15) * (1.0 - weight_ratio * 0.5), clampf(delta * 4.0, 0.0, 1.0))
+	elif _tk_is_ship:
+		# Spaceships barely budge — heavy lagged nudge, never pushed underground!
+		var next_p: Vector3 = _tk_target.global_position + _tk_vel * delta
+		if _tk_target is SixDofShip and (_tk_target as SixDofShip).is_landed:
+			next_p.y = maxf(next_p.y, _tk_target.global_position.y - 0.02)
+		_tk_target.global_position = next_p
+	elif _tk_target is CharacterBody3D:
+		var cb := _tk_target as CharacterBody3D
+		cb.velocity = _tk_vel
+		cb.move_and_slide()
+	else:
+		_tk_target.global_position += _tk_vel * delta
+
+	# Update translucent Force tether beam & orbiting amber halo
+	if _tk_beam != null and _tk_ring != null:
+		var hand_pos: Vector3 = global_position + Vector3(0.0, 1.35, 0.0) + global_basis.x * 0.35 + fwd * 0.45
+		var span: Vector3 = _tk_target.global_position - hand_pos
+		var slen: float = maxf(0.1, span.length())
+		_tk_beam.visible = true
+		_tk_beam.global_position = hand_pos + span * 0.5
+		_tk_beam.scale = Vector3(1.0, slen, 1.0)
+		var up_d: Vector3 = span / slen
+		_tk_beam.global_basis = Basis(Quaternion(Vector3.UP, up_d))
+		_tk_ring.visible = true
+		_tk_ring.global_position = _tk_target.global_position
+		var rsc: float = 4.2 if _tk_is_ship else (2.2 if _tk_is_vehicle else clampf(0.65 + _tk_mass_kg * 0.008, 0.65, 1.8))
+		_tk_ring.scale = Vector3(rsc, rsc, rsc)
+		_tk_ring.rotate_y(delta * 2.2)
 
 
 func try_ledge_mantle() -> bool:

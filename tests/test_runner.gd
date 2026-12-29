@@ -93,6 +93,11 @@ func run_all() -> void:
 		"test_unarmed_block_cancel_grapple_and_unified_slide",
 		"test_ship_turrets_ground_lock_crash_solid_and_atmo",
 		"test_speeder_rider_spawners_previews_and_map_waypoints",
+		"test_no_space_jump_and_gas_pedal_vehicles",
+		"test_ship_hull_fire_probabilistic_and_small_arms",
+		"test_capital_dock_hitboxes_interior_and_walkable_ships",
+		"test_force_telekinesis_weight_lag_and_gating",
+		"test_real_sky_traffic_helmet_minimap_and_studio_glbs",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -1832,10 +1837,14 @@ func test_planetary_flight_gravity_low_vs_high_speed() -> bool:
 		for spd in [55.0, 150.0]:
 			ship.rotation = Vector3.ZERO
 			ship.global_position = Vector3(0.0, 60.0, 0.0)
-			ship.set("throttle", clampf(spd / maxf(float((ship.get("ship_spec") as Dictionary).get("speed", 120.0)), 1.0), 0.0, 1.0))
+			var thr_target: float = clampf(spd / maxf(float((ship.get("ship_spec") as Dictionary).get("speed", 120.0)), 1.0), 0.0, 1.0)
+			ship.set("throttle", thr_target)
 			ship.velocity = Vector3(0.0, 0.0, -spd)
+			Input.action_press("move_forward")
 			for i in 45:
+				ship.set("throttle", thr_target)
 				ship.call("_physics_process", 1.0 / 60.0)
+			Input.action_release("move_forward")
 			assert_true(absf(ship.velocity.y) < 0.15 and absf(ship.global_position.y - 60.0) < 0.35, "%s %.0f m/s AP OFF has zero gravity drag (y=%.2f, vy=%.3f)" % [mode_name, spd, ship.global_position.y, ship.velocity.y])
 
 	scene.queue_free()
@@ -2217,12 +2226,15 @@ func test_ship_turrets_ground_lock_crash_solid_and_atmo() -> bool:
 	assert_true(absf(ship.rotation.y - 0.5) < 0.001, "landed ship does not rotate yaw")
 
 	# 3. Consistent mouse steering delta (independent of throttle/FPS)
+	ship.global_position = Vector3(0.0, 120.0, 0.0)
 	ship.set("is_landed", false)
 	ship.set("throttle", 0.5)
 	ship.rotation = Vector3.ZERO
 	ship.set("_mouse_dx", 50.0)
 	ship.call("_physics_process", 1.0 / 60.0)
 	var rz_low_fps: float = ship.rotation.z
+	ship.global_position = Vector3(0.0, 120.0, 0.0)
+	ship.set("is_landed", false)
 	ship.rotation = Vector3.ZERO
 	ship.set("throttle", 0.1)
 	ship.set("_mouse_dx", 50.0)
@@ -2305,5 +2317,230 @@ func test_speeder_rider_spawners_previews_and_map_waypoints() -> bool:
 	mv.queue_free()
 	await process_frame
 	return true
+
+
+func test_no_space_jump_and_gas_pedal_vehicles() -> bool:
+	# 1. HoverVehicle does NOT jump on Spacebar!
+	var hv := (load("res://scripts/vehicles/hover_vehicle.gd") as GDScript).new() as CharacterBody3D
+	root.add_child(hv)
+	hv.call("load_vehicle_spec", (load("res://scripts/vehicles/vehicle_catalog.gd") as GDScript).call("get_spec", "speeder_74z"))
+	hv.set("pilot_active", true)
+	hv.global_position = Vector3(0.0, 2.0, 0.0)
+	hv.set("current_clearance", 1.15)
+	hv.velocity = Vector3.ZERO
+	Input.action_press("jump")
+	hv.call("_physics_process", 1.0 / 60.0)
+	Input.action_release("jump")
+	assert_true(hv.velocity.y <= 0.1, "HoverVehicle Spacebar does NOT jump (vy=%.2f)" % hv.velocity.y)
+	hv.queue_free()
+
+	# 2. SixDofShip does NOT lift off on Spacebar when landed, and decays throttle like a gas pedal when W released!
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	ship.call("load_ship_spec", (load("res://scripts/flight/ship_catalog.gd") as GDScript).call("get_spec", "xwing"))
+	ship.set("is_landed", true)
+	ship.call("enter_pilot_seat")
+	Input.action_press("jump")
+	for _i in 10:
+		ship.call("_physics_process", 1.0 / 60.0)
+	Input.action_release("jump")
+	assert_true(bool(ship.get("is_landed")), "landed ship does NOT lift off on Spacebar")
+
+	# Airborne W/S gas pedal test
+	ship.set("is_landed", false)
+	ship.set("throttle", 0.60)
+	ship.velocity = Vector3(0.0, 0.0, -40.0)
+	ship.global_position = Vector3(0.0, 120.0, 0.0)
+	for _i in 30:
+		ship.call("_physics_process", 1.0 / 60.0)
+	assert_true(float(ship.get("throttle")) < 0.30, "releasing W decays ship gas pedal throttle (thr=%.2f)" % float(ship.get("throttle")))
+
+	# Holding S brakes rapidly toward 0!
+	ship.set("throttle", 0.04)
+	ship.velocity = Vector3(0.0, 0.0, -35.0)
+	var spd_before: float = ship.velocity.length()
+	Input.action_press("move_back")
+	for _i in 20:
+		ship.call("_physics_process", 1.0 / 60.0)
+	Input.action_release("move_back")
+	assert_true(ship.velocity.length() < spd_before - 5.0, "holding S actively retro-brakes ship (%.1f -> %.1f)" % [spd_before, ship.velocity.length()])
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_ship_hull_fire_probabilistic_and_small_arms() -> bool:
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+
+	# Small fighter takes real small-arms damage & can ignite!
+	ship.call("load_ship_spec", cat.call("get_spec", "tie_ln"))
+	ship.set("shields", 0.0)
+	var start_h: float = float(ship.get("hull"))
+	var any_small_ignited := false
+	for _i in 35:
+		var r: Dictionary = ship.call("receive_projectile_hit", 2.0, ship.global_position + Vector3(0, 1.0, 0), "small_arms")
+		if bool(r.get("ignited", false)):
+			any_small_ignited = true
+	assert_true(float(ship.get("hull")) < start_h, "small-arms hits damage small ship hull")
+	assert_true(any_small_ignited, "sustained small-arms hits ignite small ship hull fire")
+
+	# Capital ship barely notices small arms & needs heavy cannons!
+	ship.call("load_ship_spec", cat.call("get_spec", "venator_destroyer"))
+	ship.set("shields", 0.0)
+	var cap_h: float = float(ship.get("hull"))
+	var r_sa: Dictionary = ship.call("receive_projectile_hit", 20.0, ship.global_position, "small_arms")
+	assert_true(float(r_sa["effective_damage"]) <= 1.0, "small arms heavily resisted by capital ship armor (%.2f)" % float(r_sa["effective_damage"]))
+	var cap_ign := false
+	for _i in 24:
+		var r_hc: Dictionary = ship.call("receive_projectile_hit", 50.0, ship.global_position + Vector3(10, 12, -20), "heavy_cannon")
+		if bool(r_hc.get("ignited", false)):
+			cap_ign = true
+	assert_true(cap_ign and float(ship.get("hull")) < cap_h - 400.0, "heavy cannons damage and ignite capital ship")
+	assert_true(int(ship.call("get_active_fire_count")) >= 1, "active localized fire nodes tracked on hull")
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_capital_dock_hitboxes_interior_and_walkable_ships() -> bool:
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	# 1. Walkable ships enlarged with cabin_bounds, interior_stations, and BoardingRamp!
+	for sid in ["firespray", "uwing", "wildspace_custom"]:
+		var sp: Dictionary = cat.call("get_spec", sid)
+		assert_true(bool(sp.get("walkable", false)), "%s is walkable" % sid)
+		assert_true(sp.has("cabin_bounds") and sp.has("interior_stations"), "%s has cabin_bounds & interior_stations" % sid)
+		var sh := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+		root.add_child(sh)
+		sh.call("load_ship_spec", sp)
+		assert_true(sh.get("_boarding_ramp") != null, "%s GLB includes animated BoardingRamp" % sid)
+		sh.queue_free()
+
+	# 2. Capital ship uses compound hitboxes & detailed Command Bridge interior!
+	var cap := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(cap)
+	cap.call("load_ship_spec", cat.call("get_spec", "cr90_corvette"))
+	assert_true((cap.get("_capital_flight_cols") as Array).size() >= 4, "CR90 builds compound hull flight hitboxes")
+	assert_true(bool(cap.call("has_capital_interior")), "CR90 loads detailed ship_interior_capital.glb")
+	cap.call("set_interior_deck_active", true)
+	assert_true((cap.get("_capital_interior_root") as Node3D).visible, "Capital interior deck visible when active")
+	assert_eq((cap.get("_model_root") as Node3D).visible, false, "Exterior hull hidden while inside bridge deck (clear viewports)")
+	cap.queue_free()
+
+	# 3. Split Shipyard Terminals: Pad 1 hides capital ships, Capital Dock shows ONLY capital ships!
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	assert_true(mv.find_child("CapitalFleetDock", true, false) != null, "East Capital Fleet Mooring Dock built in Mos Vespera")
+	var sy := (load("res://scripts/ui/shipyard_selector_ui.gd") as GDScript).new() as Control
+	root.add_child(sy)
+	sy.call("open_terminal", "yt1300", "", "standard")
+	assert_eq((sy.get("_specs_by_id") as Dictionary).has("venator_destroyer"), false, "Pad 1 Shipyard Terminal excludes capital ships")
+	sy.call("open_terminal", "cr90_corvette", "CR90 Blockade Runner", "capital")
+	assert_true((sy.get("_specs_by_id") as Dictionary).has("venator_destroyer"), "Capital Dock Terminal shows capital ships")
+	assert_eq((sy.get("_specs_by_id") as Dictionary).has("xwing"), false, "Capital Dock Terminal excludes small fighters")
+	sy.queue_free()
+	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_force_telekinesis_weight_lag_and_gating() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var crate := RigidBody3D.new()
+	crate.mass = 24.0
+	crate.add_to_group("force_telekinesis_props")
+	root.add_child(crate)
+	crate.global_position = Vector3(0.0, 1.0, -6.0)
+
+	# Non-Force hero cannot use Force Telekinesis
+	var hstats = hero.get("stats")
+	hstats.archetype = "Bounty Hunter"
+	hstats.attributes["for"] = 1
+	hstats.force_rank = 0
+	hero.set("archetype", "Bounty Hunter")
+	var r_nf: Dictionary = hero.call("try_begin_telekinesis", crate)
+	assert_eq(bool(r_nf.get("ok", false)), false, "non-Force hero refused Force Telekinesis")
+
+	# Force Rank 0 hero grips light crate with lagged velocity (does NOT teleport instantly!)
+	hstats.archetype = "Force Exile"
+	hstats.attributes["for"] = 6
+	hero.set("archetype", "Force Exile")
+	var start_pos: Vector3 = crate.global_position
+	var r_ok: Dictionary = hero.call("try_begin_telekinesis", crate)
+	assert_true(bool(r_ok.get("ok", false)), "Force hero grips 24kg crate")
+	hero.set("_yaw", 0.9)
+	hero.call("_tick_force_telekinesis", 1.0 / 60.0)
+	assert_true(crate.global_position.distance_to(start_pos) < 1.5, "Force TK lags smoothly instead of teleporting instantly")
+
+	# Heavy ship rejected at Rank 0, allowed to nudge slightly at Rank 4 Master
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	ship.call("load_ship_spec", (load("res://scripts/flight/ship_catalog.gd") as GDScript).call("get_spec", "xwing"))
+	hero.call("release_telekinesis")
+	hero.get("stats").set("force_rank", 0)
+	var r_heavy: Dictionary = hero.call("try_begin_telekinesis", ship)
+	assert_eq(bool(r_heavy.get("ok", false)), false, "Rank 0 hero cannot lift X-Wing")
+	hero.get("stats").set("force_rank", 4)
+	var r_m: Dictionary = hero.call("try_begin_telekinesis", ship)
+	assert_true(bool(r_m.get("ok", false)), "Rank 4 Master can slowly nudge X-Wing")
+
+	# Capital ship is ALWAYS too massive
+	ship.call("load_ship_spec", (load("res://scripts/flight/ship_catalog.gd") as GDScript).call("get_spec", "venator_destroyer"))
+	hero.call("release_telekinesis")
+	var r_cap: Dictionary = hero.call("try_begin_telekinesis", ship)
+	assert_eq(bool(r_cap.get("ok", false)), false, "Capital ship always too massive for Force TK")
+	ship.queue_free()
+	crate.queue_free()
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_real_sky_traffic_helmet_minimap_and_studio_glbs() -> bool:
+	# 1. SkyTraffic spawns real CharacterBody3D shootable/crashable ships (zero BoxMesh dummies)
+	var st := (load("res://scripts/worlds/sky_traffic.gd") as GDScript).new() as Node3D
+	root.add_child(st)
+	await process_frame
+	assert_true(st.get_child_count() >= 5, "SkyTraffic spawns >=5 real ships")
+	for ch in st.get_children():
+		assert_true(ch is CharacterBody3D, "TrafficShip is real CharacterBody3D")
+		assert_true(ch.is_in_group("targetable_ships"), "TrafficShip is in targetable_ships group")
+		assert_true(ch.has_method("receive_projectile_hit"), "TrafficShip accepts bullets & hull fires")
+	st.queue_free()
+
+	# 2. Helmet-only minimap stays HIDDEN by default and shows ONLY with chip_minimap
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate() as CanvasLayer
+	root.add_child(hud)
+	await process_frame
+	var radar := hud.find_child("HoloRadar", true, false) as Control
+	assert_true(radar != null and not radar.visible, "minimap radar stays HIDDEN without minimap helmet chip")
+	hud.call("_on_hud_chips_changed", PackedStringArray(["minimap"]))
+	assert_true(radar.visible, "minimap radar appears when custom helmet has minimap chip")
+	hud.queue_free()
+
+	# 3. ModularCatalog loads real GLB models across ALL 6 categories!
+	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
+	for pair in [
+		["weapon", "dl44_pistol"], ["weapon", "exile_saber"],
+		["ship", "xwing"], ["ship", "firespray"],
+		["vehicle", "speeder_74z"], ["vehicle", "landspeeder_x34"],
+		["armor", "frontier_rig"], ["armor", "beskar_exo"],
+		["helmet", "scout_visor"], ["helmet", "mando_tvisor"],
+		["droid", "bd7_unit"], ["droid", "gonk_unit"],
+	]:
+		var mnode := mc.call("build_base_preview_mesh", pair[0], pair[1]) as Node3D
+		assert_true(mnode != null and mnode.get_child_count() >= 1, "Studio model %s/%s built" % [pair[0], pair[1]])
+		var has_glb: bool = str(mnode.get_child(0).name).begins_with("GLB_")
+		assert_true(has_glb, "Studio %s/%s uses real GLB model (got %s)" % [pair[0], pair[1], str(mnode.get_child(0).name)])
+		mnode.free()
+	await process_frame
+	return true
+
 
 

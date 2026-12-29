@@ -2,12 +2,23 @@ class_name ShipCatalog
 extends RefCounted
 
 # Catalog of 8 iconic Stylized Clone Wars / Original Trilogy starships
-# plus dynamic wrapper for custom M3 2D-sculpted "ship" blueprints.
-# Includes unobstructed 1P cockpit metadata and multi-crew turret seat specs.
+# + 3 massive Capital Ships (compound hitboxes, detailed command bridge interior)
+# + dynamic wrapper for custom M3 2D-sculpted "ship" blueprints.
 
 const ORDER: PackedStringArray = [
 	"tie_ln", "tie_in", "xwing", "delta7", "firespray", "yt1300", "uwing", "wildspace_custom",
 	"cr90_corvette", "arquitens_cruiser", "venator_destroyer"
+]
+
+const CAPITAL_INTERIOR_STATIONS: Array[Dictionary] = [
+	{"id": "pilot",   "pos": Vector3(0.0, 0.8, -9.2),  "prompt": "Take Captain's helm (command ship)",   "radius": 2.6},
+	{"id": "turret",  "pos": Vector3(-3.4, 0.8, -0.8), "prompt": "Man Port Turbolaser Console",           "radius": 2.4},
+	{"id": "turret",  "pos": Vector3(3.4, 0.8, -0.8),  "prompt": "Man Starboard Turbolaser Console",      "radius": 2.4},
+	{"id": "bacta",   "pos": Vector3(-5.2, 0.9, 1.8),  "prompt": "Use medical bacta tank",                "radius": 2.4},
+	{"id": "sabacc",  "pos": Vector3(-5.0, 0.8, -2.0), "prompt": "Play Officer's Holo-Sabacc",            "radius": 2.5},
+	{"id": "wardrobe_cabin", "pos": Vector3(-5.4, 0.8, 4.6), "prompt": "Armory Wardrobe Mirror",          "radius": 2.4},
+	{"id": "bench",   "pos": Vector3(5.2, 0.8, 1.8),   "prompt": "Heavy fabrication workbench",           "radius": 2.5},
+	{"id": "disembark_shuttle", "pos": Vector3(0.0, 0.8, 9.4), "prompt": "Take shuttle to Capital Fleet Dock", "radius": 2.8},
 ]
 
 const SHIPS: Dictionary = {
@@ -27,6 +38,7 @@ const SHIPS: Dictionary = {
 		"turn_rate": 2.35,
 		"laser_damage": 18.0,
 		"torpedoes": 2,
+		"mass_kg": 4200.0,
 		"price": 1200,
 		"chase_dist": 12.0,
 		"chase_height": 3.4,
@@ -48,6 +60,7 @@ const SHIPS: Dictionary = {
 		"turn_rate": 2.65,
 		"laser_damage": 24.0,
 		"torpedoes": 4,
+		"mass_kg": 4600.0,
 		"price": 2400,
 		"chase_dist": 13.0,
 		"chase_height": 3.4,
@@ -69,6 +82,7 @@ const SHIPS: Dictionary = {
 		"turn_rate": 2.15,
 		"laser_damage": 26.0,
 		"torpedoes": 6,
+		"mass_kg": 5800.0,
 		"price": 3800,
 		"chase_dist": 15.5,
 		"chase_height": 4.2,
@@ -90,6 +104,7 @@ const SHIPS: Dictionary = {
 		"turn_rate": 2.85,
 		"laser_damage": 22.0,
 		"torpedoes": 4,
+		"mass_kg": 3900.0,
 		"price": 4200,
 		"chase_dist": 13.0,
 		"chase_height": 3.2,
@@ -104,19 +119,32 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Tail Turret", "pos": Vector3(0.0, 3.15, 0.4), "dir": 1},
+			{"label": "Dorsal Tail Turret", "pos": Vector3(0.0, 8.45, 0.4), "dir": 1},
 		],
-		"hull": 290.0,
-		"shields": 210.0,
+		"cabin_bounds": {
+			"min": Vector3(-2.3, 0.24, -2.5),
+			"max": Vector3(2.3, 2.55, 2.85),
+			"exit_local": Vector3(0.0, 0.48, -0.6),
+			"floor_size": Vector3(5.2, 0.45, 6.2),
+			"floor_pos": Vector3(0.0, 0.02, 0.2),
+		},
+		"interior_stations": [
+			{"id": "pilot",  "pos": Vector3(0.0, 0.8, -1.9), "prompt": "Take pilot seat",            "radius": 2.1},
+			{"id": "turret", "pos": Vector3(0.0, 0.8, 0.6),  "prompt": "Enter Dorsal Tail Turret",   "radius": 1.9},
+			{"id": "bench",  "pos": Vector3(-1.8, 0.8, 0.5), "prompt": "Bounty weapon workbench",    "radius": 2.0},
+		],
+		"hull": 340.0,
+		"shields": 240.0,
 		"speed": 136.0,
 		"boost_speed": 245.0,
-		"turn_rate": 1.80,
-		"laser_damage": 30.0,
+		"turn_rate": 1.75,
+		"laser_damage": 32.0,
 		"torpedoes": 8,
+		"mass_kg": 14500.0,
 		"price": 6500,
-		"chase_dist": 16.5,
-		"chase_height": 5.0,
-		"cockpit_pos": Vector3(0.0, 1.85, -1.0),
+		"chase_dist": 24.0,
+		"chase_height": 8.4,
+		"cockpit_pos": Vector3(0.0, 5.45, -3.25),
 	},
 	"yt1300": {
 		"id": "yt1300",
@@ -130,6 +158,21 @@ const SHIPS: Dictionary = {
 			{"label": "Dorsal Quad Turret", "pos": Vector3(0.0, 2.95, -0.4), "dir": 1},
 			{"label": "Aft Dorsal Turret", "pos": Vector3(0.0, 2.88, 2.2), "dir": 1},
 		],
+		"cabin_bounds": {
+			"min": Vector3(-3.45, 0.24, -5.1),
+			"max": Vector3(3.45, 2.2, 5.1),
+			"exit_local": Vector3(0.0, 0.48, -2.35),
+			"floor_size": Vector3(7.8, 0.50, 11.2),
+			"floor_pos": Vector3(0.0, -0.03, 0.0),
+		},
+		"interior_stations": [
+			{"id": "pilot",          "pos": Vector3(0.0, 0.8, -4.3),    "prompt": "Take pilot seat",                 "radius": 2.3},
+			{"id": "turret",         "pos": Vector3(0.0, 0.8, 0.0),     "prompt": "Enter Dorsal Quad Turret",        "radius": 2.0},
+			{"id": "bacta",          "pos": Vector3(2.68, 1.0, -2.35),  "prompt": "Use bacta healing pod",           "radius": 2.1},
+			{"id": "bench",          "pos": Vector3(-2.92, 0.8, 2.05),  "prompt": "Onboard fabrication workbench",   "radius": 2.1},
+			{"id": "sabacc",         "pos": Vector3(-1.50, 0.8, -1.05), "prompt": "Play Holo-Sabacc",                "radius": 2.2},
+			{"id": "wardrobe_cabin", "pos": Vector3(-3.24, 0.8, 3.55),  "prompt": "Crew Quarters Wardrobe",          "radius": 2.2},
+		],
 		"hull": 360.0,
 		"shields": 260.0,
 		"speed": 128.0,
@@ -137,6 +180,7 @@ const SHIPS: Dictionary = {
 		"turn_rate": 1.55,
 		"laser_damage": 28.0,
 		"torpedoes": 8,
+		"mass_kg": 18500.0,
 		"price": 7800,
 		"chase_dist": 21.0,
 		"chase_height": 6.4,
@@ -151,19 +195,31 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Gunner Turret", "pos": Vector3(0.0, 2.45, 0.2), "dir": 1},
+			{"label": "Dorsal Gunner Turret", "pos": Vector3(0.0, 3.45, -0.2), "dir": 1},
 		],
-		"hull": 280.0,
-		"shields": 190.0,
+		"cabin_bounds": {
+			"min": Vector3(-1.8, 0.24, -2.9),
+			"max": Vector3(1.8, 2.45, 3.1),
+			"exit_local": Vector3(0.0, 0.48, -0.8),
+			"floor_size": Vector3(4.2, 0.45, 7.0),
+			"floor_pos": Vector3(0.0, 0.02, 0.1),
+		},
+		"interior_stations": [
+			{"id": "pilot",  "pos": Vector3(0.0, 0.8, -2.3), "prompt": "Take pilot seat",            "radius": 2.0},
+			{"id": "turret", "pos": Vector3(0.0, 0.8, 0.4),  "prompt": "Enter Dorsal Gunner Turret", "radius": 1.9},
+		],
+		"hull": 310.0,
+		"shields": 210.0,
 		"speed": 142.0,
 		"boost_speed": 255.0,
-		"turn_rate": 1.75,
-		"laser_damage": 24.0,
+		"turn_rate": 1.72,
+		"laser_damage": 26.0,
 		"torpedoes": 6,
+		"mass_kg": 12800.0,
 		"price": 5900,
-		"chase_dist": 18.0,
-		"chase_height": 4.8,
-		"cockpit_pos": Vector3(0.0, 0.85, -4.0),
+		"chase_dist": 24.0,
+		"chase_height": 6.4,
+		"cockpit_pos": Vector3(0.0, 1.88, -6.2),
 	},
 	"wildspace_custom": {
 		"id": "wildspace_custom",
@@ -174,19 +230,32 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"turret_seats": [
-			{"label": "Dorsal Pulse Turret", "pos": Vector3(0.0, 2.55, -0.4), "dir": 1},
+			{"label": "Dorsal Pulse Turret", "pos": Vector3(0.0, 3.55, 0.4), "dir": 1},
 		],
-		"hull": 260.0,
-		"shields": 180.0,
+		"cabin_bounds": {
+			"min": Vector3(-2.0, 0.24, -2.9),
+			"max": Vector3(2.0, 2.55, 2.9),
+			"exit_local": Vector3(0.0, 0.48, -0.8),
+			"floor_size": Vector3(4.6, 0.45, 6.7),
+			"floor_pos": Vector3(0.0, 0.02, 0.05),
+		},
+		"interior_stations": [
+			{"id": "pilot",  "pos": Vector3(0.0, 0.8, -2.2), "prompt": "Take pilot seat",            "radius": 2.0},
+			{"id": "turret", "pos": Vector3(0.0, 0.8, 0.2),  "prompt": "Enter Dorsal Pulse Turret",  "radius": 1.9},
+			{"id": "bench",  "pos": Vector3(1.5, 0.8, 0.8),  "prompt": "Corvette workbench",         "radius": 2.0},
+		],
+		"hull": 290.0,
+		"shields": 200.0,
 		"speed": 148.0,
 		"boost_speed": 265.0,
-		"turn_rate": 1.95,
-		"laser_damage": 26.0,
+		"turn_rate": 1.88,
+		"laser_damage": 28.0,
 		"torpedoes": 6,
+		"mass_kg": 13600.0,
 		"price": 5200,
-		"chase_dist": 17.0,
-		"chase_height": 4.6,
-		"cockpit_pos": Vector3(0.0, 1.25, -2.0),
+		"chase_dist": 22.0,
+		"chase_height": 6.2,
+		"cockpit_pos": Vector3(0.0, 2.95, -4.1),
 	},
 	"cr90_corvette": {
 		"id": "cr90_corvette",
@@ -195,18 +264,36 @@ const SHIPS: Dictionary = {
 		"model_path": "res://assets/models/ships/ship_cr90_corvette.glb",
 		"cockpit_style": "capital_bridge",
 		"capital_class": true,
-		"spawn_mode": "canyon_hover",
+		"spawn_mode": "capital_dock",
 		"ship_length": 64.0,
 		"outer_col_radius": 12.0,
 		"walkable": true,
 		"has_sfoils": false,
+		"mass_kg": 420000.0,
+		"boarding_airlock_local": Vector3(-9.5, 4.0, 1.5),
+		"capital_interior_offset": Vector3(0.0, 0.0, 0.0),
+		"capital_compounds": [
+			{"size": Vector3(11.6, 5.8, 9.2),  "pos": Vector3(0.0, 7.6, -27.6)},   # Hammerhead prow
+			{"size": Vector3(7.4, 7.4, 15.2),  "pos": Vector3(0.0, 7.6, -16.5)},   # Forward neck
+			{"size": Vector3(20.6, 9.8, 19.6), "pos": Vector3(0.0, 7.6, -1.2)},    # Central hull
+			{"size": Vector3(9.8, 9.2, 11.2),  "pos": Vector3(0.0, 7.6, 13.0)},    # Engine neck
+			{"size": Vector3(21.4, 11.0, 13.0),"pos": Vector3(0.0, 7.6, 25.0)},    # Stern drive block
+		],
+		"cabin_bounds": {
+			"min": Vector3(-6.4, 0.0, -10.8),
+			"max": Vector3(6.4, 4.2, 10.8),
+			"exit_local": Vector3(0.0, 0.45, -7.4),
+			"floor_size": Vector3(14.0, 0.5, 24.0),
+			"floor_pos": Vector3(0.0, -0.25, 0.0),
+		},
+		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
 			{"label": "Dorsal Dual Turbolaser", "pos": Vector3(0.0, 12.6, -14.0), "dir": 1},
 			{"label": "Ventral Dual Turbolaser", "pos": Vector3(0.0, 2.8, -14.0), "dir": -1},
 			{"label": "Aft Defense Battery", "pos": Vector3(0.0, 13.8, 22.0), "dir": 1},
 		],
-		"hull": 1200.0,
-		"shields": 900.0,
+		"hull": 1400.0,
+		"shields": 1000.0,
 		"speed": 115.0,
 		"boost_speed": 185.0,
 		"turn_rate": 0.95,
@@ -216,7 +303,7 @@ const SHIPS: Dictionary = {
 		"chase_dist": 68.0,
 		"chase_height": 22.0,
 		"cockpit_pos": Vector3(0.0, 8.8, -29.8),
-		"moor_pos": Vector3(88.0, 22.0, 14.0),
+		"moor_pos": Vector3(168.0, 26.0, 38.0),
 	},
 	"arquitens_cruiser": {
 		"id": "arquitens_cruiser",
@@ -225,19 +312,38 @@ const SHIPS: Dictionary = {
 		"model_path": "res://assets/models/ships/ship_arquitens_cruiser.glb",
 		"cockpit_style": "capital_bridge",
 		"capital_class": true,
-		"spawn_mode": "canyon_hover",
+		"spawn_mode": "capital_dock",
 		"ship_length": 105.0,
 		"outer_col_radius": 18.0,
 		"walkable": true,
 		"has_sfoils": false,
+		"mass_kg": 1850000.0,
+		"boarding_airlock_local": Vector3(-16.0, 6.0, 8.0),
+		"capital_interior_offset": Vector3(0.0, 0.0, 0.0),
+		"capital_compounds": [
+			{"size": Vector3(11.0, 5.6, 36.0), "pos": Vector3(-8.2, 10.0, -39.0)},  # Port bow fork
+			{"size": Vector3(11.0, 5.6, 36.0), "pos": Vector3(8.2, 10.0, -39.0)},   # Starboard bow fork
+			{"size": Vector3(38.0, 11.5, 68.0),"pos": Vector3(0.0, 11.0, 8.0)},     # Main wedge hull
+			{"size": Vector3(52.0, 6.4, 19.0), "pos": Vector3(0.0, 10.2, 12.0)},    # Side sponsons
+			{"size": Vector3(18.0, 11.5, 11.0),"pos": Vector3(0.0, 22.0, 16.0)},    # Bridge tower
+			{"size": Vector3(30.0, 10.5, 12.0),"pos": Vector3(0.0, 10.0, 44.5)},    # Drive block
+		],
+		"cabin_bounds": {
+			"min": Vector3(-6.4, 0.0, -10.8),
+			"max": Vector3(6.4, 4.2, 10.8),
+			"exit_local": Vector3(0.0, 0.45, -7.4),
+			"floor_size": Vector3(14.0, 0.5, 24.0),
+			"floor_pos": Vector3(0.0, -0.25, 0.0),
+		},
+		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
 			{"label": "Port Forward Battery", "pos": Vector3(-15.5, 16.0, 6.0), "dir": 1},
 			{"label": "Starboard Forward Battery", "pos": Vector3(15.5, 16.0, 6.0), "dir": 1},
 			{"label": "Port Aft Battery", "pos": Vector3(-15.5, 16.0, 18.0), "dir": 1},
 			{"label": "Starboard Aft Battery", "pos": Vector3(15.5, 16.0, 18.0), "dir": 1},
 		],
-		"hull": 2400.0,
-		"shields": 1800.0,
+		"hull": 2600.0,
+		"shields": 1900.0,
 		"speed": 98.0,
 		"boost_speed": 160.0,
 		"turn_rate": 0.72,
@@ -247,7 +353,7 @@ const SHIPS: Dictionary = {
 		"chase_dist": 108.0,
 		"chase_height": 32.0,
 		"cockpit_pos": Vector3(0.0, 26.2, 10.6),
-		"moor_pos": Vector3(148.0, 62.0, -28.0),
+		"moor_pos": Vector3(208.0, 52.0, 26.0),
 	},
 	"venator_destroyer": {
 		"id": "venator_destroyer",
@@ -256,19 +362,37 @@ const SHIPS: Dictionary = {
 		"model_path": "res://assets/models/ships/ship_venator_destroyer.glb",
 		"cockpit_style": "capital_bridge",
 		"capital_class": true,
-		"spawn_mode": "canyon_hover",
+		"spawn_mode": "capital_dock",
 		"ship_length": 185.0,
 		"outer_col_radius": 28.0,
 		"walkable": true,
 		"has_sfoils": false,
+		"mass_kg": 12000000.0,
+		"boarding_airlock_local": Vector3(-32.0, 10.0, 22.0),
+		"capital_interior_offset": Vector3(0.0, 0.0, 0.0),
+		"capital_compounds": [
+			{"size": Vector3(36.0, 12.0, 58.0),"pos": Vector3(0.0, 10.5, -58.0)},   # Forward dagger prow
+			{"size": Vector3(68.0, 18.0, 74.0),"pos": Vector3(0.0, 12.5, -8.0)},    # Mid hull wedge
+			{"size": Vector3(90.0, 19.0, 48.0),"pos": Vector3(0.0, 14.0, 40.0)},    # Aft broad wings
+			{"size": Vector3(32.0, 22.0, 14.0),"pos": Vector3(0.0, 35.0, 45.5)},    # Twin bridge towers
+			{"size": Vector3(64.0, 16.0, 16.0),"pos": Vector3(0.0, 12.0, 78.0)},    # Drive bank
+		],
+		"cabin_bounds": {
+			"min": Vector3(-6.4, 0.0, -10.8),
+			"max": Vector3(6.4, 4.2, 10.8),
+			"exit_local": Vector3(0.0, 0.45, -7.4),
+			"floor_size": Vector3(14.0, 0.5, 24.0),
+			"floor_pos": Vector3(0.0, -0.25, 0.0),
+		},
+		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
 			{"label": "Port Deck Turbolaser I", "pos": Vector3(-28.0, 26.5, 34.0), "dir": 1},
 			{"label": "Starboard Deck Turbolaser I", "pos": Vector3(28.0, 26.5, 34.0), "dir": 1},
 			{"label": "Port Forward Battery", "pos": Vector3(-18.0, 26.5, -16.0), "dir": 1},
 			{"label": "Starboard Forward Battery", "pos": Vector3(18.0, 26.5, -16.0), "dir": 1},
 		],
-		"hull": 5200.0,
-		"shields": 4200.0,
+		"hull": 5600.0,
+		"shields": 4400.0,
 		"speed": 84.0,
 		"boost_speed": 140.0,
 		"turn_rate": 0.52,
@@ -278,7 +402,7 @@ const SHIPS: Dictionary = {
 		"chase_dist": 175.0,
 		"chase_height": 56.0,
 		"cockpit_pos": Vector3(11.5, 42.0, 39.2),
-		"moor_pos": Vector3(220.0, 112.0, -56.0),
+		"moor_pos": Vector3(268.0, 86.0, 14.0),
 	},
 }
 
@@ -322,6 +446,7 @@ static func from_custom_blueprint(bp_dict: Dictionary) -> Dictionary:
 		"turn_rate": clampf(2.55 - float(solved.get("mass_kg", 40.0)) * 0.004, 1.4, 2.8),
 		"laser_damage": clampf(16.0 + firepower * 0.25, 16.0, 52.0),
 		"torpedoes": 4,
+		"mass_kg": clampf(3500.0 + float(vcount) * 28.0, 3500.0, 16000.0),
 		"price": 0,
 		"chase_dist": 16.0,
 		"chase_height": 4.4,

@@ -358,10 +358,11 @@ func _build_ui() -> void:
 		["Shift", "Sprint (uses stamina)"],
 		["Space", "Jump / Flip / Jetpack"],
 		["C / Ctrl", "Crouch / Slide"],
-		["Alt", "Dodge roll"],
+		["Alt", "Slide (moving) / Roll (idle)"],
 		["G", "Grapple hook"],
 		["V", "1P / 3P camera"],
-		["1 / 2 / Q", "Saber / Blaster"],
+		["1 / 2 / 3 / Q", "Saber / Blaster / Unarmed"],
+		["4 (Hold)", "Force telekinesis"],
 		["R", "Ignite / stow blade"],
 		["LMB", "3-hit combo / Fire"],
 		["RMB", "Block / Perfect deflect"],
@@ -1179,6 +1180,10 @@ func _on_weapon(wname: String, ignited: bool, blocking: bool, perfect: bool) -> 
 		else:
 			_weapon_state_label.text = "Stowed"
 			_crosshair_color = Color(0.68, 0.63, 0.56, 0.68)
+	elif wname == "UNARMED":
+		_weapon_label.text = "Unarmed"
+		_weapon_state_label.text = "Holstered"
+		_crosshair_color = Color(0.76, 0.72, 0.66, 0.60)
 	else:
 		_weapon_label.text = "DL-44 Blaster"
 		_weapon_state_label.text = "Ready · ADS on RMB"
@@ -1328,6 +1333,25 @@ func _draw_radar() -> void:
 			p2 = p2.normalized() * (rad - 5.0)
 		var is_enemy: bool = (n is CollisionObject3D) and (((n as CollisionObject3D).collision_layer & (1 << 3)) != 0)
 		_radar.draw_circle(ctr + p2, 3.2 if is_enemy else 2.2, Color(0.95, 0.34, 0.24) if is_enemy else Color(0.86, 0.82, 0.72, 0.75))
+
+	# Show co-op teammates (cyan dots) & waypoint pin (amber diamond) on helmet minimap!
+	for tn in get_tree().get_nodes_in_group("remote_heroes"):
+		var rh := tn as Node3D
+		if rh == null:
+			continue
+		var rel_t: Vector3 = rh.global_position - hpos
+		var pt := Vector2(rel_t.x * rot_c - rel_t.z * rot_s, rel_t.x * rot_s + rel_t.z * rot_c) / max_range * rad
+		if pt.length() > rad - 5.0:
+			pt = pt.normalized() * (rad - 5.0)
+		_radar.draw_circle(ctr + pt, 3.8, Color(0.24, 0.90, 0.96, 0.95))
+
+	if _surface_wp_active:
+		var rel_w: Vector3 = _surface_wp_pos - hpos
+		var pw := Vector2(rel_w.x * rot_c - rel_w.z * rot_s, rel_w.x * rot_s + rel_w.z * rot_c) / max_range * rad
+		if pw.length() > rad - 6.0:
+			pw = pw.normalized() * (rad - 6.0)
+		var wcp: Vector2 = ctr + pw
+		_radar.draw_polyline(PackedVector2Array([wcp + Vector2(0, -4), wcp + Vector2(4, 0), wcp + Vector2(0, 4), wcp + Vector2(-4, 0), wcp + Vector2(0, -4)]), COL_ACCENT, 1.5)
 
 	# Player chevron at center pointing forward (-Z = up on radar)
 	_radar.draw_colored_polygon(PackedVector2Array([ctr + Vector2(0, -6), ctr + Vector2(4, 4), ctr + Vector2(-4, 4)]), COL_ACCENT)

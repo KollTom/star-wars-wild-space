@@ -16,6 +16,8 @@ const WORKBENCH_SCENE := preload("res://scenes/building/fabrication_workbench.ts
 
 const PAD_TERMINAL_POS := Vector3(18.5, 0.9, 9.0)
 const PAD_SHIP_POS := Vector3(26.8, 0.12, 10.6)
+const CAPITAL_DOCK_POS := Vector3(118.0, 0.0, 38.0)
+const CAPITAL_TERM_POS := Vector3(114.0, 0.9, 36.5)
 const SPEEDER_TERM_POS := Vector3(-8.8, 0.0, 14.0)
 const SPEEDER_BAY_POS := Vector3(-6.0, 0.85, 16.4)
 const ORBIT_ALT_START: float = 520.0
@@ -519,6 +521,118 @@ func _build_ground_and_outposts() -> void:
 
 	# Dedicated Cantilevered Cliffside Octagonal Shipyard Pad + Lattice Gantry Crane (concept_05!)
 	_place_glb("res://assets/models/worlds/mos_vespera/cantilever_pad.glb", Vector3(26.0, 0.0, 10.5), -18.0, Vector3.ONE, true, false)
+	_build_capital_fleet_dock(pad_mat)
+	_spawn_force_tk_props()
+
+
+func _build_capital_fleet_dock(pad_mat: Material) -> void:
+	# Specialized Capital Fleet Mooring Dock east of Mos Vespera (clear of town buildings!)
+	var dock := Node3D.new()
+	dock.name = "CapitalFleetDock"
+	var base_y: float = KessaraTerrainBuilder.sample_height(CAPITAL_DOCK_POS.x, CAPITAL_DOCK_POS.z)
+	var deck_y: float = maxf(base_y + 1.5, 4.0)
+	dock.position = Vector3(CAPITAL_DOCK_POS.x, deck_y, CAPITAL_DOCK_POS.z)
+	_mos_vespera_hub.add_child(dock)
+
+	var dark_steel := StandardMaterial3D.new()
+	dark_steel.albedo_color = Color(0.20, 0.22, 0.26)
+	dark_steel.metallic = 0.72
+	dark_steel.roughness = 0.42
+	var cyan_mat := StandardMaterial3D.new()
+	cyan_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cyan_mat.albedo_color = Color(0.26, 0.86, 1.0)
+	cyan_mat.emission_enabled = true
+	cyan_mat.emission = Color(0.24, 0.84, 1.0)
+	cyan_mat.emission_energy_multiplier = 3.6
+
+	# Main heavy mooring deck & deep structural foundation pillar
+	_add_solid_box(Vector3(24.0, 1.4, 18.0), Vector3(0.0, -0.7, 0.0), pad_mat, Vector3.ZERO, false, dock)
+	_add_solid_box(Vector3(18.0, 26.0, 12.0), Vector3(0.0, -14.2, 0.0), dark_steel, Vector3.ZERO, false, dock)
+
+	# Twin tall gantry docking pylons framing the eastern gorge mooring corridor
+	for sz in [-7.6, 7.6]:
+		_add_solid_box(Vector3(2.8, 18.0, 2.8), Vector3(9.8, 8.8, sz), dark_steel, Vector3.ZERO, true, dock)
+		_add_solid_box(Vector3(8.5, 0.9, 1.2), Vector3(13.8, 16.5, sz), dark_steel, Vector3.ZERO, false, dock)
+		_spawn_landing_beacon(dock, Vector3(10.0, 18.1, sz), Color(1.0, 0.68, 0.22))
+		_spawn_landing_beacon(dock, Vector3(-10.0, 0.35, sz), Color(0.26, 0.86, 1.0))
+
+	# Dedicated Capital Fleet Terminal kiosk
+	var term := StaticBody3D.new()
+	term.name = "CapitalDockTerminal"
+	term.position = Vector3(-4.0, 0.0, -1.5)
+	var tc := CollisionShape3D.new()
+	var tbx := BoxShape3D.new()
+	tbx.size = Vector3(1.1, 1.8, 0.7)
+	tc.shape = tbx
+	tc.position = Vector3(0.0, 0.9, 0.0)
+	term.add_child(tc)
+	var tm := MeshInstance3D.new()
+	var tmesh := BoxMesh.new()
+	tmesh.size = Vector3(1.0, 1.7, 0.6)
+	tmesh.material = dark_steel
+	tm.mesh = tmesh
+	tm.position = Vector3(0.0, 0.85, 0.0)
+	term.add_child(tm)
+	var scr := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(0.76, 0.50, 0.06)
+	sm.material = cyan_mat
+	scr.mesh = sm
+	scr.position = Vector3(0.0, 1.25, 0.32)
+	term.add_child(scr)
+	var t_lgt := OmniLight3D.new()
+	t_lgt.position = Vector3(0.0, 1.6, 0.8)
+	t_lgt.light_color = Color(0.32, 0.84, 1.0)
+	t_lgt.light_energy = 1.6
+	t_lgt.omni_range = 8.0
+	t_lgt.shadow_enabled = false
+	term.add_child(t_lgt)
+	dock.add_child(term)
+	dock.set_meta("terminal_world_pos", Vector3(CAPITAL_DOCK_POS.x - 4.0, deck_y + 0.9, CAPITAL_DOCK_POS.z - 1.5))
+
+	# Elevated angled ramp leading cleanly down toward Mos Vespera eastern dune trail
+	_add_solid_box(Vector3(38.0, 0.8, 6.4), Vector3(-29.0, -2.0, 0.0), pad_mat, Vector3(0.0, 0.0, 6.2), false, dock)
+
+
+func _spawn_force_tk_props() -> void:
+	# Interactive Force-movable Star Wars crates, barrels & amphorae around Mos Vespera & Pad 1!
+	var spots: Array[Dictionary] = [
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_crate.glb",   "pos": Vector3(3.2, 0.7, 5.4),    "mass": 24.0, "sz": Vector3(0.95, 0.72, 0.72)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_crate.glb",   "pos": Vector3(4.3, 0.7, 5.6),    "mass": 28.0, "sz": Vector3(0.95, 0.72, 0.72)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_barrel.glb",  "pos": Vector3(-3.8, 0.7, 6.2),   "mass": 18.0, "sz": Vector3(0.62, 0.88, 0.62)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_barrel.glb",  "pos": Vector3(-4.6, 0.7, 6.5),   "mass": 20.0, "sz": Vector3(0.62, 0.88, 0.62)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_amphora.glb", "pos": Vector3(-2.4, 0.7, 2.8),   "mass": 12.0, "sz": Vector3(0.50, 0.76, 0.50)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_crate.glb",   "pos": Vector3(14.5, 0.7, 8.2),   "mass": 30.0, "sz": Vector3(0.95, 0.72, 0.72)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_barrel.glb",  "pos": Vector3(15.6, 0.7, 11.2),  "mass": 22.0, "sz": Vector3(0.62, 0.88, 0.62)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_crate.glb",   "pos": Vector3(19.2, 0.7, 12.0),  "mass": 36.0, "sz": Vector3(0.95, 0.72, 0.72)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_barrel.glb",  "pos": Vector3(-6.8, 0.7, 12.0),  "mass": 19.0, "sz": Vector3(0.62, 0.88, 0.62)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_crate.glb",   "pos": Vector3(0.8, 0.7, -3.2),   "mass": 26.0, "sz": Vector3(0.95, 0.72, 0.72)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_amphora.glb", "pos": Vector3(2.2, 0.7, -3.6),   "mass": 14.0, "sz": Vector3(0.50, 0.76, 0.50)},
+		{"glb": "res://assets/models/worlds/mos_vespera/prop_crate.glb",   "pos": Vector3(11.0, 0.7, 6.2),   "mass": 32.0, "sz": Vector3(0.95, 0.72, 0.72)},
+	]
+	for i in spots.size():
+		var sd: Dictionary = spots[i]
+		var rb := RigidBody3D.new()
+		rb.name = "ForceProp_%d" % i
+		rb.mass = float(sd["mass"])
+		rb.collision_layer = (1 << 0) | (1 << 5)
+		rb.collision_mask = 1 << 0
+		rb.linear_damp = 0.35
+		rb.angular_damp = 0.6
+		rb.add_to_group("force_telekinesis_props")
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = sd["sz"]
+		cs.shape = bx
+		cs.position = Vector3(0.0, (sd["sz"] as Vector3).y * 0.5, 0.0)
+		rb.add_child(cs)
+		var gpath: String = str(sd["glb"])
+		if ResourceLoader.exists(gpath):
+			var ps := load(gpath) as PackedScene
+			if ps != null:
+				rb.add_child(ps.instantiate())
+		rb.position = sd["pos"]
+		_mos_vespera_hub.add_child(rb)
 
 
 func _spawn_landing_beacon(parent: Node, pos: Vector3, col: Color) -> void:
@@ -1678,11 +1792,12 @@ func _spawn_active_ship(ship_id: String) -> void:
 	_active_ship.throttle = 0.0
 	_active_ship.rotation_degrees = Vector3(0.0, -64.0, 0.0)
 	if is_cap:
-		var moor: Vector3 = chosen_spec.get("moor_pos", Vector3(120.0, 48.0, 0.0))
+		var moor: Vector3 = chosen_spec.get("moor_pos", Vector3(168.0, 26.0, 38.0))
 		_active_ship.is_landed = false
-		_active_ship.autopilot_enabled = true
 		_active_ship.set_meta("capital_moored", true)
 		_active_ship.global_position = moor
+		_active_ship.autopilot_enabled = true
+		_active_ship.sync_autopilot_hold_pos()
 		CurvedWorldHelper.apply_recursive(_active_ship)
 		CurvedWorldHelper.set_curvature_enabled(_active_ship, false)
 	else:
@@ -1894,6 +2009,8 @@ func _deploy_ship_by_id(ship_id: String) -> void:
 func _enter_pilot_mode() -> void:
 	_player_mode = "pilot"
 	_active_turret_idx = -1
+	if _active_ship != null:
+		_active_ship.set_interior_deck_active(false)
 	_hero.visible = false
 	_hero.set_physics_process(false)
 	_hero.studio_open = true
@@ -1904,11 +2021,33 @@ func _enter_pilot_mode() -> void:
 	_active_ship.enter_pilot_seat()
 
 
+func _enter_capital_interior() -> void:
+	if _active_ship == null or not _active_ship.has_capital_interior():
+		_enter_pilot_mode()
+		return
+	_player_mode = "foot"
+	_active_turret_idx = -1
+	_hero_aboard_ship = true
+	_active_ship.set_interior_deck_active(true)
+	_hero.global_position = _active_ship.global_transform * Vector3(0.0, 0.45, 7.6)
+	_hero.velocity = Vector3.ZERO
+	_hero.visible = true
+	_hero.set_physics_process(true)
+	_hero.studio_open = false
+	_hero.sync_camera_preference()
+	_hud.visible = true
+	_flight_hud.visible = false
+	_flight_hud.set_camera_override(null)
+	GameEvents.toast_message.emit("Boarded %s Command Bridge — E at Helm to command, Aft Airlock to disembark" % str(_active_ship.ship_spec.get("name", "Capital Ship")))
+
+
 func _enter_turret_mode(idx: int) -> void:
 	if idx < 0 or idx >= _active_ship.turrets.size():
 		return
 	_player_mode = "turret"
 	_active_turret_idx = idx
+	if _active_ship != null:
+		_active_ship.set_interior_deck_active(false)
 	_hero.visible = false
 	_hero.set_physics_process(false)
 	_hero.studio_open = true
@@ -1923,23 +2062,29 @@ func _enter_turret_mode(idx: int) -> void:
 
 
 func _exit_seat_to_foot() -> void:
+	var is_cap_exit: bool = _active_ship != null and bool(_active_ship.ship_spec.get("capital_class", false))
 	if _player_mode == "turret":
 		if _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
 			_active_ship.turrets[_active_turret_idx].set_active(false)
 		_active_turret_idx = -1
-		_hero.global_position = _active_ship.global_transform * Vector3(0.0, 0.48, -1.2)
+		if is_cap_exit and _active_ship.has_capital_interior():
+			_active_ship.set_interior_deck_active(true)
+			_hero.global_position = _active_ship.global_transform * Vector3(0.0, 0.45, -1.6)
+		else:
+			_hero.global_position = _active_ship.global_transform * Vector3(0.0, 0.48, -1.2)
 		_hero_aboard_ship = bool(_active_ship.ship_spec.get("walkable", false))
 	elif _player_mode == "pilot":
 		var res: Dictionary = _active_ship.exit_pilot_seat()
 		if not bool(res["ok"]):
 			GameEvents.toast_message.emit(str(res["reason"]))
 			return
-		var is_cap_exit: bool = bool(_active_ship.ship_spec.get("capital_class", false))
-		if is_cap_exit and _current_system_planet == "kessara" and _active_ship.global_position.y < 260.0:
-			_hero.global_position = Vector3(17.5, 0.25, 10.5)
+		# Capital pilots ALWAYS step out into the detailed Command Bridge interior!
+		if is_cap_exit and _active_ship.has_capital_interior():
+			_active_ship.set_interior_deck_active(true)
+			_hero.global_position = res["exit_pos"]
 			_hero.velocity = Vector3.ZERO
-			_hero_aboard_ship = false
-			GameEvents.toast_message.emit("Shuttle returned to Mos Vespera pad")
+			_hero_aboard_ship = true
+			GameEvents.toast_message.emit("Command Bridge deck — Aft Airlock to disembark")
 		else:
 			_hero.global_position = res["exit_pos"]
 			_hero.velocity = Vector3.ZERO
@@ -2053,6 +2198,7 @@ func _update_toroidal_world_wrap(obs_pos: Vector3) -> void:
 		var sp_z: float = _active_ship.global_position.z + round((obs_pos.z - _active_ship.global_position.z) / ws) * ws
 		if absf(sp_x - _active_ship.global_position.x) > 1.0 or absf(sp_z - _active_ship.global_position.z) > 1.0:
 			_active_ship.global_position = Vector3(sp_x, _active_ship.global_position.y, sp_z)
+			_active_ship.sync_autopilot_hold_pos()
 			_active_ship.reset_physics_interpolation()
 	if _active_speeder != null and not _active_speeder.pilot_active:
 		var vx: float = _active_speeder.global_position.x + round((obs_pos.x - _active_speeder.global_position.x) / ws) * ws
@@ -2082,16 +2228,19 @@ func _physics_process(_delta: float) -> void:
 		return
 	if _hero_aboard_ship and _active_ship.last_frame_delta.length_squared() > 0.000001:
 		_hero.global_position += _active_ship.last_frame_delta
+	var cb: Dictionary = _active_ship.ship_spec.get("cabin_bounds", {})
+	var bmin: Vector3 = cb.get("min", Vector3(-3.45, 0.24, -5.1))
+	var bmax: Vector3 = cb.get("max", Vector3(3.45, 2.2, 5.1))
 	var loc: Vector3 = _active_ship.to_local(_hero.global_position)
-	var inside_box: bool = absf(loc.x) < 4.1 and loc.y > -0.35 and loc.y < 3.4 and loc.z > -5.9 and loc.z < 5.8
+	var inside_box: bool = loc.x > bmin.x - 0.65 and loc.x < bmax.x + 0.65 and loc.y > bmin.y - 0.6 and loc.y < bmax.y + 1.2 and loc.z > bmin.z - 0.8 and loc.z < bmax.z + 0.7
 	if _active_ship.is_landed:
 		_hero_aboard_ship = inside_box
 	elif _hero_aboard_ship:
-		# Keep hero safely inside sealed cruising ship cabin so they can walk around mid-flight!
-		var clamped := Vector3(clampf(loc.x, -3.45, 3.45), clampf(loc.y, 0.24, 2.2), clampf(loc.z, -5.1, 5.1))
+		# Keep hero safely inside sealed cruising ship cabin / Capital Command Bridge so they can walk mid-flight!
+		var clamped := Vector3(clampf(loc.x, bmin.x, bmax.x), clampf(loc.y, bmin.y, bmax.y), clampf(loc.z, bmin.z, bmax.z))
 		if clamped != loc:
 			_hero.global_position = _active_ship.global_transform * clamped
-			if _hero.velocity.y < 0.0 and loc.y <= 0.28:
+			if _hero.velocity.y < 0.0 and loc.y <= bmin.y + 0.05:
 				_hero.velocity.y = 0.0
 
 
@@ -2325,6 +2474,12 @@ func _process(delta: float) -> void:
 		next_near = "terminal"
 		var cur_sname: String = str(_active_ship.ship_spec.get("name", "Ship")) if _active_ship != null else "None"
 		prompt = "Open Shipyard Terminal (%s)" % cur_sname
+	elif _current_system_planet == "kessara" and _is_near_capital_dock_terminal(_hero.global_position):
+		next_near = "capital_terminal"
+		prompt = "Open Capital Fleet Mooring Terminal"
+	elif _active_ship != null and bool(_active_ship.ship_spec.get("capital_class", false)) and not _hero_aboard_ship and loc_h.distance_to(_active_ship.ship_spec.get("boarding_airlock_local", Vector3(-9.5, 4.0, 1.5))) <= 12.0:
+		next_near = "board_capital_airlock"
+		prompt = "Board %s Interior" % str(_active_ship.ship_spec.get("name", "Capital Ship"))
 	elif _active_speeder != null and not _active_speeder.is_destroyed and _hero.global_position.distance_to(_active_speeder.global_position) <= 3.2:
 		next_near = "speeder"
 		prompt = "Mount %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
@@ -2366,25 +2521,18 @@ func _process(delta: float) -> void:
 					prompt = "Recharge at GNK-7 (Full Fuel & Stamina)"
 					break
 		if next_near == "":
-			if is_walkable:
-				if loc_h.distance_to(Vector3(0.0, 0.8, -4.3)) <= 2.3:
-					next_near = "pilot"
-					prompt = "Take pilot seat"
-				elif not _active_ship.turrets.is_empty() and loc_h.distance_to(Vector3(0.0, 0.8, 0.0)) <= 2.0:
-					next_near = "turret"
-					prompt = "Enter %s" % _active_ship.turrets[0].seat_label
-				elif loc_h.distance_to(Vector3(2.68, 1.0, -2.35)) <= 2.1:
-					next_near = "bacta"
-					prompt = "Use bacta healing pod"
-				elif loc_h.distance_to(Vector3(-2.92, 0.8, 2.05)) <= 2.1:
-					next_near = "bench"
-					prompt = "Onboard fabrication workbench"
-				elif loc_h.distance_to(Vector3(-1.50, 0.8, -1.05)) <= 2.2:
-					next_near = "sabacc"
-					prompt = "Play Holo-Sabacc"
-				elif loc_h.distance_to(Vector3(-3.24, 0.8, 3.55)) <= 2.2:
-					next_near = "wardrobe_cabin"
-					prompt = "Crew Quarters Wardrobe"
+			if is_walkable and (_hero_aboard_ship or not bool(_active_ship.ship_spec.get("capital_class", false))):
+				var st_list: Array = _active_ship.ship_spec.get("interior_stations", [])
+				for st_d in st_list:
+					var st_id: String = str(st_d["id"])
+					if st_id == "turret" and _active_ship.turrets.is_empty():
+						continue
+					if st_id == "disembark_shuttle" and not (_current_system_planet == "kessara" and _active_ship.global_position.y < 320.0):
+						continue
+					if loc_h.distance_to(st_d["pos"]) <= float(st_d.get("radius", 2.2)):
+						next_near = st_id
+						prompt = str(st_d.get("prompt", "Interact"))
+						break
 			elif _active_ship.is_landed and _hero.global_position.distance_to(_active_ship.global_position) <= 5.8:
 				next_near = "pilot"
 				prompt = "Enter %s cockpit" % str(_active_ship.ship_spec.get("name", "Fighter"))
@@ -2512,11 +2660,27 @@ func _unhandled_input(event: InputEvent) -> void:
 						_near_pickup_node = null
 			"terminal":
 				if _shipyard_ui != null:
-					var cap_name: String = str(_active_ship.ship_spec.get("name", "")) if (_active_ship != null and bool(_active_ship.get_meta("capital_moored", false))) else ""
-					_shipyard_ui.open_terminal(_selected_ship_id, cap_name)
+					_shipyard_ui.open_terminal(_selected_ship_id, "", "standard")
 					_open_m5_modal(_shipyard_ui)
 				else:
 					_cycle_pad_ship()
+			"capital_terminal":
+				if _shipyard_ui != null:
+					var cap_name: String = str(_active_ship.ship_spec.get("name", "")) if (_active_ship != null and bool(_active_ship.get_meta("capital_moored", false))) else ""
+					_shipyard_ui.open_terminal(_selected_ship_id, cap_name, "capital")
+					_open_m5_modal(_shipyard_ui)
+			"board_capital_airlock":
+				GameEvents.interact_prompt_changed.emit(false, "")
+				_enter_capital_interior()
+			"disembark_shuttle":
+				GameEvents.interact_prompt_changed.emit(false, "")
+				if _active_ship != null:
+					_active_ship.set_interior_deck_active(false)
+				_hero_aboard_ship = false
+				var d_y: float = maxf(KessaraTerrainBuilder.sample_height(CAPITAL_DOCK_POS.x, CAPITAL_DOCK_POS.z) + 1.5, 4.0)
+				_hero.global_position = Vector3(CAPITAL_DOCK_POS.x - 4.0, d_y + 0.35, CAPITAL_DOCK_POS.z + 2.0)
+				_hero.velocity = Vector3.ZERO
+				GameEvents.toast_message.emit("Shuttle docked at East Capital Fleet Mooring Dock")
 			"speeder":
 				GameEvents.interact_prompt_changed.emit(false, "")
 				_enter_speeder_mode()
@@ -2798,7 +2962,7 @@ func _setup_m5_systems_and_modals() -> void:
 		_close_m5_modals()
 		if _active_ship != null and bool(_active_ship.get_meta("capital_moored", false)):
 			GameEvents.interact_prompt_changed.emit(false, "")
-			_enter_pilot_mode())
+			_enter_capital_interior())
 	mc.add_child(_shipyard_ui)
 
 	_vehicle_ui = VehicleSelectorUI.new()
@@ -2894,6 +3058,13 @@ func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String)
 	scr.position = Vector3(0.0, 1.10, -0.25)
 	term.add_child(scr)
 	parent.add_child(term)
+
+
+func _is_near_capital_dock_terminal(pos: Vector3) -> bool:
+	var dock := _mos_vespera_hub.get_node_or_null("CapitalFleetDock")
+	if dock != null and dock.has_meta("terminal_world_pos"):
+		return pos.distance_to(dock.get_meta("terminal_world_pos")) <= 4.0
+	return Vector2(pos.x, pos.z).distance_to(Vector2(CAPITAL_TERM_POS.x, CAPITAL_TERM_POS.z)) <= 4.0
 
 
 func _find_near_vehicle_terminal(pos: Vector3) -> Variant:

@@ -192,6 +192,64 @@ static func attach_fire_plume(target: Node3D, local_offset: Vector3 = Vector3(0.
 	return root
 
 
+static func spawn_local_fire_node(target: Node3D, local_offset: Vector3, scale_mult: float = 1.0) -> Node3D:
+	# Spawns an independent localized fire node (allows multiple fires at real hit positions!).
+	var root := Node3D.new()
+	root.name = "LocalHullFire_%d" % (Time.get_ticks_usec() & 0xFFFF)
+	root.position = local_offset
+	target.add_child(root)
+
+	var flame := GPUParticles3D.new()
+	flame.amount = clampi(int(round(18.0 * scale_mult)), 12, 42)
+	flame.lifetime = 0.52
+	var fpm := ParticleProcessMaterial.new()
+	fpm.direction = Vector3(0.0, 1.0, 0.0)
+	fpm.spread = 24.0
+	fpm.initial_velocity_min = 1.8 * scale_mult
+	fpm.initial_velocity_max = 4.2 * scale_mult
+	fpm.gravity = Vector3(0.0, 2.4, 0.0)
+	flame.process_material = fpm
+	var fbm := BoxMesh.new()
+	fbm.size = Vector3(0.32, 0.40, 0.32) * scale_mult
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.albedo_color = Color(1.0, 0.50, 0.12)
+	fmat.emission_enabled = true
+	fmat.emission = Color(1.0, 0.36, 0.06)
+	fmat.emission_energy_multiplier = 4.4
+	fbm.material = fmat
+	flame.draw_pass_1 = fbm
+	root.add_child(flame)
+
+	var smoke := GPUParticles3D.new()
+	smoke.amount = clampi(int(round(14.0 * scale_mult)), 8, 30)
+	smoke.lifetime = 1.35
+	var spm := ParticleProcessMaterial.new()
+	spm.direction = Vector3(0.0, 1.0, 0.0)
+	spm.spread = 30.0
+	spm.initial_velocity_min = 1.6 * scale_mult
+	spm.initial_velocity_max = 3.4 * scale_mult
+	spm.gravity = Vector3(0.0, 1.9, 0.0)
+	smoke.process_material = spm
+	var sbm := BoxMesh.new()
+	sbm.size = Vector3(0.46, 0.46, 0.46) * scale_mult
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.11, 0.11, 0.12, 0.62)
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.roughness = 0.96
+	sbm.material = smat
+	smoke.draw_pass_1 = sbm
+	root.add_child(smoke)
+
+	var lgt := OmniLight3D.new()
+	lgt.light_color = Color(1.0, 0.48, 0.12)
+	lgt.light_energy = 2.6 * clampf(scale_mult, 0.8, 2.2)
+	lgt.omni_range = 10.0 * clampf(scale_mult, 0.8, 2.4)
+	lgt.shadow_enabled = false
+	root.add_child(lgt)
+	return root
+
+
 static func spawn_wreckage_breakup(parent_node: Node, origin_xform: Transform3D, lin_vel: Vector3, hull_col: Color = Color(0.36, 0.34, 0.32), scale_mult: float = 1.0) -> Array[RigidBody3D]:
 	# Spawns 8 physical tumbling wreckage chunks (hull plates, wings, engine nacelles)
 	# with charred metallic outer faces + glowing ember undersides & attached fire/smoke plumes!

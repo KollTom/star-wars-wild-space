@@ -39,6 +39,7 @@ var _applied_upgrades: Dictionary = {}
 
 
 func _ready() -> void:
+	add_to_group("force_telekinesis_vehicles")
 	is_cockpit_cam = GameSettings.prefer_first_person if GameSettings != null else true
 	collision_layer = 1 << 0
 	collision_mask = 1 << 0
@@ -232,6 +233,14 @@ func get_rider_seat_transform() -> Transform3D:
 	return global_transform * seat_xf
 
 
+func get_tk_mass_kg() -> float:
+	if vehicle_id == "repulsor_skiff":
+		return 1100.0
+	if vehicle_id == "landspeeder_x34":
+		return 760.0
+	return 480.0
+
+
 func enter_vehicle() -> void:
 	if is_destroyed:
 		return
@@ -242,7 +251,7 @@ func enter_vehicle() -> void:
 	sync_camera_preference()
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	GameEvents.toast_message.emit("%s online — WASD drive · Space hop · Shift boost · F exit" % str(vehicle_spec.get("name", "Speeder")))
+	GameEvents.toast_message.emit("%s online — W/S gas & brake · A/D steer · Shift boost · F exit" % str(vehicle_spec.get("name", "Speeder")))
 
 
 func exit_vehicle() -> Vector3:
@@ -398,13 +407,13 @@ func _physics_process(delta: float) -> void:
 
 		var spd_cap: float = (float(vehicle_spec.get("boost_speed", 46.0)) if boosting else float(vehicle_spec.get("max_speed", 30.0))) * upgrade_speed_mult
 		var wish_v: Vector3 = (-global_basis.z) * (fwd_in * spd_cap)
-		velocity.x = lerpf(velocity.x, wish_v.x, 1.0 - exp(-5.0 * delta))
-		velocity.z = lerpf(velocity.z, wish_v.z, 1.0 - exp(-5.0 * delta))
+		# Car-like gas pedal: strong accel on W, natural coast on release, strong braking on S!
+		var accel_k: float = 5.6 if fwd_in > 0.05 else (7.8 if fwd_in < -0.05 else 1.45)
+		velocity.x = lerpf(velocity.x, wish_v.x, 1.0 - exp(-accel_k * delta))
+		velocity.z = lerpf(velocity.z, wish_v.z, 1.0 - exp(-accel_k * delta))
 
-		# Short repulsor hop ONLY (capped at 2.6m clearance — never flies to space!)
-		if Input.is_action_just_pressed("jump") and current_clearance <= target_h + 0.65:
-			velocity.y = 5.4
-		if current_clearance > 2.6 and velocity.y > 0.0:
+		# Ground-hugging repulsor cushion (NO Spacebar jump on any vehicle!)
+		if current_clearance > target_h + 0.85 and velocity.y > 0.0:
 			velocity.y = minf(velocity.y, 0.0)
 
 		var target_bank: float = clampf(-turn_in * deg_to_rad(float(vehicle_spec.get("bank_angle", 20.0))), -0.6, 0.6)

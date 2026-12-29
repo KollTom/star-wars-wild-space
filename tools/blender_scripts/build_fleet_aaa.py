@@ -14,7 +14,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 from aaa_ship_lib import (
     PROJECT_ROOT, clear_scene, make_pbr_mat,
-    add_box, add_cyl, add_sphere, add_torus, add_wedge,
+    add_box, add_cyl, add_sphere, add_torus, add_wedge, add_curved_arch_rib,
     finalize_mesh, export_glb, render_preview,
 )
 
@@ -161,62 +161,205 @@ def build_delta7():
     export_glb(os.path.join(OUT_DIR, "ship_delta7.glb"))
 
 
-def build_firespray():
-    clear_scene()
-    mats = _fleet_mats()
-    bm = bmesh.new()
-    add_box(bm, 5, (5.15, 3.8, 1.48), (0, -0.5, 0.76), bevel=0.34, taper_x=0.86, taper_y=0.86, segs=2, smooth=True)
-    add_box(bm, 3, (5.30, 0.62, 0.42), (0, -0.1, 0.82), bevel=0.06)
-    add_box(bm, 1, (2.55, 2.6, 4.95), (0, 0.35, 3.25), (-10, 0, 0), bevel=0.26, taper_x=0.78)
+def _make_boarding_ramp(mats, width, length, hinge_loc, deck_mat_idx=6, trim_mat_idx=2, glow_mat_idx=10):
+    """Creates a rear BoardingRamp object hinged at hinge_loc (open flat/down when rot.x = 0)."""
+    hinge = bpy.data.objects.new("BoardingRamp", None)
+    bpy.context.scene.collection.objects.link(hinge)
+    hinge.location = hinge_loc
+    rbm = bmesh.new()
+    # Slight downward slope toward -Y (Godot +Z) from deck height ~0.24 down to ground ~0.0
+    slope_deg = math.degrees(math.atan2(hinge_loc[2], max(length, 0.5)))
+    add_box(rbm, deck_mat_idx, (width, length, 0.10), (0, -length * 0.5, -hinge_loc[2] * 0.5), (slope_deg, 0, 0), bevel=0.02)
     for sx in (-1, 1):
-        add_box(bm, 11, (1.42, 0.96, 3.4), (sx * 3.05, -0.1, 2.25), bevel=0.10, taper_y=0.76)
-        add_cyl(bm, 2, 0.12, 2.1, (sx * 0.58, 1.95, 0.42), (90, 0, 0), segs=10)
-    add_cyl(bm, 10, 1.02, 0.36, (0, -2.42, 0.82), (90, 0, 0), segs=16)
-    add_torus(bm, 2, 1.08, 0.12, (0, -2.35, 0.82), (90, 0, 0), maj_segs=16, min_segs=6)
-    finalize_mesh("FiresprayHull", bm, mats, uv_scale=0.36)
+        add_box(rbm, trim_mat_idx, (0.14, length, 0.22), (sx * (width * 0.5 + 0.05), -length * 0.5, -hinge_loc[2] * 0.5 + 0.08), (slope_deg, 0, 0), bevel=0.02)
+        add_box(rbm, glow_mat_idx, (0.08, length * 0.72, 0.04), (sx * (width * 0.5 - 0.16), -length * 0.5, -hinge_loc[2] * 0.5 + 0.06), (slope_deg, 0, 0), bevel=0.01)
+    finalize_mesh("BoardingRampMesh", rbm, mats, uv_scale=0.5, parent=hinge)
+    return hinge
+
+
+def _walkable_mats():
+    mats = _fleet_mats()
+    mats.extend([
+        make_pbr_mat("DeckGrating",    "cabin_grated_floor",    metallic=0.74, roughness=0.46), # 12
+        make_pbr_mat("PaddedBulkhead", "cabin_padded_wall",     metallic=0.0,  roughness=0.88), # 13
+        make_pbr_mat("TuftedLeather",  "cabin_tufted_leather",  metallic=0.0,  roughness=0.52), # 14
+        make_pbr_mat("ConsolePanel",   "cockpit_console_panel", metallic=0.56, roughness=0.38, use_emission_map=True, em_strength=2.2), # 15
+    ])
+    return mats
+
+
+def build_firespray():
+    """Enlarged AAA Walkable Firespray Patrol Craft (~11.0m wide x 10.6m long x 8.4m tall, hollow bounty bay!)."""
+    clear_scene()
+    mats = _walkable_mats()
+    bm = bmesh.new()
+
+    # Articulated landing skids (flush at Z = 0.0)
+    for sx in (-1, 1):
+        for sy in (-2.4, 2.2):
+            add_box(bm, 2, (0.68, 1.05, 0.16), (sx * 2.95, sy, 0.08), bevel=0.03)
+            add_cyl(bm, 11, 0.11, 0.54, (sx * 2.88, sy, 0.34), segs=10)
+
+    # 1. Hollow Lower Bounty-Hunter Bay Floor (X: -2.6..+2.6, Y: -3.2..+2.8, top Z=0.24)
+    add_box(bm, 12, (5.4, 6.4, 0.24), (0, -0.2, 0.12), bevel=0.02)
+    add_box(bm, 5,  (6.2, 6.8, 0.22), (0, -0.2, 3.04), bevel=0.06)  # Ceiling deck slab
+
+    # Outer Armored Skirt Walls (strictly OUTSIDE |X| <= 2.6 so cabin stays open!)
+    for sx in (-1, 1):
+        add_box(bm, 5,  (1.15, 6.8, 2.88), (sx * 3.15, -0.2, 1.60), bevel=0.24, taper_x=0.84, taper_y=0.92)
+        add_box(bm, 3,  (0.18, 6.0, 0.44), (sx * 3.74, -0.1, 1.48), bevel=0.03)  # Crimson stripe
+        add_box(bm, 13, (0.14, 5.8, 2.40), (sx * 2.58, -0.2, 1.56), bevel=0.02)  # Padded inner bulkhead
+        # Swept heavy side stabilizing wings (outside hull!)
+        add_box(bm, 11, (2.25, 1.85, 5.65), (sx * 4.55, -0.2, 3.85), (0, sx * -6, 0), bevel=0.14, taper_y=0.72)
+        add_box(bm, 2,  (0.45, 1.25, 2.15), (sx * 3.85, -0.2, 2.55), bevel=0.05)
+        # Twin chin laser cannons
+        add_cyl(bm, 2, 0.14, 3.2, (sx * 1.15, 4.35, 0.85), (90, 0, 0), segs=10)
+        add_cyl(bm, 11, 0.17, 0.42, (sx * 1.15, 5.85, 0.85), (90, 0, 0), segs=10)
+        # Interior caged amber sconces
+        for sy in (-1.9, 1.1):
+            add_box(bm, 2, (0.16, 0.24, 0.28), (sx * 2.44, sy, 2.35), bevel=0.02)
+            add_box(bm, 10, (0.12, 0.16, 0.20), (sx * 2.36, sy, 2.35), bevel=0.01)
+
+    # Front nose bulkhead + pilot helm console (Y = +2.6)
+    add_box(bm, 5, (6.8, 1.35, 2.95), (0, 3.45, 1.60), bevel=0.22, taper_x=0.82)
+    add_box(bm, 15, (2.4, 0.72, 0.96), (0, 2.45, 0.88), (-18, 0, 0), bevel=0.04)
+    add_box(bm, 1, (0.72, 0.68, 0.92), (0, 1.55, 0.70), bevel=0.05)  # Pilot seat
+
+    # Rear doorway frame (wide 2.6m opening at X=-1.3..+1.3, Y=-3.3!)
+    for sx in (-1, 1):
+        add_box(bm, 5, (2.15, 0.56, 2.95), (sx * 2.38, -3.38, 1.60), bevel=0.08)
+    add_box(bm, 5, (2.8, 0.58, 0.58), (0, -3.38, 2.86), bevel=0.05)
+
+    # Starboard interior: 2 Carbonite prisoner containment slabs!
+    for cy in (-1.4, 0.65):
+        add_box(bm, 2, (0.36, 0.98, 2.08), (2.28, cy, 1.28), (0, -8, 0), bevel=0.04)
+        add_box(bm, 1, (0.24, 0.76, 1.82), (2.18, cy, 1.28), (0, -8, 0), bevel=0.03)
+        add_box(bm, 9, (0.08, 0.14, 0.22), (2.10, cy + 0.44, 1.48), bevel=0.01)
+
+    # Port interior: Bounty workbench & weapon rack
+    add_box(bm, 1, (0.88, 2.4, 0.10), (-2.05, -0.5, 1.02), bevel=0.02)
+    add_box(bm, 2, (0.72, 0.14, 0.78), (-2.05, -1.55, 0.62), bevel=0.02)
+    add_box(bm, 2, (0.72, 0.14, 0.78), (-2.05,  0.55, 0.62), bevel=0.02)
+    add_box(bm, 15, (0.14, 1.25, 0.65), (-2.42, -0.5, 1.62), bevel=0.02)
+
+    # Dorsal Upper Spine Tower (classic Firespray vertical tail!) + Dual Sublight Drives
+    add_box(bm, 1, (4.2, 4.1, 5.4), (0, 0.65, 5.65), (-10, 0, 0), bevel=0.34, taper_x=0.76)
+    add_box(bm, 3, (4.3, 0.9, 0.65), (0, 0.70, 6.25), bevel=0.06)
+    for ex in (-2.55, 2.55):
+        add_cyl(bm, 10, 0.76, 0.42, (ex, -3.58, 1.95), (90, 0, 0), segs=16)
+        add_torus(bm, 2, 0.82, 0.12, (ex, -3.50, 1.95), (90, 0, 0), maj_segs=16, min_segs=6)
+    # Dorsal aft turret mount ring (top of spine)
+    add_cyl(bm, 2, 0.95, 0.36, (0, 0.4, 8.28), segs=14)
+    for tx in (-0.24, 0.24):
+        add_cyl(bm, 11, 0.065, 1.9, (tx, -0.65, 8.42), (82, 0, 0), segs=8)
+
+    finalize_mesh("FiresprayHull", bm, mats, uv_scale=0.28)
     cbm = bmesh.new()
-    add_box(cbm, 7, (2.15, 1.42, 1.62), (0, 1.45, 3.35), (-16, 0, 0), bevel=0.18)
-    finalize_mesh("CockpitDome", cbm, mats, uv_scale=0.5)
-    render_preview("fleet_firespray_aaa.png", (9.2, 8.8, 5.2), (0, 0.2, 2.2), lens=32.0)
+    add_box(cbm, 7, (3.25, 1.95, 2.55), (0, 2.25, 5.45), (-16, 0, 0), bevel=0.22)
+    finalize_mesh("CockpitDome", cbm, mats, uv_scale=0.4)
+    _make_boarding_ramp(mats, 2.45, 3.0, (0, -3.40, 0.24))
+    render_preview("fleet_firespray_aaa.png", (13.5, -13.0, 6.2), (0, -0.4, 2.6), lens=30.0)
     export_glb(os.path.join(OUT_DIR, "ship_firespray.glb"))
 
 
 def build_uwing():
+    """Enlarged AAA Walkable UT-60D U-Wing Dropship (~14.8m wingspan x 15.6m long, hollow troop bay!)."""
     clear_scene()
-    mats = _fleet_mats()
+    mats = _walkable_mats()
     bm = bmesh.new()
-    add_box(bm, 0, (2.75, 7.2, 1.80), (0, -0.4, 1.15), bevel=0.18)
-    add_box(bm, 4, (1.28, 6.4, 0.12), (0, -0.2, 2.08), bevel=0.02)
+
     for sx in (-1, 1):
-        add_box(bm, 0, (0.92, 7.6, 0.42), (sx * 1.48, 5.1, 1.25), (0, 0, sx * 4), bevel=0.08, taper_x=0.68)
-        add_box(bm, 4, (5.8, 1.92, 0.24), (sx * 3.7, -2.6, 1.45), (0, 0, sx * 18), bevel=0.05)
-        for sz in (-0.42, 0.42):
-            add_cyl(bm, 1, 0.42, 3.3, (sx * 1.98, -2.4, 1.15 + sz), (90, 0, 0), segs=12)
-            add_cyl(bm, 10, 0.32, 0.20, (sx * 1.98, -4.08, 1.15 + sz), (90, 0, 0), segs=12)
-        add_cyl(bm, 2, 0.08, 0.32, (sx * 1.2, 1.5, 0.16), segs=8)
-    finalize_mesh("UWingHull", bm, mats, uv_scale=0.34)
+        for sy in (-2.8, 2.6):
+            add_box(bm, 2, (0.52, 0.85, 0.14), (sx * 1.95, sy, 0.07), bevel=0.02)
+            add_cyl(bm, 11, 0.09, 0.32, (sx * 1.92, sy, 0.22), segs=8)
+
+    # 1. Hollow Troop Bay Deck Floor (X: -2.0..+2.0, Y: -3.5..+3.3, top Z=0.24)
+    add_box(bm, 12, (4.4, 7.2, 0.24), (0, -0.1, 0.12), bevel=0.02)
+    add_box(bm, 0,  (4.6, 7.2, 0.26), (0, -0.1, 2.92), bevel=0.04)
+    add_box(bm, 4,  (1.6, 6.8, 0.12), (0, -0.1, 3.10), bevel=0.02)  # Blue Rebel stripe
+    for ry in (-2.8, -0.9, 1.0, 2.8):
+        add_curved_arch_rib(bm, 2, 4.15, 2.48, 0.22, 0.18, ry, z_base=0.24, segs=10)
+
+    # Side walls with wide armored troop bench rails + open rear entry
+    for sx in (-1, 1):
+        add_box(bm, 0,  (0.32, 7.0, 2.68), (sx * 2.18, -0.1, 1.56), bevel=0.04)
+        add_box(bm, 13, (0.12, 6.4, 2.25), (sx * 1.98, -0.1, 1.50), bevel=0.02)
+        # Troop jump-seat benches along both walls!
+        add_box(bm, 14, (0.58, 4.6, 0.18), (sx * 1.62, -0.3, 0.68), bevel=0.04)
+        add_box(bm, 14, (0.16, 4.6, 0.56), (sx * 1.88, -0.3, 1.06), bevel=0.03)
+        # Forward extended U-Wing armored striker mandibles!
+        add_box(bm, 0, (1.18, 8.8, 0.56), (sx * 2.15, 6.8, 1.58), (0, 0, sx * 3), bevel=0.08, taper_x=0.68)
+        # Swept aft Rebel wing sails!
+        add_box(bm, 4, (7.6, 2.55, 0.28), (sx * 5.2, -3.4, 1.95), (0, 0, sx * 16), bevel=0.05)
+        # Twin quad-stacked Rebel ion drives
+        for sz in (-0.54, 0.54):
+            add_cyl(bm, 1, 0.56, 4.2, (sx * 3.15, -3.1, 1.56 + sz), (90, 0, 0), segs=14)
+            add_cyl(bm, 10, 0.42, 0.28, (sx * 3.15, -5.24, 1.56 + sz), (90, 0, 0), segs=14)
+        # Rear flanking doorway pillars
+        add_box(bm, 0, (0.95, 0.48, 2.72), (sx * 1.68, -3.65, 1.58), bevel=0.04)
+
+    add_box(bm, 0, (2.6, 0.50, 0.52), (0, -3.65, 2.72), bevel=0.04)
+    # Forward cockpit bulkhead + helm console
+    add_box(bm, 0, (4.3, 0.95, 2.68), (0, 3.65, 1.56), bevel=0.08)
+    add_box(bm, 15, (2.2, 0.65, 0.88), (0, 2.95, 0.86), (-18, 0, 0), bevel=0.04)
+    add_box(bm, 1, (0.68, 0.62, 0.88), (0, 2.15, 0.68), bevel=0.05)
+    # Dorsal turret collar
+    add_cyl(bm, 2, 0.78, 0.30, (0, 0.2, 3.24), segs=12)
+
+    finalize_mesh("UWingHull", bm, mats, uv_scale=0.28)
     cbm = bmesh.new()
-    add_wedge(cbm, 7, 2.2, 1.4, 3.9, 0.96, 0.48, (0, 4.45, 1.38), bevel=0.10)
-    finalize_mesh("ForwardDeck", cbm, mats, uv_scale=0.5)
+    add_wedge(cbm, 7, 3.2, 1.9, 4.6, 1.25, 0.58, (0, 5.45, 1.88), bevel=0.10)
+    finalize_mesh("ForwardDeck", cbm, mats, uv_scale=0.45)
+    _make_boarding_ramp(mats, 2.35, 3.1, (0, -3.65, 0.24))
+    render_preview("fleet_uwing_aaa.png", (14.5, -13.0, 5.8), (0, 0.0, 1.6), lens=30.0)
     export_glb(os.path.join(OUT_DIR, "ship_uwing.glb"))
 
 
 def build_wildspace_custom():
+    """Enlarged AAA Walkable Wild Space Outrigger Corvette (~11.8m wide x 14.2m long, hollow cabin!)."""
     clear_scene()
-    mats = _fleet_mats()
+    mats = _walkable_mats()
     bm = bmesh.new()
-    add_box(bm, 5, (3.8, 7.0, 1.62), (0, 0.0, 1.15), bevel=0.22, taper_x=0.88)
-    add_wedge(bm, 1, 2.4, 1.5, 3.5, 1.2, 0.72, (0, 4.65, 1.05), bevel=0.12)
-    add_box(bm, 3, (1.1, 6.2, 0.14), (0, -0.2, 2.00), bevel=0.02)
+
     for sx in (-1, 1):
-        add_box(bm, 1, (2.5, 3.9, 0.46), (sx * 2.95, -0.4, 1.15), (0, 0, sx * -12), bevel=0.08)
-        add_cyl(bm, 2, 0.72, 3.1, (sx * 3.35, -1.65, 1.15), (90, 0, 0), segs=14)
-        add_cyl(bm, 9, 0.54, 0.24, (sx * 3.35, -3.22, 1.15), (90, 0, 0), segs=14)
-        add_cyl(bm, 11, 0.10, 0.42, (sx * 1.6, -1.4, 0.21), segs=8)
-    finalize_mesh("OutriggerHull", bm, mats, uv_scale=0.35)
+        for sy in (-2.6, 2.4):
+            add_box(bm, 2, (0.56, 0.88, 0.14), (sx * 2.15, sy, 0.07), bevel=0.02)
+            add_cyl(bm, 11, 0.09, 0.34, (sx * 2.10, sy, 0.22), segs=8)
+
+    # 1. Hollow Corvette Cabin Deck (X: -2.2..+2.2, Y: -3.3..+3.2, top Z=0.24)
+    add_box(bm, 12, (4.8, 6.9, 0.24), (0, -0.05, 0.12), bevel=0.02)
+    add_box(bm, 5,  (5.2, 7.0, 0.28), (0, -0.05, 2.98), bevel=0.06)
+    add_box(bm, 3,  (1.4, 6.6, 0.14), (0, -0.05, 3.16), bevel=0.02)
+    for ry in (-2.6, -0.6, 1.4, 2.9):
+        add_curved_arch_rib(bm, 2, 4.55, 2.52, 0.24, 0.20, ry, z_base=0.24, segs=10)
+
+    # Outer Armored Side Fairings + Swept Outrigger Engine Wings
+    for sx in (-1, 1):
+        add_box(bm, 5,  (0.40, 6.9, 2.74), (sx * 2.42, -0.05, 1.58), bevel=0.06)
+        add_box(bm, 13, (0.14, 6.2, 2.30), (sx * 2.18, -0.05, 1.52), bevel=0.02)
+        add_box(bm, 1,  (3.6, 5.2, 0.64), (sx * 4.25, -0.6, 1.55), (0, 0, sx * -10), bevel=0.10)
+        add_cyl(bm, 2,  0.98, 4.2, (sx * 4.85, -2.2, 1.55), (90, 0, 0), segs=16)
+        add_cyl(bm, 9,  0.74, 0.30, (sx * 4.85, -4.34, 1.55), (90, 0, 0), segs=16)
+        add_box(bm, 5,  (1.05, 0.50, 2.74), (sx * 1.82, -3.45, 1.58), bevel=0.05)
+
+    # Forward Beveled Corvette Prow + Helm Console
+    add_wedge(bm, 1, 4.4, 2.2, 4.8, 2.45, 1.15, (0, 5.65, 1.48), bevel=0.16)
+    add_box(bm, 15, (2.3, 0.68, 0.90), (0, 2.85, 0.88), (-18, 0, 0), bevel=0.04)
+    add_box(bm, 1, (0.70, 0.64, 0.88), (0, 2.02, 0.70), bevel=0.05)
+    # Interior crew bunk & supply workbench
+    add_box(bm, 14, (0.95, 2.2, 0.42), (-1.70, -0.8, 0.56), bevel=0.06)
+    add_box(bm, 1,  (0.88, 2.2, 0.12), ( 1.72, -0.8, 1.02), bevel=0.02)
+    add_box(bm, 15, (0.14, 1.35, 0.68), (2.12, -0.8, 1.62), bevel=0.02)
+    # Rear doorway lintel & dorsal turret ring
+    add_box(bm, 5, (2.8, 0.52, 0.54), (0, -3.45, 2.72), bevel=0.04)
+    add_cyl(bm, 2, 0.84, 0.32, (0, -0.4, 3.30), segs=12)
+
+    finalize_mesh("OutriggerHull", bm, mats, uv_scale=0.28)
     cbm = bmesh.new()
-    add_box(cbm, 7, (1.68, 2.25, 0.94), (0, 2.1, 2.12), (-12, 0, 0), bevel=0.12)
-    finalize_mesh("Canopy", cbm, mats, uv_scale=0.5)
+    add_box(cbm, 7, (2.4, 2.8, 1.18), (0, 3.1, 3.08), (-14, 0, 0), bevel=0.14)
+    finalize_mesh("Canopy", cbm, mats, uv_scale=0.45)
+    _make_boarding_ramp(mats, 2.45, 3.0, (0, -3.45, 0.24))
+    render_preview("fleet_wildspace_aaa.png", (13.0, -13.0, 5.8), (0, 0.0, 1.6), lens=30.0)
     export_glb(os.path.join(OUT_DIR, "ship_wildspace_custom.glb"))
 
 

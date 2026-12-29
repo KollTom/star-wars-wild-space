@@ -32,7 +32,7 @@ var _preview_pivot: Node3D
 var _base_mesh_node: Node3D
 var _attached_part_nodes: Dictionary = {}
 var _preview_cam: Camera3D
-var _orbit_yaw: float = 0.55
+var _orbit_yaw: float = 2.55
 var _orbit_pitch: float = -0.22
 var _orbit_dist: float = 1.4
 var _orbit_drag: bool = false
@@ -371,6 +371,46 @@ func _rebuild_preview_model() -> void:
 	_attached_part_nodes.clear()
 	_base_mesh_node = ModularCatalog.build_base_preview_mesh(active_category, active_template_id)
 	_preview_pivot.add_child(_base_mesh_node)
+	# Auto-center & auto-frame camera distance from real combined MeshInstance3D AABB!
+	var has_b: bool = false
+	var min_v := Vector3.ZERO
+	var max_v := Vector3.ZERO
+	var root_inv: Transform3D = _base_mesh_node.transform.affine_inverse()
+	for node in _base_mesh_node.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var aabb: AABB = mi.get_aabb()
+		var xform: Transform3D = Transform3D.IDENTITY
+		var cur: Node = mi
+		while cur != null and cur != _base_mesh_node:
+			if cur is Node3D:
+				xform = (cur as Node3D).transform * xform
+			cur = cur.get_parent()
+		xform = root_inv * xform
+		for cx in 2:
+			for cy in 2:
+				for cz in 2:
+					var pt: Vector3 = xform * Vector3(
+						aabb.position.x + aabb.size.x * float(cx),
+						aabb.position.y + aabb.size.y * float(cy),
+						aabb.position.z + aabb.size.z * float(cz)
+					)
+					if not has_b:
+						min_v = pt; max_v = pt; has_b = true
+					else:
+						min_v = min_v.min(pt); max_v = max_v.max(pt)
+	if has_b:
+		var ctr: Vector3 = (min_v + max_v) * 0.5
+		var span: float = maxf(0.32, (max_v - min_v).length())
+		_base_mesh_node.position = -ctr
+		_orbit_dist = clampf(span * 1.45, 0.55, 28.0)
+		if _preview_vp != null:
+			var plinth := _preview_vp.get_node_or_null("TurntablePlinth") as Node3D
+			if plinth != null:
+				var pr: float = clampf(span * 0.36, 0.28, 7.5)
+				plinth.scale = Vector3(pr, 1.0, pr)
+				plinth.position.y = -(max_v.y - min_v.y) * 0.5 - 0.05
 	_update_cam()
 
 

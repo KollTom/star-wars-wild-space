@@ -333,6 +333,13 @@ func _draw_map() -> void:
 				_canvas.draw_rect(Rect2(lpos + Vector2(-4, -11), tsize + Vector2(8, 15)), Color(0.28, 0.18, 0.10, 0.55), false, 1.0)
 				_canvas.draw_string(font, lpos, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_SEPIA)
 
+		# Capital Fleet Mooring Dock pin (east of Mos Vespera)
+		var cd_p: Vector2 = mr.position + world_to_uv(118.0, 38.0) * mr.size
+		_canvas.draw_rect(Rect2(cd_p - Vector2(5, 5), Vector2(10, 10)), Color(0.14, 0.22, 0.28, 0.92))
+		_canvas.draw_rect(Rect2(cd_p - Vector2(5, 5), Vector2(10, 10)), COL_CYAN, false, 1.8)
+		if font != null and zoom >= 0.95:
+			_canvas.draw_string(font, cd_p + Vector2(8, 4), "Capital Dock", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_CYAN)
+
 	# Active Ship & Speeder icons
 	if _has_ship:
 		var spp: Vector2 = mr.position + world_to_uv(_ship_pos.x, _ship_pos.z) * mr.size

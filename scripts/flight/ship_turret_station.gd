@@ -170,25 +170,37 @@ func spawn_visual_bolt(origin: Vector3, dir: Vector3, deal_damage: bool = false)
 	bolt.look_at(origin + dir, Vector3.UP)
 	bolt.rotate_object_local(Vector3.RIGHT, PI * 0.5)
 
-	var best_hit: AIStarfighter = null
-	var best_dist: float = 280.0
+	var best_hit: Node3D = null
+	var best_dist: float = 340.0
+	var owner_ship := get_parent() as Node3D
+	var is_heavy: bool = (owner_ship is SixDofShip and bool((owner_ship as SixDofShip).ship_spec.get("capital_class", false)))
 	if deal_damage:
-		for node in get_tree().get_nodes_in_group("enemy_starfighters"):
-			var e := node as AIStarfighter
-			if e == null or e.is_dead:
+		var targets: Array = get_tree().get_nodes_in_group("targetable_ships")
+		if targets.is_empty():
+			targets = get_tree().get_nodes_in_group("enemy_starfighters")
+		for node in targets:
+			var e := node as Node3D
+			if e == null or e == owner_ship or not e.visible:
+				continue
+			if e.get("is_dead") == true:
 				continue
 			var rel: Vector3 = e.global_position - origin
 			var proj: float = rel.dot(dir)
 			if proj < 0.0 or proj > best_dist:
 				continue
-			if (rel - dir * proj).length() <= 8.5:
+			var hit_r: float = float(e.get("hit_radius")) if e.get("hit_radius") != null else 8.5
+			if (rel - dir * proj).length() <= hit_r:
 				best_dist = proj
 				best_hit = e
-	var end_p: Vector3 = origin + dir * (best_dist if best_hit != null else 240.0)
+	var end_p: Vector3 = origin + dir * (best_dist if best_hit != null else 260.0)
 	var tw := bolt.create_tween()
 	tw.tween_property(bolt, "global_position", end_p, maxf(0.06, best_dist / 330.0))
 	tw.tween_callback(func() -> void:
 		if best_hit != null and is_instance_valid(best_hit):
-			best_hit.apply_damage(26.0)
+			var dmg_v: float = 54.0 if is_heavy else 26.0
+			if best_hit.has_method("receive_projectile_hit"):
+				best_hit.call("receive_projectile_hit", dmg_v, end_p, "heavy_cannon" if is_heavy else "fighter_laser")
+			elif best_hit.has_method("apply_damage"):
+				best_hit.call("apply_damage", dmg_v)
 			GameEvents.hit_confirmed.emit(false)
 		bolt.queue_free())

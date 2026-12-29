@@ -98,6 +98,23 @@ func _physics_process(delta: float) -> void:
 				global_position = hpos + velocity.normalized() * 0.35
 				return
 		if col != null:
+			# Route small-arms hits to ships (direct body or StaticBody3D hull child!)
+			var ship_hit: Node = null
+			var walk: Node = col
+			for _depth in 5:
+				if walk == null:
+					break
+				if walk.has_method("receive_projectile_hit"):
+					ship_hit = walk
+					break
+				walk = walk.get_parent()
+			if ship_hit != null and ship_hit != shooter:
+				ship_hit.call("receive_projectile_hit", damage, hpos, "small_arms")
+				if not is_enemy_bolt:
+					GameEvents.hit_confirmed.emit(false)
+				AudioDirector.play_sfx_3d("blaster_impact", hpos, -4.0, 0.1)
+				queue_free()
+				return
 			var hc := col.get_node_or_null("HealthComponent") as HealthComponent
 			var mark_crit: bool = is_perfect_deflect or is_crit_bolt
 			if hc != null:

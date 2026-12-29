@@ -111,9 +111,9 @@ func _refresh_hint_label() -> void:
 	if _is_turret_mode:
 		_hint_lbl.text = "Mouse Aim · LMB Fire · F Exit Turret · Esc Menu"
 	elif _is_landed_state:
-		_hint_lbl.text = "Space Liftoff · W/S Throttle · G Gear · V 1P/3P · F Exit · M Astrogation · Esc Menu"
+		_hint_lbl.text = "Hold W Accelerate & Lift Off · G Gear · V 1P/3P · F Exit · M Map · Esc Menu"
 	else:
-		_hint_lbl.text = "W/S Speed (0-100%) · Mouse Roll/Pitch · A/D Yaw · P Autopilot · G Gear · F Exit · M Map"
+		_hint_lbl.text = "Hold W Gas · S Brake · Mouse Roll/Pitch · A/D Yaw · Shift Boost · P Autopilot · G Gear · F Exit · M Map"
 
 
 func set_planet_label(planet_name: String, planet_id: String = "") -> void:
@@ -716,7 +716,11 @@ func _on_telemetry(data: Dictionary) -> void:
 		_atmo_veil_mat.set_shader_parameter("veil_intensity", veil)
 		_atmo_veil_mat.set_shader_parameter("reentry_heat", heat)
 	if _warning_lbl != null:
-		if bool(data.get("stall_warning", false)):
+		var fcnt: int = int(data.get("fire_count", 0))
+		if fcnt > 0:
+			_warning_lbl.visible = true
+			_warning_lbl.text = "HULL FIRE (%d)" % fcnt
+		elif bool(data.get("stall_warning", false)):
 			_warning_lbl.visible = true
 			_warning_lbl.text = "STALL — NOSE DOWN / THROTTLE UP"
 		elif float(data.get("reentry_heat", 0.0)) > 0.35:

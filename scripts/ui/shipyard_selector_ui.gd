@@ -23,9 +23,11 @@ const ACCENT_AMBER_DIM := Color(0.85, 0.59, 0.24, 0.16)
 var _current_ship_id: String = "yt1300"
 var _selected_id: String = "yt1300"
 var _capital_moored_name: String = ""
+var _terminal_mode: String = "standard" # "standard" | "capital"
 var _specs_by_id: Dictionary = {}
 var _row_buttons: Dictionary = {}
 
+var _h_title_lbl: Label
 var _list_vbox: VBoxContainer
 var _shuttle_btn: Button
 var _title_lbl: Label
@@ -72,11 +74,11 @@ func _build_ui() -> void:
 	h_left.add_theme_constant_override("separation", 2)
 	header.add_child(h_left)
 
-	var h_title := Label.new()
-	h_title.text = "Mos Vespera Shipyard"
-	h_title.add_theme_font_size_override("font_size", 20)
-	h_title.add_theme_color_override("font_color", TEXT_PRIMARY)
-	h_left.add_child(h_title)
+	_h_title_lbl = Label.new()
+	_h_title_lbl.text = "Mos Vespera Shipyard"
+	_h_title_lbl.add_theme_font_size_override("font_size", 20)
+	_h_title_lbl.add_theme_color_override("font_color", TEXT_PRIMARY)
+	h_left.add_child(_h_title_lbl)
 
 	_header_sub_lbl = Label.new()
 	_header_sub_lbl.text = "Select a vessel to stage on Pad 1 or moor over the eastern gorge"
@@ -222,20 +224,23 @@ func _style_secondary_btn(btn: Button) -> void:
 	btn.add_theme_stylebox_override("pressed", _make_box(Color(0.13, 0.14, 0.15, 1.0), BORDER_STRONG, 8, 12, 1))
 
 
-func open_terminal(current_ship_id: String, capital_moored_name: String = "") -> void:
+func open_terminal(current_ship_id: String, capital_moored_name: String = "", terminal_mode: String = "standard") -> void:
 	_current_ship_id = current_ship_id
 	_selected_id = current_ship_id
 	_capital_moored_name = capital_moored_name
+	_terminal_mode = terminal_mode
 	_rebuild_list()
 	if not _specs_by_id.has(_selected_id):
-		_selected_id = "yt1300"
+		_selected_id = "cr90_corvette" if _terminal_mode == "capital" else "yt1300"
 	_select_ship(_selected_id)
-	_shuttle_btn.visible = (_capital_moored_name != "")
-	if _capital_moored_name != "":
-		_shuttle_btn.text = "Shuttle to bridge"
-		_header_sub_lbl.text = "Active capital ship moored over eastern gorge: %s" % _capital_moored_name
+	_shuttle_btn.visible = (_terminal_mode == "capital" and _capital_moored_name != "")
+	if _h_title_lbl != null:
+		_h_title_lbl.text = "Capital Fleet Mooring Dock" if _terminal_mode == "capital" else "Mos Vespera Shipyard"
+	if _terminal_mode == "capital":
+		_shuttle_btn.text = "Board interior / bridge"
+		_header_sub_lbl.text = ("Moored beside East Dock: %s" % _capital_moored_name) if _capital_moored_name != "" else "Deploy massive capital warships moored clear of Mos Vespera"
 	else:
-		_header_sub_lbl.text = "Select a vessel to stage on Pad 1 or moor over the eastern gorge"
+		_header_sub_lbl.text = "Stage fighters & freighters on Pad 1 · Capital ships launch from East Fleet Dock"
 
 
 func _rebuild_list() -> void:
@@ -249,32 +254,36 @@ func _rebuild_list() -> void:
 	for sid in ShipCatalog.ORDER:
 		var id_str: String = str(sid)
 		var spec: Dictionary = ShipCatalog.get_spec(id_str)
-		_specs_by_id[id_str] = spec
 		if bool(spec.get("capital_class", false)):
-			cap_ids.append(id_str)
+			if _terminal_mode == "capital":
+				_specs_by_id[id_str] = spec
+				cap_ids.append(id_str)
 		else:
-			core_ids.append(id_str)
+			if _terminal_mode != "capital":
+				_specs_by_id[id_str] = spec
+				core_ids.append(id_str)
 
-	_add_section_label("Fighters & freighters", true)
-	for sid in core_ids:
-		_add_ship_row(sid, _specs_by_id[sid])
+	if _terminal_mode == "capital":
+		_add_section_label("Capital fleet warships", true)
+		for sid in cap_ids:
+			_add_ship_row(sid, _specs_by_id[sid])
+	else:
+		_add_section_label("Fighters & freighters", true)
+		for sid in core_ids:
+			_add_ship_row(sid, _specs_by_id[sid])
 
-	_add_section_label("Capital ships", false)
-	for sid in cap_ids:
-		_add_ship_row(sid, _specs_by_id[sid])
-
-	if HolonetNet != null:
-		var custom_specs: Array[Dictionary] = []
-		for bp_var in HolonetNet.get_blueprints():
-			var d: Dictionary = bp_var
-			if str(d.get("category", "")) == "ship":
-				custom_specs.append(ShipCatalog.from_custom_blueprint(d))
-		if not custom_specs.is_empty():
-			_add_section_label("Custom sculpted", false)
-			for cspec in custom_specs:
-				var cid: String = str(cspec.get("id", ""))
-				_specs_by_id[cid] = cspec
-				_add_ship_row(cid, cspec)
+		if HolonetNet != null:
+			var custom_specs: Array[Dictionary] = []
+			for bp_var in HolonetNet.get_blueprints():
+				var d: Dictionary = bp_var
+				if str(d.get("category", "")) == "ship":
+					custom_specs.append(ShipCatalog.from_custom_blueprint(d))
+			if not custom_specs.is_empty():
+				_add_section_label("Custom sculpted", false)
+				for cspec in custom_specs:
+					var cid: String = str(cspec.get("id", ""))
+					_specs_by_id[cid] = cspec
+					_add_ship_row(cid, cspec)
 
 
 func _add_section_label(text: String, is_first: bool) -> void:

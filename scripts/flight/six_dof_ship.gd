@@ -70,6 +70,11 @@ var _ramp_angle: float = 0.0
 var _sfoil_nodes: Array[Node3D] = []
 var _sfoil_angle: float = 0.0
 var _solid_hull_bodies: Array[StaticBody3D] = []
+var _capital_flight_cols: Array[CollisionShape3D] = []
+var _capital_interior_root: Node3D
+var _capital_interior_bodies: Array[StaticBody3D] = []
+var _interior_deck_active: bool = false
+var _active_fires: Array[Dictionary] = []
 var _outer_col_shape: CollisionShape3D
 var _chase_cam: Camera3D
 var _cockpit_cam: Camera3D
@@ -110,6 +115,7 @@ var _remote_target_vel: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
+	add_to_group("targetable_ships")
 	is_cockpit_cam = GameSettings.prefer_first_person if GameSettings != null else true
 	collision_layer = 0
 	collision_mask = 1 << 0
@@ -194,6 +200,16 @@ func load_ship_spec(spec: Dictionary) -> void:
 	_sfoil_angle = 0.0
 	_sfoil_nodes.clear()
 	_solid_hull_bodies.clear()
+	for cfc in _capital_flight_cols:
+		if is_instance_valid(cfc):
+			cfc.queue_free()
+	_capital_flight_cols.clear()
+	_capital_interior_bodies.clear()
+	if _capital_interior_root != null:
+		_capital_interior_root.queue_free()
+		_capital_interior_root = null
+	_interior_deck_active = false
+	_clear_hull_fires()
 	_boarding_ramp = null
 	bottom_offset = 0.0
 
@@ -213,8 +229,9 @@ func load_ship_spec(spec: Dictionary) -> void:
 		existing_fire.queue_free()
 
 	var ship_id_s: String = str(spec.get("id", ""))
-	var is_hollow_yt: bool = (ship_id_s == "yt1300")
 	var is_capital: bool = bool(spec.get("capital_class", false))
+	var is_hollow_walkable: bool = bool(spec.get("walkable", false)) and not is_capital
+	var is_hollow_yt: bool = (ship_id_s == "yt1300")
 	var col_r: float = float(spec.get("outer_col_radius", 4.0))
 	if _outer_col_shape != null and _outer_col_shape.shape is SphereShape3D:
 		(_outer_col_shape.shape as SphereShape3D).radius = col_r
@@ -259,8 +276,8 @@ func load_ship_spec(spec: Dictionary) -> void:
 			for node in _model_root.find_children("*", "VisualInstance3D", true, false):
 				var vi := node as VisualInstance3D
 				var nm: String = str(vi.name)
-				# Hide opaque canopy shells from 1P on compact fighters (keep real hollow YT-1300 & capital ship bow!)
-				if not is_hollow_yt and not is_capital:
+				# Hide opaque canopy shells from 1P on compact fighters (keep real hollow cabins & capital ship bow!)
+				if not is_hollow_walkable and not is_capital:
 					for kw in CANOPY_KEYWORDS:
 						if nm.contains(kw):
 							vi.layers = 1 << 2
@@ -297,19 +314,36 @@ func load_ship_spec(spec: Dictionary) -> void:
 					_sfoil_nodes.append(node as Node3D)
 			_boarding_ramp = _model_root.find_child("BoardingRamp", true, false) as Node3D
 	if is_capital and _model_root != null:
+		var compounds: Array = spec.get("capital_compounds", [])
+		if compounds.is_empty():
+			var slen: float = float(spec.get("ship_length", 64.0))
+			compounds = [{"size": Vector3(slen * 0.42, slen * 0.14, slen * 0.90), "pos": Vector3(0.0, slen * 0.08, 0.0)}]
 		var cap_sb := StaticBody3D.new()
-		cap_sb.name = "CapitalHullProxyCol"
+		cap_sb.name = "CapitalHullCompounds"
 		cap_sb.collision_layer = 1 << 0
 		cap_sb.collision_mask = 0
-		var csh := CollisionShape3D.new()
-		var cbx := BoxShape3D.new()
-		var slen: float = float(spec.get("ship_length", 64.0))
-		cbx.size = Vector3(slen * 0.42, slen * 0.14, slen * 0.90)
-		csh.shape = cbx
-		csh.position = Vector3(0.0, slen * 0.08, 0.0)
-		cap_sb.add_child(csh)
+		for cp in compounds:
+			var csz: Vector3 = cp["size"]
+			var cpos: Vector3 = cp["pos"]
+			# Parked StaticBody3D compound hitbox
+			var csh := CollisionShape3D.new()
+			var cbx := BoxShape3D.new()
+			cbx.size = csz
+			csh.shape = cbx
+			csh.position = cpos
+			cap_sb.add_child(csh)
+			# Flight CharacterBody3D compound hitbox (disabled when unpiloted)
+			var fsh := CollisionShape3D.new()
+			var fbx := BoxShape3D.new()
+			fbx.size = csz
+			fsh.shape = fbx
+			fsh.position = cpos
+			fsh.disabled = true
+			add_child(fsh)
+			_capital_flight_cols.append(fsh)
 		_model_root.add_child(cap_sb)
 		_solid_hull_bodies.append(cap_sb)
+		_build_capital_interior(spec)
 
 	bottom_offset = maxf(0.0, -min_y) if has_bounds else 0.0
 	if _outer_col_shape != null and _outer_col_shape.shape is SphereShape3D:
@@ -319,17 +353,20 @@ func load_ship_spec(spec: Dictionary) -> void:
 	if _model_root != null:
 		_model_root.visible = true
 
-	# Interior warm/accent lighting & thick solid cabin floor collider travel WITH the ship!
-	if is_hollow_yt:
+	# Interior warm/accent lighting & thick solid cabin floor collider travel WITH walkable ships!
+	if is_hollow_walkable and _model_root != null:
+		var cb: Dictionary = spec.get("cabin_bounds", {})
+		var fsz: Vector3 = cb.get("floor_size", Vector3(5.4, 0.45, 7.0))
+		var fpos: Vector3 = cb.get("floor_pos", Vector3(0.0, 0.02, 0.0))
 		var floor_sb := StaticBody3D.new()
 		floor_sb.name = "CabinFloorBox"
 		floor_sb.collision_layer = 1 << 0
 		floor_sb.collision_mask = 0
 		var floor_cs := CollisionShape3D.new()
 		var floor_box := BoxShape3D.new()
-		floor_box.size = Vector3(7.8, 0.50, 11.2)
+		floor_box.size = fsz
 		floor_cs.shape = floor_box
-		floor_cs.position = Vector3(0.0, -0.03, 0.0)
+		floor_cs.position = fpos
 		floor_sb.add_child(floor_cs)
 		_model_root.add_child(floor_sb)
 		_solid_hull_bodies.append(floor_sb)
@@ -337,13 +374,17 @@ func load_ship_spec(spec: Dictionary) -> void:
 		_cabin_lights = Node3D.new()
 		_cabin_lights.name = "CabinLights"
 		add_child(_cabin_lights)
-		for lspec in [
+		var lspecs: Array = [
 			[Vector3(0.0, 2.5, -4.4), Color(0.32, 0.84, 1.0), 1.45, 9.0],
 			[Vector3(-1.5, 2.2, -1.0), Color(1.0, 0.72, 0.36), 1.65, 9.5],
 			[Vector3(2.6, 1.9, -2.3), Color(0.24, 0.92, 0.66), 1.35, 7.5],
 			[Vector3(2.6, 1.9, 2.2), Color(0.28, 0.84, 1.0), 1.65, 8.5],
 			[Vector3(-2.6, 2.0, 2.0), Color(1.0, 0.68, 0.28), 1.45, 8.0],
-		]:
+		] if is_hollow_yt else [
+			[Vector3(0.0, 2.1, -1.8), Color(0.32, 0.84, 1.0), 1.35, 7.5],
+			[Vector3(0.0, 2.0, 1.2), Color(1.0, 0.74, 0.38), 1.55, 8.5],
+		]
+		for lspec in lspecs:
 			var ol := OmniLight3D.new()
 			ol.position = lspec[0]
 			ol.light_color = lspec[1]
@@ -440,6 +481,12 @@ func toggle_coupled_mode() -> bool:
 	coupled_mode = not coupled_mode
 	GameEvents.toast_message.emit("Flight Assist: COUPLED (Stabilized)" if coupled_mode else "Flight Assist: DECOUPLED (Newtonian Drift)")
 	return coupled_mode
+
+
+func sync_autopilot_hold_pos() -> void:
+	_ap_hold_pos = global_position
+	_ap_hold_yaw = rotation.y
+	_ap_noise_t = 0.0
 
 
 func toggle_autopilot() -> bool:
@@ -540,12 +587,248 @@ func _build_cockpit_frame(style: String, is_hollow_yt: bool) -> void:
 
 func _sync_collision_mode() -> void:
 	var use_flight_col: bool = pilot_active
+	var is_cap_c: bool = bool(ship_spec.get("capital_class", false))
 	if _outer_col_shape != null:
-		_outer_col_shape.disabled = not use_flight_col
+		_outer_col_shape.disabled = (not use_flight_col) or (not _capital_flight_cols.is_empty())
+	for cfc in _capital_flight_cols:
+		if is_instance_valid(cfc):
+			cfc.disabled = not use_flight_col
 	collision_layer = (1 << 1) if use_flight_col else 0
 	for sb in _solid_hull_bodies:
 		if is_instance_valid(sb):
-			sb.collision_layer = 0 if use_flight_col else (1 << 0)
+			sb.collision_layer = 0 if (use_flight_col or (is_cap_c and _interior_deck_active)) else (1 << 0)
+	for ib in _capital_interior_bodies:
+		if is_instance_valid(ib):
+			ib.collision_layer = (1 << 0) if _interior_deck_active else 0
+
+
+func _build_capital_interior(spec: Dictionary) -> void:
+	var ipath: String = "res://assets/models/ships/ship_interior_capital.glb"
+	if not ResourceLoader.exists(ipath):
+		return
+	var ips := load(ipath) as PackedScene
+	if ips == null:
+		return
+	_capital_interior_root = Node3D.new()
+	_capital_interior_root.name = "CapitalInteriorDeck"
+	_capital_interior_root.position = spec.get("capital_interior_offset", Vector3.ZERO)
+	_capital_interior_root.visible = false
+	_capital_interior_root.set_meta("no_curve", true)
+	add_child(_capital_interior_root)
+
+	var deck_inst := ips.instantiate() as Node3D
+	deck_inst.set_meta("no_curve", true)
+	_capital_interior_root.add_child(deck_inst)
+
+	# Solid deck floor & containment walls so hero walks safely on board in orbit or atmosphere!
+	var col_sb := StaticBody3D.new()
+	col_sb.name = "CapitalInteriorFloorCol"
+	col_sb.collision_layer = 0
+	col_sb.collision_mask = 0
+	for box_spec in [
+		[Vector3(14.4, 0.5, 24.4), Vector3(0.0, -0.25, 0.0)],
+		[Vector3(0.5, 4.8, 24.4), Vector3(-7.0, 2.4, 0.0)],
+		[Vector3(0.5, 4.8, 24.4), Vector3(7.0, 2.4, 0.0)],
+		[Vector3(14.4, 4.8, 0.5), Vector3(0.0, 2.4, -11.7)],
+		[Vector3(14.4, 4.8, 0.5), Vector3(0.0, 2.4, 11.7)],
+	]:
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = box_spec[0]
+		cs.shape = bx
+		cs.position = box_spec[1]
+		col_sb.add_child(cs)
+	_capital_interior_root.add_child(col_sb)
+	_capital_interior_bodies.append(col_sb)
+
+	for lspec in [
+		[Vector3(0.0, 3.8, -7.8), Color(0.66, 0.88, 1.0), 2.2, 16.0],
+		[Vector3(0.0, 2.2, -5.8), Color(0.32, 0.86, 1.0), 1.8, 11.0],
+		[Vector3(-5.0, 2.8, -1.8), Color(1.0, 0.76, 0.36), 1.9, 11.0],
+		[Vector3(5.2, 2.8, -2.0), Color(0.28, 0.88, 1.0), 2.4, 12.0],
+		[Vector3(0.0, 3.6, 8.2), Color(1.0, 0.78, 0.42), 2.0, 14.0],
+	]:
+		var ol := OmniLight3D.new()
+		ol.position = lspec[0]
+		ol.light_color = lspec[1]
+		ol.light_energy = float(lspec[2])
+		ol.omni_range = float(lspec[3])
+		ol.shadow_enabled = false
+		_capital_interior_root.add_child(ol)
+
+
+func set_interior_deck_active(active: bool) -> void:
+	if _capital_interior_root == null:
+		_interior_deck_active = false
+		return
+	_interior_deck_active = active
+	_capital_interior_root.visible = active
+	if _model_root != null:
+		_model_root.visible = not active
+	_sync_collision_mode()
+
+
+func has_capital_interior() -> bool:
+	return _capital_interior_root != null
+
+
+func get_tk_mass_kg() -> float:
+	return float(ship_spec.get("mass_kg", 8500.0))
+
+
+func get_active_fire_count() -> int:
+	return _active_fires.size()
+
+
+func _clear_hull_fires() -> void:
+	for f in _active_fires:
+		var fn: Node = f.get("node", null)
+		if fn != null and is_instance_valid(fn):
+			fn.queue_free()
+	_active_fires.clear()
+
+
+func receive_projectile_hit(raw_damage: float, world_hit_pos: Vector3, calibre: String = "small_arms") -> Dictionary:
+	var is_cap: bool = bool(ship_spec.get("capital_class", false))
+	var is_med: bool = (not is_cap and max_hull > 220.0)
+	var dmg_mult: float = 1.0
+	var ign_chance: float = 0.0
+	var max_fires: int = 2
+	var fire_scale: float = 0.9
+
+	if is_cap:
+		max_fires = 6
+		fire_scale = 2.6
+		if calibre == "small_arms":
+			dmg_mult = 0.03
+			ign_chance = 0.0 if shields > 0.0 else 0.015
+		elif calibre == "fighter_laser":
+			dmg_mult = 0.85
+			ign_chance = 0.16
+		else:
+			dmg_mult = 1.15
+			ign_chance = 0.32
+	elif is_med:
+		max_fires = 3
+		fire_scale = 1.3
+		if calibre == "small_arms":
+			dmg_mult = 0.18
+			ign_chance = 0.09
+		elif calibre == "fighter_laser":
+			dmg_mult = 1.0
+			ign_chance = 0.24
+		else:
+			dmg_mult = 1.35
+			ign_chance = 0.36
+	else:
+		max_fires = 2
+		fire_scale = 0.9
+		if calibre == "small_arms":
+			dmg_mult = 0.35
+			ign_chance = 0.18
+		elif calibre == "fighter_laser":
+			dmg_mult = 1.0
+			ign_chance = 0.32
+		else:
+			dmg_mult = 1.6
+			ign_chance = 0.42
+
+	var eff_dmg: float = maxf(0.1, raw_damage * dmg_mult)
+	var shd_abs: float = minf(shields, eff_dmg)
+	shields -= shd_abs
+	var hull_dmg: float = eff_dmg - shd_abs
+	if hull_dmg > 0.0:
+		hull = maxf(0.0, hull - hull_dmg)
+	elif calibre != "small_arms" or not is_cap:
+		ign_chance *= 0.35
+
+	var ignited: bool = false
+	if _active_fires.size() < max_fires and randf() < ign_chance:
+		ignited = _ignite_fire_at(to_local(world_hit_pos), fire_scale)
+
+	if hull <= 0.0:
+		_trigger_catastrophic_destroy(world_hit_pos)
+	return {"effective_damage": eff_dmg, "hull_damage": hull_dmg, "ignited": ignited, "fire_count": _active_fires.size(), "destroyed": hull <= 0.0}
+
+
+func _ignite_fire_at(local_pos: Vector3, scale_mult: float) -> bool:
+	var fn: Node3D = VehicleCrashFX.spawn_local_fire_node(self, local_pos, scale_mult)
+	_active_fires.append({
+		"node": fn,
+		"local_pos": local_pos,
+		"scale": scale_mult,
+		"age": 0.0,
+		"extinguish_time": randf_range(4.5, 9.5),
+		"tick_timer": 1.5,
+	})
+	if pilot_active:
+		GameEvents.toast_message.emit("Hull fire detected! (%d active)" % _active_fires.size())
+	return true
+
+
+func _tick_hull_fires(delta: float) -> void:
+	if _active_fires.is_empty():
+		return
+	var is_cap: bool = bool(ship_spec.get("capital_class", false))
+	var max_fires: int = 6 if is_cap else (3 if max_hull > 220.0 else 2)
+	var burn_dps: float = 10.0 if is_cap else (4.5 if max_hull > 220.0 else 3.5)
+	var to_remove: Array[int] = []
+	var spread_spots: Array[Dictionary] = []
+
+	for i in _active_fires.size():
+		var f: Dictionary = _active_fires[i]
+		f["age"] = float(f["age"]) + delta
+		f["tick_timer"] = float(f["tick_timer"]) - delta
+		if float(f["tick_timer"]) <= 0.0:
+			f["tick_timer"] = 1.5
+			hull = maxf(0.0, hull - burn_dps)
+			if hull <= 0.0:
+				_trigger_catastrophic_destroy(global_position)
+				return
+		if float(f["age"]) >= float(f["extinguish_time"]):
+			var roll: float = randf()
+			if roll < 0.72:
+				# Most fires self-extinguish safely without blowing up the ship!
+				to_remove.append(i)
+			elif roll < 0.90:
+				# Smolders slightly longer
+				f["extinguish_time"] = float(f["age"]) + randf_range(3.0, 6.0)
+			else:
+				# Small chance to spread (or detonate critical hull if heavily damaged & multiple fires!)
+				f["extinguish_time"] = float(f["age"]) + randf_range(3.5, 6.5)
+				if _active_fires.size() + spread_spots.size() < max_fires:
+					var lp: Vector3 = (f["local_pos"] as Vector3) + Vector3(randf_range(-2.5, 2.5), randf_range(-0.6, 0.8), randf_range(-2.5, 2.5))
+					spread_spots.append({"pos": lp, "scale": float(f["scale"])})
+				if hull < max_hull * 0.35 and _active_fires.size() >= 2 and randf() < 0.12:
+					_trigger_catastrophic_destroy(global_position)
+					return
+
+	for ri in range(to_remove.size() - 1, -1, -1):
+		var idx: int = to_remove[ri]
+		var fn: Node = _active_fires[idx].get("node", null)
+		if fn != null and is_instance_valid(fn):
+			fn.queue_free()
+		_active_fires.remove_at(idx)
+	if not to_remove.is_empty() and _active_fires.is_empty() and pilot_active:
+		GameEvents.toast_message.emit("Hull fires extinguished")
+	for sp in spread_spots:
+		_ignite_fire_at(sp["pos"], float(sp["scale"]))
+
+
+func _trigger_catastrophic_destroy(hit_pos: Vector3) -> void:
+	_clear_hull_fires()
+	if is_inside_tree():
+		var parent_node: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else (get_tree().root if get_tree() != null else null)
+		if parent_node != null:
+			VehicleCrashFX.spawn_impact_vfx(parent_node, hit_pos, "catastrophic")
+			VehicleCrashFX.spawn_wreckage_breakup(parent_node, global_transform, velocity, Color(0.56, 0.54, 0.50), 1.8 if bool(ship_spec.get("capital_class", false)) else (1.35 if bool(ship_spec.get("walkable", false)) else 0.95))
+	if _model_root != null:
+		_model_root.visible = false
+	cruise_active = false
+	cruise_velocity = Vector3.ZERO
+	autopilot_enabled = false
+	velocity = Vector3.ZERO
+	ship_destroyed.emit()
 
 
 func set_parked_collision_state() -> void:
@@ -585,7 +868,7 @@ func enter_pilot_seat() -> void:
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if is_landed:
-		GameEvents.toast_message.emit("Systems ready — hold Space or W to lift off")
+		GameEvents.toast_message.emit("Systems ready — hold W to accelerate and lift off")
 
 
 func exit_pilot_seat() -> Dictionary:
@@ -642,7 +925,8 @@ func exit_pilot_seat() -> Dictionary:
 		_chase_cam.current = false
 	if _cockpit_frame != null:
 		_cockpit_frame.visible = false
-	var local_exit: Vector3 = Vector3(0.0, 0.48, -2.35) if is_walkable else Vector3(-4.2, 0.5, 0.5)
+	var cb_exit: Dictionary = ship_spec.get("cabin_bounds", {})
+	var local_exit: Vector3 = cb_exit.get("exit_local", Vector3(0.0, 0.48, -2.35) if is_walkable else Vector3(-4.2, 0.5, 0.5))
 	return {"ok": true, "reason": "", "exit_pos": global_transform * local_exit}
 
 
@@ -761,13 +1045,13 @@ func trigger_liftoff() -> void:
 	is_landed = false
 	_liftoff_grace = 0.85
 	gear_down = true
-	velocity.y = 14.0
-	throttle = maxf(throttle, 0.28)
+	velocity.y = 5.5
+	throttle = maxf(throttle, 0.25)
 	AudioDirector.play_sfx("jump_whoosh", -2.0, 0.04, 0.65)
 	if _engine_audio != null and _engine_audio.stream != null and not _engine_audio.playing and not DisplayServer.get_name().begins_with("headless"):
 		_engine_audio.play()
 	landed_changed.emit(false)
-	GameEvents.toast_message.emit("Liftoff — climb high for orbit or fly across Kessara")
+	GameEvents.toast_message.emit("Liftoff — hold W for gas, S to brake")
 
 
 func _check_touchdown() -> void:
@@ -860,6 +1144,7 @@ func _physics_process(delta: float) -> void:
 
 	var mults: Dictionary = power_router.get_multipliers()
 	shields = minf(max_shields, shields + 6.5 * float(mults["shd"]) * delta)
+	_tick_hull_fires(delta)
 
 	if remote_driven:
 		global_position = global_position.lerp(_remote_target_pos, 1.0 - exp(-10.0 * delta))
@@ -968,17 +1253,21 @@ func _physics_process(delta: float) -> void:
 			rotation.z = 0.0
 			velocity = Vector3.ZERO
 			if Input.is_action_pressed("move_forward"):
-				throttle = minf(1.0, throttle + 0.55 * delta)
+				throttle = minf(1.0, throttle + 0.85 * delta)
 			else:
-				throttle = maxf(0.0, throttle - 0.55 * delta)
-			if Input.is_action_pressed("jump") or throttle >= 0.22:
+				throttle = maxf(0.0, throttle - 1.4 * delta)
+			if throttle >= 0.25:
 				trigger_liftoff()
 		else:
-			# W/S strictly control forward throttle speed (0% to 100%) — ships never fly backwards!
-			if Input.is_action_pressed("move_forward"):
-				throttle = minf(1.0, throttle + 0.65 * delta)
-			if Input.is_action_pressed("move_back"):
-				throttle = maxf(0.0, throttle - 0.72 * delta)
+			# W/S act as a car-style GAS & BRAKE PEDAL (coasts down smoothly when released!)
+			var gas_held: bool = Input.is_action_pressed("move_forward")
+			var brake_held: bool = Input.is_action_pressed("move_back")
+			if gas_held:
+				throttle = minf(1.0, throttle + 1.35 * delta)
+			elif brake_held:
+				throttle = maxf(0.0, throttle - 2.6 * delta)
+			else:
+				throttle = move_toward(throttle, 0.0, 0.85 * delta)
 
 			# Consistent direct per-frame mouse steering (100% independent of FPS, ship class, or throttle!)
 			var use_roll_mode: bool = (GameSettings == null or GameSettings.flight_mouse_roll)
@@ -1065,10 +1354,11 @@ func _physics_process(delta: float) -> void:
 				_cam_shake = maxf(_cam_shake, _atmo_veil * (0.28 + _reentry_heat * 0.42))
 
 			var vtol_y: float = 0.0
-			if Input.is_action_pressed("jump"):
-				vtol_y = 38.0
-			elif Input.is_action_pressed("crouch"):
-				vtol_y = -28.0
+			if Input.is_action_pressed("crouch"):
+				vtol_y = -24.0
+			# Car-style active retro-braking when S brake pedal is held!
+			if brake_held and throttle <= 0.05:
+				velocity = velocity.move_toward(Vector3.ZERO, 38.0 * delta)
 
 			var fwd_spd: float = maxf(0.0, velocity.dot(fwd))
 			var flight_spd: float = maxf(fwd_spd, Vector2(velocity.x, velocity.z).length())
@@ -1139,6 +1429,15 @@ func _physics_process(delta: float) -> void:
 				var col: KinematicCollision3D = get_slide_collision(ci)
 				var cn: Vector3 = col.get_normal()
 				var impact_spd: float = maxf(0.0, -pre_vel.dot(cn))
+				var collider := col.get_collider() as Node
+				if collider != null and collider != self and (collider.has_method("apply_ship_collision") or collider.has_method("receive_projectile_hit")):
+					if _crash_cooldown <= 0.0 and impact_spd >= 6.0:
+						if collider.has_method("apply_ship_collision"):
+							collider.call("apply_ship_collision", impact_spd, col.get_position())
+						elif collider.has_method("receive_projectile_hit"):
+							collider.call("receive_projectile_hit", clampf(impact_spd * 3.5, 25.0, 220.0), col.get_position(), "heavy_cannon")
+						apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
+						break
 				var is_soft_ground: bool = (gear_down and cn.y > 0.65 and impact_spd < 10.5 and throttle <= 0.25)
 				if is_soft_ground:
 					continue
@@ -1331,17 +1630,23 @@ func _spawn_laser_bolt(origin: Vector3, dir: Vector3, dmg: float, is_heavy: bool
 	bolt.look_at(origin + dir, Vector3.UP)
 	bolt.rotate_object_local(Vector3.RIGHT, PI * 0.5)
 
-	var best_hit: AIStarfighter = null
-	var best_dist: float = 280.0
-	for node in get_tree().get_nodes_in_group("enemy_starfighters"):
-		var e := node as AIStarfighter
-		if e == null or e.is_dead:
+	var best_hit: Node3D = null
+	var best_dist: float = 340.0 if is_heavy else 280.0
+	var targets: Array = get_tree().get_nodes_in_group("targetable_ships")
+	if targets.is_empty():
+		targets = get_tree().get_nodes_in_group("enemy_starfighters")
+	for node in targets:
+		var e := node as Node3D
+		if e == null or e == self or not e.visible:
+			continue
+		if e.get("is_dead") == true:
 			continue
 		var rel: Vector3 = e.global_position - origin
 		var proj: float = rel.dot(dir)
 		if proj < 0.0 or proj > best_dist:
 			continue
-		if (rel - dir * proj).length() <= 7.8:
+		var hit_r: float = float(e.get("hit_radius")) if e.get("hit_radius") != null else 7.8
+		if (rel - dir * proj).length() <= hit_r:
 			best_dist = proj
 			best_hit = e
 	var end_p: Vector3 = origin + dir * (best_dist if best_hit != null else 260.0)
@@ -1350,7 +1655,11 @@ func _spawn_laser_bolt(origin: Vector3, dir: Vector3, dmg: float, is_heavy: bool
 	tw.tween_property(bolt, "global_position", end_p, maxf(0.06, best_dist / bolt_spd))
 	tw.tween_callback(func() -> void:
 		if best_hit != null and is_instance_valid(best_hit):
-			best_hit.apply_damage(dmg)
+			var cal: String = "heavy_cannon" if is_heavy else "fighter_laser"
+			if best_hit.has_method("receive_projectile_hit"):
+				best_hit.call("receive_projectile_hit", dmg, end_p, cal)
+			elif best_hit.has_method("apply_damage"):
+				best_hit.call("apply_damage", dmg)
 			GameEvents.hit_confirmed.emit(false)
 		bolt.queue_free())
 
@@ -1382,9 +1691,13 @@ func fire_torpedo() -> void:
 		var tw := torp.create_tween()
 		tw.tween_property(torp, "global_position", tgt.global_position, 0.55)
 		tw.tween_callback(func() -> void:
-			if tgt is AIStarfighter and is_instance_valid(tgt):
-				(tgt as AIStarfighter).apply_damage(110.0)
-				GameEvents.hit_confirmed.emit(true)
+			if is_instance_valid(tgt):
+				if tgt.has_method("receive_projectile_hit"):
+					tgt.call("receive_projectile_hit", 110.0, tgt.global_position, "heavy_cannon")
+					GameEvents.hit_confirmed.emit(true)
+				elif tgt is AIStarfighter:
+					(tgt as AIStarfighter).apply_damage(110.0)
+					GameEvents.hit_confirmed.emit(true)
 			torp.queue_free())
 	else:
 		GameEvents.toast_message.emit("Torpedo fired (no target lock)")
@@ -1422,6 +1735,7 @@ func _emit_telemetry() -> void:
 		"max_hull": max_hull,
 		"shields": shields,
 		"max_shields": max_shields,
+		"fire_count": _active_fires.size(),
 		"torpedoes": torpedoes,
 		"power_mode": power_router.get_label(),
 		"heading_deg": heading_deg,

@@ -165,6 +165,86 @@ const TEMPLATES: Dictionary = {
 				]},
 			],
 		},
+		{
+			"id": "tie_ln",
+			"name": "TIE/ln Fighter",
+			"req_level": 1,
+			"model_path": "res://assets/models/ships/ship_tie_ln.glb",
+			"base_hull": 120.0,
+			"base_shields": 40.0,
+			"base_speed": 68.0,
+			"base_cost": {"durasteel": 6, "circuits": 3},
+			"hardpoints": [
+				{"slot": "thrusters", "label": "Thrusters", "pos": Vector3(0.0, 0.2, 2.5), "normal": Vector3(0, 0, 1), "options": [
+					{"id": "std", "label": "Twin ion engine", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
+					{"id": "twin_ion", "label": "Tuned ion core", "req_level": 3, "style": "thruster_pod", "cost": {"tibanna": 2}, "speed_bonus": 12.0},
+				]},
+			],
+		},
+		{
+			"id": "delta7",
+			"name": "Delta-7 Aethersprite",
+			"req_level": 3,
+			"model_path": "res://assets/models/ships/ship_delta7.glb",
+			"base_hull": 140.0,
+			"base_shields": 110.0,
+			"base_speed": 80.0,
+			"base_cost": {"durasteel": 8, "circuits": 5},
+			"hardpoints": [
+				{"slot": "utility", "label": "Astromech socket", "pos": Vector3(-0.8, 0.9, -0.4), "normal": Vector3(0, 1, 0), "options": [
+					{"id": "std", "label": "Stock socket", "req_level": 1, "style": "none", "cost": {}, "shields_bonus": 0.0},
+					{"id": "shield_dome", "label": "Jedi deflector boost", "req_level": 5, "style": "shield_dome", "cost": {"kyber": 1}, "shields_bonus": 80.0},
+				]},
+			],
+		},
+		{
+			"id": "firespray",
+			"name": "Firespray Patrol Craft",
+			"req_level": 5,
+			"model_path": "res://assets/models/ships/ship_firespray.glb",
+			"base_hull": 340.0,
+			"base_shields": 240.0,
+			"base_speed": 56.0,
+			"base_cost": {"durasteel": 14, "circuits": 6, "tibanna": 2},
+			"hardpoints": [
+				{"slot": "hull", "label": "Armor skirt", "pos": Vector3(-3.2, 1.5, 0.0), "normal": Vector3(-1, 0, 0), "options": [
+					{"id": "std", "label": "Patrol plating", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
+					{"id": "beskar_plate", "label": "Beskar hull plating", "req_level": 7, "style": "armor_plate", "cost": {"beskar": 3}, "hull_bonus": 120.0},
+				]},
+			],
+		},
+		{
+			"id": "uwing",
+			"name": "UT-60D U-Wing",
+			"req_level": 4,
+			"model_path": "res://assets/models/ships/ship_uwing.glb",
+			"base_hull": 310.0,
+			"base_shields": 210.0,
+			"base_speed": 60.0,
+			"base_cost": {"durasteel": 12, "circuits": 5},
+			"hardpoints": [
+				{"slot": "utility", "label": "Roof mount", "pos": Vector3(0.0, 3.3, 0.0), "normal": Vector3(0, 1, 0), "options": [
+					{"id": "std", "label": "Stock mount", "req_level": 1, "style": "none", "cost": {}, "shields_bonus": 0.0},
+					{"id": "dorsal_turret", "label": "Heavy door turret", "req_level": 5, "style": "turret_pod", "cost": {"durasteel": 4, "circuits": 2}, "has_turret": true},
+				]},
+			],
+		},
+		{
+			"id": "wildspace_custom",
+			"name": "Wild Space Outrigger",
+			"req_level": 3,
+			"model_path": "res://assets/models/ships/ship_wildspace_custom.glb",
+			"base_hull": 290.0,
+			"base_shields": 200.0,
+			"base_speed": 62.0,
+			"base_cost": {"durasteel": 11, "circuits": 5},
+			"hardpoints": [
+				{"slot": "thrusters", "label": "Outrigger drives", "pos": Vector3(0.0, 1.5, 4.2), "normal": Vector3(0, 0, 1), "options": [
+					{"id": "std", "label": "Stock twin drives", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
+					{"id": "twin_ion", "label": "Smuggler boosters", "req_level": 4, "style": "thruster_pod_amber", "cost": {"tibanna": 2}, "speed_bonus": 14.0},
+				]},
+			],
+		},
 	],
 	"vehicle": [
 		{
@@ -210,6 +290,20 @@ const TEMPLATES: Dictionary = {
 				{"slot": "chassis", "label": "Front guard", "pos": Vector3(0.0, 0.40, -1.75), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Chrome nose", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
 					{"id": "crash_bumper", "label": "Reinforced crash bumper", "req_level": 4, "style": "armor_plate", "cost": {"beskar": 1, "durasteel": 2}, "hull_bonus": 75.0},
+				]},
+			],
+		},
+		{
+			"id": "repulsor_skiff",
+			"name": "Armored Repulsor Skiff",
+			"req_level": 6,
+			"base_speed": 22.0,
+			"base_hull": 240.0,
+			"base_cost": {"durasteel": 12, "circuits": 4},
+			"hardpoints": [
+				{"slot": "chassis", "label": "Deck armor", "pos": Vector3(0.0, 0.55, -2.2), "normal": Vector3(0, 0, -1), "options": [
+					{"id": "std", "label": "Standard skiff hull", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
+					{"id": "crash_bumper", "label": "Heavy ramming prow", "req_level": 7, "style": "armor_plate", "cost": {"beskar": 2}, "hull_bonus": 110.0},
 				]},
 			],
 		},
@@ -296,7 +390,7 @@ const TEMPLATES: Dictionary = {
 	"droid": [
 		{
 			"id": "bd7_unit",
-			"name": "BD-7 Companion Droid",
+			"name": "R4 Astromech Droid",
 			"req_level": 3,
 			"base_scan": 16.0,
 			"base_cost": {"durasteel": 4, "circuits": 3},
@@ -308,6 +402,19 @@ const TEMPLATES: Dictionary = {
 				{"slot": "defense", "label": "Defense pod", "pos": Vector3(-0.18, 0.12, 0.0), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "none", "label": "Unarmed", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
 					{"id": "stun_turret", "label": "Stun zapper pod", "req_level": 5, "style": "barrel_ext", "cost": {"circuits": 2, "tibanna": 1}, "dps": 16.0},
+				]},
+			],
+		},
+		{
+			"id": "gonk_unit",
+			"name": "GNK-7 Power Droid",
+			"req_level": 2,
+			"base_scan": 10.0,
+			"base_cost": {"durasteel": 5, "circuits": 2},
+			"hardpoints": [
+				{"slot": "defense", "label": "Power bank", "pos": Vector3(0.0, 0.25, 0.18), "normal": Vector3(0, 0, 1), "options": [
+					{"id": "std", "label": "Standard generator", "req_level": 1, "style": "none", "cost": {}, "scan_bonus": 0.0},
+					{"id": "ore_scanner", "label": "Relay capacitor", "req_level": 4, "style": "core_amber", "cost": {"circuits": 2}, "scan_bonus": 8.0},
 				]},
 			],
 		},
@@ -415,72 +522,70 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 		if mpath != "" and ResourceLoader.exists(mpath):
 			var ps := load(mpath) as PackedScene
 			if ps != null:
-				root.add_child(ps.instantiate())
+				var inst := ps.instantiate() as Node3D
+				inst.name = "GLB_Ship_" + template_id
+				root.add_child(inst)
 				return root
 	elif category == "weapon":
 		if template_id == "exile_saber":
-			_pbox(root, Vector3(0.055, 0.36, 0.055), Vector3(0, 0, 0), metal)
-			_pbox(root, Vector3(0.068, 0.14, 0.068), Vector3(0, -0.09, 0), dark)
-			_pbox(root, Vector3(0.088, 0.045, 0.088), Vector3(0, 0.17, 0), accent)
-			_pbox(root, Vector3(0.028, 0.80, 0.028), Vector3(0, 0.59, 0), glow)
-		elif template_id == "e11s_carbine":
-			_pbox(root, Vector3(0.065, 0.11, 0.68), Vector3(0, 0.04, -0.22), dark)
-			_pbox(root, Vector3(0.048, 0.048, 0.34), Vector3(0, 0.05, -0.58), metal)
-			_pbox(root, Vector3(0.09, 0.045, 0.14), Vector3(-0.075, 0.04, -0.14), metal)
-			_pbox(root, Vector3(0.045, 0.16, 0.28), Vector3(0, -0.01, 0.24), dark)
-			_pbox(root, Vector3(0.05, 0.19, 0.07), Vector3(0, -0.10, 0.02), accent)
-			_pbox(root, Vector3(0.07, 0.04, 0.26), Vector3(0, 0.105, -0.10), accent)
+			var sp := "res://assets/models/weapons/lightsaber_hilt.glb"
+			if ResourceLoader.exists(sp):
+				var ps := load(sp) as PackedScene
+				if ps != null:
+					var h_inst := ps.instantiate() as Node3D
+					h_inst.name = "GLB_LightsaberHilt"
+					root.add_child(h_inst)
+					_pbox(root, Vector3(0.024, 0.78, 0.024), Vector3(0, 0.56, 0), glow)
+					return root
 		else:
-			_pbox(root, Vector3(0.06, 0.10, 0.36), Vector3(0, 0.04, -0.08), metal)
-			_pbox(root, Vector3(0.048, 0.048, 0.22), Vector3(0, 0.045, -0.30), dark)
-			_pbox(root, Vector3(0.068, 0.068, 0.04), Vector3(0, 0.045, -0.40), accent)
-			_pbox(root, Vector3(0.05, 0.18, 0.08), Vector3(0, -0.10, 0.06), dark)
-			_pbox(root, Vector3(0.07, 0.05, 0.14), Vector3(0, 0.09, -0.04), accent)
+			var bp := "res://assets/models/weapons/blaster_frontier.glb"
+			if ResourceLoader.exists(bp):
+				var ps := load(bp) as PackedScene
+				if ps != null:
+					var b_inst := ps.instantiate() as Node3D
+					b_inst.name = "GLB_Blaster_" + template_id
+					b_inst.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+					if template_id == "e11s_carbine":
+						b_inst.scale = Vector3(1.05, 1.48, 1.05)
+					root.add_child(b_inst)
+					return root
 	elif category == "vehicle":
-		var hv := HoverVehicle.new()
-		root.add_child(hv._build_hull_visual(template_id))
-		hv.free()
+		var vspec: Dictionary = VehicleCatalog.get_spec(template_id)
+		var vpath: String = str(vspec.get("model_path", ""))
+		if vpath != "" and ResourceLoader.exists(vpath):
+			var ps := load(vpath) as PackedScene
+			if ps != null:
+				var v_inst := ps.instantiate() as Node3D
+				v_inst.name = "GLB_Vehicle_" + template_id
+				root.add_child(v_inst)
+				return root
 	elif category == "armor":
-		if template_id == "beskar_exo":
-			var beskar := metal.duplicate() as StandardMaterial3D
-			beskar.albedo_color = Color(0.68, 0.72, 0.78)
-			beskar.metallic = 0.88
-			beskar.roughness = 0.24
-			_pbox(root, Vector3(0.50, 0.56, 0.30), Vector3(0, 0.08, 0), beskar)
-			_pbox(root, Vector3(0.18, 0.22, 0.05), Vector3(0, 0.16, -0.17), accent)
-			for sx in [-0.34, 0.34]:
-				_pbox(root, Vector3(0.20, 0.24, 0.28), Vector3(sx, 0.24, 0), beskar)
-			_pbox(root, Vector3(0.52, 0.12, 0.32), Vector3(0, -0.16, 0), dark)
-		else:
-			_pbox(root, Vector3(0.44, 0.50, 0.24), Vector3(0, 0.08, 0), accent)
-			_pbox(root, Vector3(0.48, 0.10, 0.28), Vector3(0, -0.14, 0), dark)
-			_pbox(root, Vector3(0.28, 0.14, 0.05), Vector3(0, 0.16, -0.14), metal)
-			_pbox(root, Vector3(0.18, 0.08, 0.26), Vector3(-0.24, 0.28, 0), metal)
+		var apath: String = "res://assets/models/weapons/armor_beskar.glb" if template_id == "beskar_exo" else "res://assets/models/weapons/armor_frontier.glb"
+		if ResourceLoader.exists(apath):
+			var ps := load(apath) as PackedScene
+			if ps != null:
+				var a_inst := ps.instantiate() as Node3D
+				a_inst.name = "GLB_Armor_" + template_id
+				root.add_child(a_inst)
+				return root
 	elif category == "helmet":
-		if template_id == "mando_tvisor":
-			var beskar_h := metal.duplicate() as StandardMaterial3D
-			beskar_h.albedo_color = Color(0.66, 0.70, 0.76)
-			beskar_h.metallic = 0.88
-			beskar_h.roughness = 0.24
-			var dome := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = 0.19; sph.height = 0.34; sph.material = beskar_h
-			dome.mesh = sph; dome.position = Vector3(0, 0.10, 0)
-			root.add_child(dome)
-			_pbox(root, Vector3(0.32, 0.22, 0.32), Vector3(0, 0.00, 0), beskar_h)
-			_pbox(root, Vector3(0.24, 0.055, 0.04), Vector3(0, 0.05, -0.16), dark)
-			_pbox(root, Vector3(0.055, 0.16, 0.04), Vector3(0, -0.04, -0.16), dark)
-			for sx in [-0.175, 0.175]:
-				_pbox(root, Vector3(0.04, 0.12, 0.08), Vector3(sx, 0.05, 0.0), accent)
-		else:
-			_pbox(root, Vector3(0.28, 0.28, 0.30), Vector3(0, 0.06, 0), accent)
-			_pbox(root, Vector3(0.30, 0.05, 0.12), Vector3(0, 0.18, -0.15), dark)
-			_pbox(root, Vector3(0.24, 0.08, 0.04), Vector3(0, 0.07, -0.16), glow)
-			_pbox(root, Vector3(0.30, 0.06, 0.28), Vector3(0, -0.06, 0.0), metal)
+		var hpath: String = "res://assets/models/weapons/helmet_mando.glb" if template_id == "mando_tvisor" else "res://assets/models/weapons/helmet_scout.glb"
+		if ResourceLoader.exists(hpath):
+			var ps := load(hpath) as PackedScene
+			if ps != null:
+				var hl_inst := ps.instantiate() as Node3D
+				hl_inst.name = "GLB_Helmet_" + template_id
+				root.add_child(hl_inst)
+				return root
 	else:
-		_pbox(root, Vector3(0.28, 0.18, 0.22), Vector3(0, 0.0, 0), metal)
-		_pbox(root, Vector3(0.34, 0.14, 0.20), Vector3(0, 0.16, -0.02), accent)
-		_pbox(root, Vector3(0.08, 0.08, 0.06), Vector3(0.09, 0.16, -0.12), glow)
+		var dpath: String = "res://assets/models/characters/droid_gonk.glb" if template_id == "gonk_unit" else "res://assets/models/characters/droid_astromech.glb"
+		if ResourceLoader.exists(dpath):
+			var ps := load(dpath) as PackedScene
+			if ps != null:
+				var d_inst := ps.instantiate() as Node3D
+				d_inst.name = "GLB_Droid_" + template_id
+				root.add_child(d_inst)
+				return root
 	return root
 
 
