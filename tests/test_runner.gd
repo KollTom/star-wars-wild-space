@@ -120,6 +120,7 @@ func run_all() -> void:
 		"test_batch7_fixes_and_features",
 		"test_batch8_and_m65",
 		"test_batch9_ui_audio_and_gameplay",
+		"test_batch10_polish_and_fixes",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -3724,7 +3725,7 @@ func test_batch9_ui_audio_and_gameplay() -> bool:
 	assert_true(not all_lbls.contains("127.0.0.1"), "MainMenu removed server IP")
 	assert_true(not all_lbls.contains(" | Ready"), "MainMenu removed 'Ready'")
 	assert_true(mm.find_child("PlaySoloButton", true, false) != null, "MainMenu has single PlaySoloButton")
-	assert_true(mm.find_child("CharacterMenuButton", true, false) != null, "MainMenu has CharacterMenuButton")
+	assert_true(mm.find_child("TopRightCharacterButton", true, false) != null, "MainMenu has TopRightCharacterButton")
 	assert_true(mm.find_child("MainMenuQuitButton", true, false) != null, "MainMenu has Quit button")
 	var book: Control = mm.find_child("FieldManualOverlay", true, false) as Control
 	assert_true(book != null and book.has_method("next_page"), "FieldManualBook open-book manual mounted")
@@ -3786,6 +3787,114 @@ func test_batch9_ui_audio_and_gameplay() -> bool:
 			has_quit_f = true
 	assert_true(not has_quit_f, "FlightPauseMenu removed Quit button")
 	fhud.queue_free()
+
+	await process_frame
+	return true
+
+
+func test_batch10_polish_and_fixes() -> bool:
+	print("-- test_batch10_polish_and_fixes --")
+	# 1. Kessara & Virelia real vista concept art replace sky-only slides
+	var ls_scr := load("res://scripts/ui/loading_screen.gd") as GDScript
+	var slides: PackedStringArray = ls_scr.get("SLIDE_PATHS")
+	assert_true(slides.has("res://assets/textures/ui/loading/slide_kessara_vista.jpg"), "LoadingScreen uses Kessara concept vista")
+	assert_true(slides.has("res://assets/textures/ui/loading/slide_virelia_vista.jpg"), "LoadingScreen uses Virelia concept vista")
+	assert_true(ResourceLoader.exists("res://assets/textures/ui/loading/slide_kessara_vista.jpg"), "slide_kessara_vista.jpg exists")
+	assert_true(ResourceLoader.exists("res://assets/textures/ui/loading/slide_virelia_vista.jpg"), "slide_virelia_vista.jpg exists")
+
+	# 2. MainMenuUI: top-right Character button (bigger), no center Character button, Select (not Play solo), Delete w/ strict confirm, beginner creator
+	var mm_scr := load("res://scripts/ui/main_menu.gd") as GDScript
+	var mm: Control = mm_scr.new()
+	root.add_child(mm)
+	await process_frame
+	assert_true(mm.find_child("CharacterMenuButton", true, false) == null, "center Character button removed from hub")
+	var tr_btn: Button = mm.find_child("TopRightCharacterButton", true, false) as Button
+	assert_true(tr_btn != null and tr_btn.size.x >= 260.0, "bigger TopRightCharacterButton opens hero selection")
+	var sel_btn: Button = mm.find_child("SelectHeroButton", true, false) as Button
+	assert_true(sel_btn != null and sel_btn.text == "Select", "roster uses 'Select' button instead of direct Play solo")
+	assert_true(mm.find_child("DeleteHeroButton", true, false) != null, "roster includes Delete hero button")
+	assert_true(mm.find_child("DeleteHeroConfirmOverlay", true, false) != null, "strict delete confirmation modal exists")
+	var c_lbls: String = ""
+	for n in mm.find_children("*", "Label", true, false):
+		c_lbls += " | " + (n as Label).text
+	assert_true(c_lbls.contains("Choose a starter character"), "beginner-friendly starter character title present")
+	mm.queue_free()
+
+	# 3. AccountStore soft-delete & recovery
+	var store_scr := load("res://scripts/server/account_store.gd") as GDScript
+	var tmp_p: String = "user://test_b10_store.json"
+	if FileAccess.file_exists(tmp_p):
+		DirAccess.remove_absolute(tmp_p)
+	var st = store_scr.new(tmp_p)
+	st.authenticate("b10_user", "b10_pass")
+	var ch: Dictionary = st.create_locked_hero("b10_user", "RecoverMe", "Force Exile", "cobalt")
+	var hid: String = str((ch["hero"] as Dictionary)["hero_id"])
+	var del_res: Dictionary = st.soft_delete_hero("b10_user", hid)
+	assert_true(bool(del_res.get("ok", false)), "soft_delete_hero succeeds")
+	var arch_p: String = str(del_res.get("archive_path", ""))
+	assert_true(FileAccess.file_exists(arch_p), "deleted hero archived to user://deleted_heroes/")
+	assert_eq((st.get_heroes("b10_user") as Array).size(), 0, "hero removed from active roster after soft-delete")
+	var rest_res: Dictionary = st.restore_deleted_hero(arch_p)
+	assert_true(bool(rest_res.get("ok", false)), "restore_deleted_hero recovers archived hero")
+	assert_eq((st.get_heroes("b10_user") as Array).size(), 1, "hero restored cleanly into active roster")
+	if FileAccess.file_exists(tmp_p):
+		DirAccess.remove_absolute(tmp_p)
+
+	# 4. Hand-drawn DialogueBoxUI opens, steps, closes
+	var db_scr := load("res://scripts/ui/dialogue_box_ui.gd") as GDScript
+	var db: Control = db_scr.new()
+	root.add_child(db)
+	await process_frame
+	db.call("open_dialogue", "Barkeep Vex", "Cantina Barkeep", PackedStringArray(["Line 1", "Line 2"]))
+	assert_true(bool(db.call("is_open")), "DialogueBoxUI opens cleanly")
+	db.call("advance")  # finishes reveal
+	db.call("advance")  # advances to Line 2
+	db.call("advance")  # finishes reveal
+	db.call("advance")  # closes
+	assert_true(not bool(db.call("is_open")), "DialogueBoxUI closes after final line")
+	db.queue_free()
+
+	# 5. HUD bottom-left vitals & bottom-right CreditsPlaque
+	var hud_scr := load("res://scripts/ui/hud.gd") as GDScript
+	var hud: CanvasLayer = hud_scr.new()
+	root.add_child(hud)
+	await process_frame
+	var cr_lbl: Label = hud.find_child("CreditsAmountLabel", true, false) as Label
+	assert_true(cr_lbl != null, "WildSpaceHUD has CreditsAmountLabel")
+	var ge := root.get_node_or_null("GameEvents")
+	assert_true(ge != null and ge.has_signal("dialogue_requested"), "GameEvents has dialogue_requested signal")
+	if ge != null:
+		ge.resources_changed.emit({}, 742)
+	assert_eq(cr_lbl.text, "742 cr", "CreditsPlaque updates live on resources_changed")
+	hud.queue_free()
+
+	# 6. Anti-XP farming & longer loot/enemy respawns
+	var bv_f := FileAccess.open("res://scripts/ui/bounty_vendor_ui.gd", FileAccess.READ)
+	var bv_txt: String = bv_f.get_as_text() if bv_f != null else ""
+	if bv_f != null:
+		bv_f.close()
+	assert_true(bv_txt.contains("lore_holocron_kessara"), "Curio Stall Holocron XP is one-time only")
+	var sc_scr := load("res://scripts/worlds/salvage_crate.gd") as GDScript
+	var sc_tmp = sc_scr.new()
+	assert_true(float(sc_tmp.get("respawn_delay")) >= 180.0, "SalvageCrate respawn >= 180s")
+	sc_tmp.free()
+	var fn_scr := load("res://scripts/npcs/frontier_npc.gd") as GDScript
+	var fn_tmp = fn_scr.new()
+	assert_true(float(fn_tmp.get("respawn_delay")) >= 60.0, "FrontierNPC respawn >= 60s")
+	fn_tmp.free()
+
+	# 7. Crash death shows Defeated screen & conditional 3D jetpack mesh
+	var mv_f := FileAccess.open("res://scripts/worlds/mos_vespera.gd", FileAccess.READ)
+	var mv_txt: String = mv_f.get_as_text() if mv_f != null else ""
+	if mv_f != null:
+		mv_f.close()
+	assert_true(mv_txt.contains("if _hero != null and not _hero.is_downed and (was_seated or was_aboard):"), "ship recovery respects downed Defeated state")
+	assert_true(mv_txt.contains("_barkeep_cd"), "barkeep has cooldown anti-spam")
+	var hc_f := FileAccess.open("res://scripts/player/hero_controller.gd", FileAccess.READ)
+	var hc_txt: String = hc_f.get_as_text() if hc_f != null else ""
+	if hc_f != null:
+		hc_f.close()
+	assert_true(hc_txt.contains("func _sync_jetpack_visual()"), "hero_controller gates 3D jetpack mesh on armor gadget")
 
 	await process_frame
 	return true

@@ -12,9 +12,9 @@ const LOADING_SCENE_PATH := "res://scenes/ui/loading_screen.tscn"
 const DEFAULT_TARGET_SCENE := "res://scenes/worlds/kessara/mos_vespera.tscn"
 
 const SLIDE_PATHS: PackedStringArray = [
+	"res://assets/textures/ui/loading/slide_kessara_vista.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_vista.jpg",
 	"res://assets/textures/ui/loading/slide_ignis_citadel.jpg",
-	"res://assets/textures/ui/loading/slide_kessara_twilight.png",
-	"res://assets/textures/ui/loading/slide_virelia_sanctuary.png",
 	"res://assets/textures/ui/loading/slide_ignis_volcanic.png",
 ]
 

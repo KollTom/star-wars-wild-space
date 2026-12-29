@@ -137,8 +137,8 @@ func _explode() -> void:
 		else:
 			GameEvents.toast_message.emit("TIE destroyed · +90 XP · +40 cr")
 
-	# Respawn after 14s so dogfight stays lively
-	get_tree().create_timer(14.0).timeout.connect(func() -> void:
+	# Respawn after 75s so enemies don't immediately pop back into cleared zones
+	get_tree().create_timer(75.0).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			hull = max_hull
 			shields = max_shields

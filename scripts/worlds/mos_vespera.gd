@@ -167,6 +167,8 @@ var _sync_objects: Dictionary[String, Node3D] = {}
 var _vaporator_positions: Array[Vector3] = []
 var _vaporator_cds: Array[float] = []
 var _near_vap_idx: int = -1
+var _barkeep_cd: float = 0.0
+var _near_npc_talk: FrontierNPC
 var _stars_mesh: MultiMeshInstance3D
 var _distant_planet_mesh: MeshInstance3D
 var _distant_planet_atmo: MeshInstance3D
@@ -2431,21 +2433,31 @@ func _close_surface_map() -> void:
 
 
 func _on_ship_destroyed() -> void:
+	var was_seated: bool = (_player_mode in ["pilot", "turret"])
+	var was_aboard: bool = _hero_aboard_ship
 	_force_release_all_ships()
-	GameEvents.toast_message.emit("Ship destroyed — recovered at Mos Vespera Shipyard")
-	get_tree().create_timer(1.6).timeout.connect(func() -> void:
-		if not is_instance_valid(self):
-			return
-		var was_seated: bool = (_player_mode in ["pilot", "turret"])
-		var was_aboard: bool = _hero_aboard_ship
-		if was_seated:
-			if _player_mode == "turret" and _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
-				_active_ship.turrets[_active_turret_idx].set_active(false)
-			_player_mode = "foot"
-			_active_turret_idx = -1
+	if was_seated or was_aboard:
+		if _player_mode == "turret" and _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
+			_active_ship.turrets[_active_turret_idx].set_active(false)
+		_player_mode = "foot"
+		_active_turret_idx = -1
+		if _flight_hud != null:
 			_flight_hud.visible = false
 			_flight_hud.set_camera_override(null)
+		if _hud != null:
 			_hud.visible = true
+		if _hero != null:
+			_hero.visible = true
+			_hero.set_physics_process(true)
+			_hero.set_ship_gravity_frame(null)
+			_hero.sync_camera_preference()
+			if not _hero.is_downed and _hero.health != null:
+				_hero.health.invulnerable = false
+				_hero.health.take_damage(999.0, true, _hero.global_position, "crash")
+	GameEvents.toast_message.emit("Ship destroyed — recovered at Mos Vespera Shipyard")
+	get_tree().create_timer(1.8).timeout.connect(func() -> void:
+		if not is_instance_valid(self):
+			return
 		_current_system_planet = "kessara"
 		_switch_active_planet_surface("kessara")
 		_distant_planet_mesh.visible = false
@@ -2454,7 +2466,8 @@ func _on_ship_destroyed() -> void:
 		if _hero != null:
 			_hero.set_ship_gravity_frame(null)
 		_spawn_active_ship(_selected_ship_id)
-		if was_seated or was_aboard or (_hero != null and _hero.is_downed):
+		# Keep the Defeated screen & clickable Respawn button intact if the pilot died in the crash!
+		if _hero != null and not _hero.is_downed and (was_seated or was_aboard):
 			_hero.respawn_at_start(Vector3(17.5, 0.25, 10.5))
 			_hero.sync_camera_preference())
 
@@ -3124,6 +3137,9 @@ func _process(delta: float) -> void:
 			try_cand.call("r4_ping", "Talk to R4-K7 (Ore & Enemy Ping)", hpos.distance_to(fn.global_position), 2.6)
 		elif fn.role == FrontierNPC.Role.GONK_DROID:
 			try_cand.call("gonk_charge", "Recharge at GNK-7 (Full Fuel & Stamina)", hpos.distance_to(fn.global_position), 2.6)
+		elif fn.role == FrontierNPC.Role.CITIZEN_PATROL or fn.role == FrontierNPC.Role.CANTINA_PATRON:
+			if try_cand.call("npc_talk", "Talk to %s" % fn.display_name, hpos.distance_to(fn.global_position), 2.6):
+				_near_npc_talk = fn
 
 	for psh_c in _get_player_ships():
 		var p_walk: bool = bool(psh_c.ship_spec.get("walkable", false))
@@ -3349,21 +3365,45 @@ func _unhandled_input(event: InputEvent) -> void:
 					_open_m5_modal(_bv_ui)
 					_bv_ui.open_curio_stall(_hero)
 			"barkeep":
-				if _hero != null and _hero.health != null:
-					_hero.health.heal(35.0)
-					GameEvents.toast_message.emit("Barkeep: 'Stay sharp out past the gorge.' (+35 HP)")
+				var now_bk: float = Time.get_unix_time_from_system()
+				if now_bk >= _barkeep_cd:
+					_barkeep_cd = now_bk + 30.0
+					if _hero != null and _hero.health != null:
+						_hero.health.heal(35.0)
+					GameEvents.dialogue_requested.emit("Barkeep Vex", "Cantina Barkeep", PackedStringArray([
+						"On the house, friend — spiced blue milk to patch you up (+35 HP).",
+						"Stay sharp out past the gorge. Raiders have been hitting the vaporators at dusk.",
+					]))
+				else:
+					GameEvents.dialogue_requested.emit("Barkeep Vex", "Cantina Barkeep", PackedStringArray([
+						"Easy there, pilot — the next fresh pour won't be ready for another moment.",
+						"Try the Sabacc table if you're looking to pass the time.",
+					]))
 			"vaporator":
 				if _near_vap_idx >= 0 and _near_vap_idx < _vaporator_cds.size():
-					_vaporator_cds[_near_vap_idx] = 45.0
-					_hero.grant_reward(15, 22, {"durasteel": 1}, "vaporator")
+					_vaporator_cds[_near_vap_idx] = 180.0
+					_hero.grant_reward(0, 22, {"durasteel": 1}, "vaporator")
 					GameEvents.toast_message.emit("Condensed coolant harvested (+22 cr, +1 Durasteel)")
 			"r4_ping":
 				GameEvents.sensor_pulse_triggered.emit(_hero.global_position, 45.0)
-				GameEvents.toast_message.emit("R4-K7: *Bleep-boop!* Area threats & salvage scanned!")
+				GameEvents.dialogue_requested.emit("R4-K7", "Astromech Scout", PackedStringArray([
+					"*Bleep-bloop-whir!* Short-range scanner sweep complete.",
+					"All nearby ore outcrops, salvage crates, and hostile signals are marked on your HUD.",
+				]))
 			"gonk_charge":
 				_hero.stamina = _hero.max_stamina
 				_hero.jetpack_fuel = _hero.max_jetpack_fuel
-				GameEvents.toast_message.emit("GNK-7: *Gonk!* Jetpack & stamina fully recharged!")
+				GameEvents.dialogue_requested.emit("GNK-7", "Power Droid", PackedStringArray([
+					"*Gonk. Gonk.* Auxiliary cells topped off.",
+					"Stamina and jetpack fuel reserves restored to full.",
+				]))
+			"npc_talk":
+				if _near_npc_talk != null and is_instance_valid(_near_npc_talk):
+					var nm: String = _near_npc_talk.display_name
+					GameEvents.dialogue_requested.emit(nm, _current_system_planet.capitalize() + " Local", PackedStringArray([
+						"Quiet shift so far, traveler. Keep your blaster clear past the town rim.",
+						"If you need gear or ship parts, press B to open the Blueprint Studio.",
+					]))
 			"house_locker":
 				if _near_house_node != null and is_instance_valid(_near_house_node):
 					var kind: String = str(_near_house_node.get_meta("house_kind", "locker"))
@@ -3373,13 +3413,17 @@ func _unhandled_input(event: InputEvent) -> void:
 					elif float(_near_house_node.get_meta("house_cooldown", 0.0)) > Time.get_unix_time_from_system():
 						GameEvents.toast_message.emit("Already searched recently — come back later")
 					else:
-						_near_house_node.set_meta("house_cooldown", Time.get_unix_time_from_system() + 60.0)
+						_near_house_node.set_meta("house_cooldown", Time.get_unix_time_from_system() + 300.0)
+						var xp_claimed: bool = bool(_near_house_node.get_meta("xp_claimed", false))
+						_near_house_node.set_meta("xp_claimed", true)
 						if kind == "curio":
-							_hero.grant_reward(140, 45, {"kyber": 1}, "sanctuary")
-							GameEvents.toast_message.emit("Sanctuary reliquary: +140 XP · +45 cr · +1 Kyber!")
+							var curio_xp: int = 0 if xp_claimed else 120
+							_hero.grant_reward(curio_xp, 45, {"kyber": 1}, "sanctuary")
+							GameEvents.toast_message.emit("Sanctuary reliquary: +45 cr · +1 Kyber" + (" · +120 XP" if curio_xp > 0 else ""))
 						else:
-							_hero.grant_reward(40, 35, {"durasteel": 2, "circuits": 1}, "locker")
-							GameEvents.toast_message.emit("Locker opened: +35 cr · +2 Durasteel · +1 Circuits")
+							var lock_xp: int = 0 if xp_claimed else 35
+							_hero.grant_reward(lock_xp, 35, {"durasteel": 2, "circuits": 1}, "locker")
+							GameEvents.toast_message.emit("Locker opened: +35 cr · +2 Durasteel · +1 Circuits" + (" · +35 XP" if lock_xp > 0 else ""))
 			"relay":
 				if _heat_sys != null:
 					_heat_sys.clear_heat("relay sliced")
@@ -3934,6 +3978,22 @@ func _on_vehicle_pilot_damage(amount: float, lethal: bool) -> void:
 	if lethal:
 		if _player_mode == "vehicle":
 			_exit_speeder_mode()
+		elif _player_mode in ["pilot", "turret"] or _hero_aboard_ship:
+			_force_release_all_ships()
+			if _player_mode == "turret" and _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
+				_active_ship.turrets[_active_turret_idx].set_active(false)
+			_player_mode = "foot"
+			_active_turret_idx = -1
+			_hero_aboard_ship = false
+			if _flight_hud != null:
+				_flight_hud.visible = false
+				_flight_hud.set_camera_override(null)
+			if _hud != null:
+				_hud.visible = true
+			_hero.visible = true
+			_hero.set_physics_process(true)
+			_hero.set_ship_gravity_frame(null)
+			_hero.sync_camera_preference()
 		_hero.health.invulnerable = false
 		_hero.health.take_damage(999.0, true, _hero.global_position, "crash")
 		GameEvents.toast_message.emit("Fatal crash impact!")

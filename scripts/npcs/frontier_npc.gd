@@ -12,7 +12,7 @@ enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, ASTROMECH_DROID, RAIDER_
 @export var patrol_offsets: Array[Vector3] = []
 @export var fire_interval: float = 2.6
 @export var aggro_range: float = 24.0
-@export var respawn_delay: float = 9.0
+@export var respawn_delay: float = 90.0
 @export var is_imperial: bool = false
 @export var planet_id: String = "kessara"
 @export var outfit_tint: Color = Color(1.0, 1.0, 1.0, 0.0)

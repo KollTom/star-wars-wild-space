@@ -6,7 +6,7 @@ extends StaticBody3D
 
 @export var crate_label: String = "Salvage crate"
 @export var interact_radius: float = 3.0
-@export var respawn_delay: float = 45.0
+@export var respawn_delay: float = 240.0
 @export var loot_credits: int = 20
 @export var loot_xp: int = 35
 @export var loot_tier: int = 0  # 0 common alloys, 1 rare (beskar/kyber chance)

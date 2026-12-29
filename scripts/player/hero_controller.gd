@@ -201,6 +201,7 @@ var cam_1p: Camera3D
 var fp_rig: FirstPersonRig
 var jetpack_audio: AudioStreamPlayer
 var jetpack_fx: GPUParticles3D
+var _jetpack_mesh_node: Node3D
 var slide_fx: GPUParticles3D
 var grapple_beam: MeshInstance3D
 
@@ -285,6 +286,19 @@ func _build_rig() -> void:
 				blaster_3p.visible = false
 				bone_att.add_child(blaster_3p)
 			_grapple_hand_bone = bone_att
+
+		# Attach conditional 3D Jetpack to Chest bone (visible ONLY when armor has "jetpack" modifier!)
+		if not skel.is_empty():
+			var jp_att := BoneAttachment3D.new()
+			jp_att.name = "JetpackSocketAttachment"
+			jp_att.bone_name = "Chest"
+			(skel[0] as Skeleton3D).add_child(jp_att)
+			_jetpack_mesh_node = _build_jetpack_mesh()
+			jp_att.add_child(_jetpack_mesh_node)
+		else:
+			_jetpack_mesh_node = _build_jetpack_mesh()
+			model_root.add_child(_jetpack_mesh_node)
+		_sync_jetpack_visual()
 
 	# Camera Rig: HeadPivot -> (SpringArm3D -> Cam3P) + (Cam1P -> FirstPersonRig)
 	head_pivot = Node3D.new()
@@ -610,10 +624,70 @@ func _restore_modular_gear(cat: String, loadout: Dictionary, sd: Dictionary) -> 
 			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
 		"armor":
 			equipped_gadgets = sd.get("armor_gadgets", PackedStringArray())
+			_sync_jetpack_visual()
 			stats.remove_source("custom_armor")
 			stats.add_modifier("custom_armor", "max_hp", "add", float(sd.get("armor_hp_bonus", 0.0)))
 			_refresh_derived_stats(false)
+			_sync_jetpack_visual()
 			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
+
+
+func _build_jetpack_mesh() -> Node3D:
+	var root_jp := Node3D.new()
+	root_jp.name = "EquippedJetpack3D"
+	root_jp.visible = false
+	var housing_mat := StandardMaterial3D.new()
+	housing_mat.albedo_color = Color(0.56, 0.58, 0.62)
+	housing_mat.metallic = 0.78
+	housing_mat.roughness = 0.34
+	var bronze_mat := StandardMaterial3D.new()
+	bronze_mat.albedo_color = Color(0.72, 0.50, 0.24)
+	bronze_mat.metallic = 0.72
+	bronze_mat.roughness = 0.38
+	var tip_mat := StandardMaterial3D.new()
+	tip_mat.albedo_color = Color(0.18, 0.16, 0.15)
+	tip_mat.metallic = 0.65
+	tip_mat.roughness = 0.46
+	var pack := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.22, 0.26, 0.09)
+	pm.material = housing_mat
+	pack.mesh = pm
+	pack.position = Vector3(0.0, 0.0, 0.18)
+	pack.layers = 1 << 2
+	root_jp.add_child(pack)
+	for sx in [-1.0, 1.0]:
+		var cyl := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.036
+		cm.bottom_radius = 0.040
+		cm.height = 0.22
+		cm.radial_segments = 12
+		cm.material = bronze_mat
+		cyl.mesh = cm
+		cyl.position = Vector3(sx * 0.095, -0.01, 0.20)
+		cyl.layers = 1 << 2
+		root_jp.add_child(cyl)
+		var noz := MeshInstance3D.new()
+		var nm := CylinderMesh.new()
+		nm.top_radius = 0.026
+		nm.bottom_radius = 0.038
+		nm.height = 0.045
+		nm.radial_segments = 12
+		nm.material = tip_mat
+		noz.mesh = nm
+		noz.position = Vector3(sx * 0.095, -0.14, 0.20)
+		noz.layers = 1 << 2
+		root_jp.add_child(noz)
+	return root_jp
+
+
+func _sync_jetpack_visual() -> void:
+	var has_jp: bool = equipped_gadgets.has("jetpack")
+	if _jetpack_mesh_node != null and is_instance_valid(_jetpack_mesh_node):
+		_jetpack_mesh_node.visible = has_jp
+	if not has_jp and jetpack_fx != null:
+		jetpack_fx.emitting = false
 
 
 func has_force_access() -> bool:
@@ -2033,6 +2107,7 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 			GameEvents.toast_message.emit("Modular helmet '%s' equipped" % str(loadout.get("name", "Helmet")))
 		"armor":
 			equipped_gadgets = sd.get("armor_gadgets", PackedStringArray())
+			_sync_jetpack_visual()
 			stats.remove_source("custom_armor")
 			stats.add_modifier("custom_armor", "max_hp", "add", float(sd.get("armor_hp_bonus", 0.0)))
 			stats.modular_loadouts["armor"] = loadout.duplicate(true)
@@ -2126,6 +2201,7 @@ func unequip_gear_slot(slot: String) -> bool:
 				_custom_armor_mesh.queue_free()
 				_custom_armor_mesh = null
 			equipped_gadgets = PackedStringArray()
+			_sync_jetpack_visual()
 			stats.remove_source("custom_armor")
 			_refresh_derived_stats(false)
 			GameEvents.armor_gadgets_changed.emit(equipped_gadgets)
@@ -2240,6 +2316,7 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 			_custom_armor_mesh.layers = 1 << 2
 			att_a.add_child(_custom_armor_mesh)
 			equipped_gadgets = stats_solved_gadgets(stats_dict)
+			_sync_jetpack_visual()
 			var bonus: float = float(stats_dict["armor_hp_bonus"])
 			stats.remove_source("custom_armor")
 			stats.add_modifier("custom_armor", "max_hp", "add", bonus)

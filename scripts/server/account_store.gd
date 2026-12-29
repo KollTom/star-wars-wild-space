@@ -6,6 +6,7 @@ extends RefCounted
 # Enforces salted SHA-256 passwords, max 6 locked hero slots, and max 32 blueprints per account.
 
 const MAX_HERO_SLOTS: int = 6
+const DELETED_HEROES_DIR := "user://deleted_heroes"
 const MAX_BLUEPRINTS: int = 32
 const VALID_ARCHETYPES: PackedStringArray = [
 	"Force Exile",
@@ -252,6 +253,91 @@ func update_hero_profile(username: String, hero_id: String, new_name: String, ne
 			save_db()
 			return {"ok": true, "hero": h.duplicate(true), "heroes": heroes.duplicate(true), "error": ""}
 	return {"ok": false, "error": "Hero not found"}
+
+
+func soft_delete_hero(username: String, hero_id: String) -> Dictionary:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return {"ok": false, "error": "Account not found"}
+	var acc: Dictionary = accounts[clean_user]
+	var heroes: Array = acc.get("heroes", [])
+	for i in heroes.size():
+		var h: Dictionary = heroes[i]
+		if str(h.get("hero_id", "")) == hero_id:
+			DirAccess.make_dir_recursive_absolute(DELETED_HEROES_DIR)
+			var ts: int = int(Time.get_unix_time_from_system())
+			var safe_id: String = hero_id.replace("/", "_").replace("\\", "_")
+			var archive_path: String = "%s/%s_%s_%d.json" % [DELETED_HEROES_DIR, clean_user, safe_id, ts]
+			var payload := {
+				"username": clean_user,
+				"deleted_at": ts,
+				"hero": h.duplicate(true),
+			}
+			var wf := FileAccess.open(archive_path, FileAccess.WRITE)
+			if wf == null:
+				return {"ok": false, "error": "Could not archive hero backup"}
+			wf.store_string(JSON.stringify(payload, "\t"))
+			wf.close()
+			heroes.remove_at(i)
+			acc["heroes"] = heroes
+			save_db()
+			return {"ok": true, "archive_path": archive_path, "heroes": heroes.duplicate(true), "error": ""}
+	return {"ok": false, "error": "Hero not found"}
+
+
+func list_deleted_heroes(username: String = "") -> Array:
+	var out: Array = []
+	var da := DirAccess.open(DELETED_HEROES_DIR)
+	if da == null:
+		return out
+	var clean_user: String = username.strip_edges().to_lower()
+	da.list_dir_begin()
+	var fn: String = da.get_next()
+	while fn != "":
+		if not da.current_is_dir() and fn.ends_with(".json"):
+			var p: String = "%s/%s" % [DELETED_HEROES_DIR, fn]
+			var rf := FileAccess.open(p, FileAccess.READ)
+			if rf != null:
+				var parsed: Variant = JSON.parse_string(rf.get_as_text())
+				rf.close()
+				if parsed is Dictionary:
+					var d: Dictionary = parsed
+					if clean_user == "" or str(d.get("username", "")) == clean_user:
+						d["archive_path"] = p
+						out.append(d)
+		fn = da.get_next()
+	da.list_dir_end()
+	return out
+
+
+func restore_deleted_hero(archive_path: String) -> Dictionary:
+	if not FileAccess.file_exists(archive_path):
+		return {"ok": false, "error": "Archive file missing"}
+	var rf := FileAccess.open(archive_path, FileAccess.READ)
+	if rf == null:
+		return {"ok": false, "error": "Could not read archive file"}
+	var parsed: Variant = JSON.parse_string(rf.get_as_text())
+	rf.close()
+	if not (parsed is Dictionary):
+		return {"ok": false, "error": "Corrupt archive file"}
+	var payload: Dictionary = parsed
+	var clean_user: String = str(payload.get("username", "")).strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return {"ok": false, "error": "Account not found"}
+	var acc: Dictionary = accounts[clean_user]
+	var heroes: Array = acc.get("heroes", [])
+	if heroes.size() >= MAX_HERO_SLOTS:
+		return {"ok": false, "error": "All %d hero slots are filled" % MAX_HERO_SLOTS}
+	var hero_d: Dictionary = (payload.get("hero", {}) as Dictionary).duplicate(true)
+	if hero_d.is_empty():
+		return {"ok": false, "error": "Archive contains no hero data"}
+	heroes.append(hero_d)
+	acc["heroes"] = heroes
+	save_db()
+	DirAccess.remove_absolute(archive_path)
+	return {"ok": true, "hero": hero_d, "heroes": heroes.duplicate(true), "error": ""}
 
 
 func save_hero_progress(username: String, hero_id: String, delta: Dictionary) -> bool:

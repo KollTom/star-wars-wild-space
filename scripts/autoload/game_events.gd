@@ -33,3 +33,4 @@ signal modular_loadout_applied(category: String, loadout_dict: Dictionary, compu
 signal player_damaged_target(target_node: Node3D, amount: int)
 signal player_death_state_changed(is_dead: bool, timer_sec: float, is_coop: bool)
 signal sniper_scope_changed(active: bool, zoom_x: float, range_m: float)
+signal dialogue_requested(speaker: String, role: String, lines: PackedStringArray)

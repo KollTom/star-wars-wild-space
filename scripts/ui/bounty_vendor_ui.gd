@@ -248,13 +248,23 @@ func _refresh() -> void:
 	elif _mode == "curio_stall" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
 		_sub_lbl.text = "Credits: %d cr — ancient Outer Rim charts & Force lore." % st.credits
-		_add_action_row("Ancient Holocron Fragment", "+220 XP study insight", 55, st.credits >= 55, func() -> void:
+		var lore_read: bool = st.seen_studio_guides.has("lore_holocron_kessara")
+		_add_action_row("Ancient Holocron Fragment", "Unlocks Kessara shrine lore (one-time)" if not lore_read else "Already studied", 55, (not lore_read) and st.credits >= 55, func() -> void:
+			if st.seen_studio_guides.has("lore_holocron_kessara"):
+				return
 			st.credits -= 55
-			_hero_ref.grant_reward(220, 0, {}, "curio")
-			GameEvents.toast_message.emit("Studied Holocron fragment (+220 XP)")
+			st.seen_studio_guides.append("lore_holocron_kessara")
+			_hero_ref.grant_reward(120, 0, {}, "curio_lore")
+			GameEvents.dialogue_requested.emit("Relic Trader", "Curio Stall", PackedStringArray([
+				"The crystal inside flickers faintly as your hand nears it.",
+				"An etched star-line points north beyond Mos Vespera — to the Whispering Slot Canyon shrine.",
+			]))
 			_refresh())
-		_add_action_row("Kessara Shrine Chart", "Marks the Whispering Sanctuary (far North)", 0, true, func() -> void:
-			GameEvents.toast_message.emit("Force Shrine lies far north in Whispering Slot Canyon (Z -480)!")
+		_add_action_row("Kessara Shrine Chart", "Free directions to the Whispering Sanctuary", 0, true, func() -> void:
+			GameEvents.dialogue_requested.emit("Relic Trader", "Curio Stall", PackedStringArray([
+				"Follow the northern cairn road straight past the canyon arch.",
+				"The ancient Force Shrine stands in the Whispering Slot Canyon near Z -480.",
+			]))
 			_refresh())
 
 

@@ -54,6 +54,9 @@ var _interact_banner: PanelContainer
 var _interact_lbl: Label
 var _hp_num_lbl: Label
 var _stam_num_lbl: Label
+var _credits_lbl: Label
+var _dialogue_box: DialogueBoxUI
+var _bottom_hud_row: Control
 var _last_hp_txt: String = ""
 var _last_stam_txt: String = ""
 var _chip_overlay: Control
@@ -153,6 +156,7 @@ func _ready() -> void:
 	GameEvents.build_mode_changed.connect(_on_build_mode_changed)
 	GameEvents.player_death_state_changed.connect(_on_player_death_state_changed)
 	GameEvents.sniper_scope_changed.connect(_on_sniper_scope_changed)
+	GameEvents.dialogue_requested.connect(_on_dialogue_requested)
 
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -160,10 +164,13 @@ func _ready() -> void:
 
 func set_hero(hero: HeroController) -> void:
 	_hero_ref = hero
-	if hero != null and hero.stats != null and not hero.stats.helmet_chip_toggles.is_empty():
-		for cid in hero.stats.helmet_chip_toggles.keys():
-			_chip_enabled[str(cid)] = bool(hero.stats.helmet_chip_toggles[cid])
-		_refresh_chip_visibility()
+	if hero != null and hero.stats != null:
+		if _credits_lbl != null:
+			_credits_lbl.text = "%d cr" % hero.stats.credits
+		if not hero.stats.helmet_chip_toggles.is_empty():
+			for cid in hero.stats.helmet_chip_toggles.keys():
+				_chip_enabled[str(cid)] = bool(hero.stats.helmet_chip_toggles[cid])
+			_refresh_chip_visibility()
 
 
 func set_location_label(loc_text: String) -> void:
@@ -258,97 +265,34 @@ func _build_ui() -> void:
 	frame.add_theme_constant_override("separation", 12)
 	margin.add_child(frame)
 
-	# ---- TOP ROW: Hand-drawn Hero Vitals Plaque (top-left) + Status Pill & Holo-Radar (top-right) ----
+	# ---- TOP ROW: Quiet Location Pill (top-left) + Status Pill & Holo-Radar (top-right) ----
 	var top_row := HBoxContainer.new()
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_theme_constant_override("separation", 12)
 	frame.add_child(top_row)
 
-	var vitals_plaque := PanelContainer.new()
-	vitals_plaque.name = "HeroVitalsPlaque"
-	vitals_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vitals_plaque.custom_minimum_size = Vector2(332, 0)
-	FrontierTheme.apply_panel(vitals_plaque, true, 16, 12)
-	top_row.add_child(vitals_plaque)
+	var loc_pill := PanelContainer.new()
+	loc_pill.name = "LocationPill"
+	loc_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	FrontierTheme.apply_panel(loc_pill, false, 14, 6)
+	top_row.add_child(loc_pill)
 
-	var vp_h := HBoxContainer.new()
-	vp_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vp_h.add_theme_constant_override("separation", 12)
-	vitals_plaque.add_child(vp_h)
-
-	var avatar := FrontierTheme.CrestAvatar.new("E")
-	avatar.custom_minimum_size = Vector2(44, 44)
-	avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vp_h.add_child(avatar)
-
-	var vp_v := VBoxContainer.new()
-	vp_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vp_v.add_theme_constant_override("separation", 5)
-	vp_h.add_child(vp_v)
-
-	var vp_head := HBoxContainer.new()
-	vp_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vp_head.add_theme_constant_override("separation", 8)
-	vp_v.add_child(vp_head)
+	var lp_h := HBoxContainer.new()
+	lp_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lp_h.add_theme_constant_override("separation", 10)
+	loc_pill.add_child(lp_h)
 
 	_loc_label = Label.new()
 	_loc_label.text = "Mos Vespera · Kessara"
-	_loc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_loc_label.add_theme_font_size_override("font_size", 13)
 	_loc_label.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	vp_head.add_child(_loc_label)
+	lp_h.add_child(_loc_label)
 
 	_cam_label = Label.new()
 	_cam_label.text = "1P" if (GameSettings == null or GameSettings.prefer_first_person) else "3P"
 	_cam_label.add_theme_font_size_override("font_size", 11)
 	_cam_label.add_theme_color_override("font_color", COL_ACCENT)
-	vp_head.add_child(_cam_label)
-
-	_lvl_label = Label.new()
-	_lvl_label.text = "Lvl 1 · Eng 1"
-	_lvl_label.add_theme_font_size_override("font_size", 11)
-	_lvl_label.add_theme_color_override("font_color", COL_ACCENT)
-	vp_v.add_child(_lvl_label)
-
-	var hp_row := HBoxContainer.new()
-	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hp_row.add_theme_constant_override("separation", 8)
-	vp_v.add_child(hp_row)
-	_hp_bar = _make_slim_bar(COL_HP, 196.0, 14.0, 120.0)
-	_hp_bar.name = "VitalityBar"
-	_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hp_row.add_child(_hp_bar)
-	_hp_num_lbl = Label.new()
-	_hp_num_lbl.text = "120"
-	_hp_num_lbl.custom_minimum_size = Vector2(36, 0)
-	_hp_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hp_num_lbl.add_theme_font_size_override("font_size", 11)
-	_hp_num_lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	hp_row.add_child(_hp_num_lbl)
-
-	var st_row := HBoxContainer.new()
-	st_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	st_row.add_theme_constant_override("separation", 8)
-	vp_v.add_child(st_row)
-	_stamina_bar = _make_slim_bar(COL_STAMINA, 196.0, 10.0, 100.0)
-	_stamina_bar.name = "StaminaBar"
-	_stamina_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	st_row.add_child(_stamina_bar)
-	_stam_num_lbl = Label.new()
-	_stam_num_lbl.text = "100"
-	_stam_num_lbl.custom_minimum_size = Vector2(36, 0)
-	_stam_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_stam_num_lbl.add_theme_font_size_override("font_size", 10)
-	_stam_num_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
-	st_row.add_child(_stam_num_lbl)
-
-	_fuel_bar = _make_slim_bar(COL_ACCENT, 236.0, 7.0, 100.0)
-	_fuel_bar.name = "JetpackBar"
-	_fuel_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_fuel_bar.modulate.a = 0.0
-	_fuel_bar.visible = false
-	vp_v.add_child(_fuel_bar)
+	lp_h.add_child(_cam_label)
 
 	var top_spacer := Control.new()
 	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -417,15 +361,86 @@ func _build_ui() -> void:
 
 	# ---- BOTTOM ROW: Centered prominent [E] Interact Banner + Framed Weapon Loadout Plaque (bottom-right) ----
 	var bot_row := HBoxContainer.new()
+	_bottom_hud_row = bot_row
 	bot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	bot_row.add_theme_constant_override("separation", 18)
 	frame.add_child(bot_row)
 
-	var bot_left_pad := Control.new()
-	bot_left_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bot_left_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_row.add_child(bot_left_pad)
+	var bot_left_wrap := VBoxContainer.new()
+	bot_left_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot_left_wrap.size_flags_vertical = Control.SIZE_SHRINK_END
+	bot_left_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_row.add_child(bot_left_wrap)
+
+	var vitals_plaque := PanelContainer.new()
+	vitals_plaque.name = "HeroVitalsPlaque"
+	vitals_plaque.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	vitals_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_plaque.custom_minimum_size = Vector2(328, 0)
+	FrontierTheme.apply_panel(vitals_plaque, true, 16, 12)
+	bot_left_wrap.add_child(vitals_plaque)
+
+	var vp_h := HBoxContainer.new()
+	vp_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp_h.add_theme_constant_override("separation", 12)
+	vitals_plaque.add_child(vp_h)
+
+	var avatar := FrontierTheme.CrestAvatar.new("E")
+	avatar.custom_minimum_size = Vector2(44, 44)
+	avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vp_h.add_child(avatar)
+
+	var vp_v := VBoxContainer.new()
+	vp_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vp_v.add_theme_constant_override("separation", 5)
+	vp_h.add_child(vp_v)
+
+	_lvl_label = Label.new()
+	_lvl_label.text = "Lvl 1 · Eng 1"
+	_lvl_label.add_theme_font_size_override("font_size", 12)
+	_lvl_label.add_theme_color_override("font_color", COL_ACCENT)
+	vp_v.add_child(_lvl_label)
+
+	var hp_row := HBoxContainer.new()
+	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_row.add_theme_constant_override("separation", 8)
+	vp_v.add_child(hp_row)
+	_hp_bar = _make_slim_bar(COL_HP, 196.0, 14.0, 120.0)
+	_hp_bar.name = "VitalityBar"
+	_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_row.add_child(_hp_bar)
+	_hp_num_lbl = Label.new()
+	_hp_num_lbl.text = "120"
+	_hp_num_lbl.custom_minimum_size = Vector2(36, 0)
+	_hp_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hp_num_lbl.add_theme_font_size_override("font_size", 11)
+	_hp_num_lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+	hp_row.add_child(_hp_num_lbl)
+
+	var st_row := HBoxContainer.new()
+	st_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	st_row.add_theme_constant_override("separation", 8)
+	vp_v.add_child(st_row)
+	_stamina_bar = _make_slim_bar(COL_STAMINA, 196.0, 10.0, 100.0)
+	_stamina_bar.name = "StaminaBar"
+	_stamina_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	st_row.add_child(_stamina_bar)
+	_stam_num_lbl = Label.new()
+	_stam_num_lbl.text = "100"
+	_stam_num_lbl.custom_minimum_size = Vector2(36, 0)
+	_stam_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stam_num_lbl.add_theme_font_size_override("font_size", 10)
+	_stam_num_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	st_row.add_child(_stam_num_lbl)
+
+	_fuel_bar = _make_slim_bar(COL_ACCENT, 236.0, 7.0, 100.0)
+	_fuel_bar.name = "JetpackBar"
+	_fuel_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fuel_bar.modulate.a = 0.0
+	_fuel_bar.visible = false
+	vp_v.add_child(_fuel_bar)
 
 	var bot_center := VBoxContainer.new()
 	bot_center.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -498,7 +513,40 @@ func _build_ui() -> void:
 	bot_right_wrap.size_flags_vertical = Control.SIZE_SHRINK_END
 	bot_right_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot_right_wrap.alignment = BoxContainer.ALIGNMENT_END
+	bot_right_wrap.add_theme_constant_override("separation", 8)
 	bot_row.add_child(bot_right_wrap)
+
+	# Bottom-Right Credits / Money Overlay Plaque
+	var credits_plaque := PanelContainer.new()
+	credits_plaque.name = "CreditsPlaque"
+	credits_plaque.size_flags_horizontal = Control.SIZE_SHRINK_END
+	credits_plaque.custom_minimum_size = Vector2(168, 0)
+	credits_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	FrontierTheme.apply_panel(credits_plaque, false, 14, 7)
+	bot_right_wrap.add_child(credits_plaque)
+
+	var cr_h := HBoxContainer.new()
+	cr_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cr_h.alignment = BoxContainer.ALIGNMENT_END
+	cr_h.add_theme_constant_override("separation", 8)
+	credits_plaque.add_child(cr_h)
+
+	var coin_pip := ColorRect.new()
+	coin_pip.custom_minimum_size = Vector2(12, 12)
+	coin_pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	coin_pip.rotation_degrees = 45.0
+	coin_pip.pivot_offset = Vector2(6, 6)
+	coin_pip.color = FrontierTheme.COL_BRASS_BRIGHT
+	coin_pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cr_h.add_child(coin_pip)
+
+	_credits_lbl = Label.new()
+	_credits_lbl.name = "CreditsAmountLabel"
+	_credits_lbl.text = "250 cr"
+	_credits_lbl.add_theme_font_override("font", FrontierTheme.make_title_font())
+	_credits_lbl.add_theme_font_size_override("font_size", 16)
+	_credits_lbl.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
+	cr_h.add_child(_credits_lbl)
 
 	var loadout_plaque := PanelContainer.new()
 	loadout_plaque.name = "WeaponLoadoutPlaque"
@@ -727,6 +775,15 @@ func _build_ui() -> void:
 	_sniper_scope_layer.visible = false
 	_sniper_scope_layer.draw.connect(_draw_sniper_scope)
 	_root.add_child(_sniper_scope_layer)
+
+	_dialogue_box = DialogueBoxUI.new()
+	_dialogue_box.name = "DialogueBoxOverlay"
+	_dialogue_box.dialogue_finished.connect(func() -> void:
+		if _bottom_hud_row != null:
+			_bottom_hud_row.visible = true
+		if not DisplayServer.get_name().begins_with("headless") and not _paused and not _sheet_open:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	_root.add_child(_dialogue_box)
 
 	# Full-screen Death Overlay ("Defeated" + live countdown + clickable Respawn button)
 	_death_overlay = ColorRect.new()
@@ -987,6 +1044,14 @@ func _draw_crosshair() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
+		return
+	if _dialogue_box != null and _dialogue_box.is_open():
+		if event.is_action_pressed("interact") or event.is_action_pressed("jump") or event.is_action_pressed("ui_accept"):
+			_dialogue_box.advance()
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("pause_menu"):
+			_dialogue_box.close_dialogue()
+			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).physical_keycode == KEY_F9:
 		if GameSettings != null and GameSettings.dev_mode:
@@ -1249,7 +1314,21 @@ func _on_xp_changed(level: int, _xp: int, _xp_next: int, unspent: int) -> void:
 		_refresh_character_sheet()
 
 
-func _on_resources_changed(_res: Dictionary, _credits: int) -> void:
+func _on_dialogue_requested(speaker: String, role: String, lines: PackedStringArray) -> void:
+	if _dialogue_box == null:
+		return
+	if _interact_banner != null:
+		_interact_banner.visible = false
+	if _bottom_hud_row != null:
+		_bottom_hud_row.visible = false
+	_dialogue_box.open_dialogue(speaker, role, lines)
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _on_resources_changed(_res: Dictionary, credits: int) -> void:
+	if _credits_lbl != null:
+		_credits_lbl.text = "%d cr" % credits
 	if _sheet_open:
 		_refresh_character_sheet()
 

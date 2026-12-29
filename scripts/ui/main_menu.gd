@@ -29,7 +29,7 @@ const CODEX_WORLDS: Array[Dictionary] = [
 		"threat": "Moderate",
 		"biome": "Sunlit sandstone canyon rim, dunes & oasis",
 		"summary": "Twin-sun frontier trading hub built along a sheer canyon drop-off. Features a terraced cobblestone bazaar, cantina Sabacc tables, capital ship drydock, and 7 outer desert regions linked by cairn roads.",
-		"vista": "res://assets/textures/ui/loading/slide_kessara_twilight.png",
+		"vista": "res://assets/textures/ui/loading/slide_kessara_vista.jpg",
 		"map": "res://assets/textures/maps/kessara_surface_map.png",
 	},
 	{
@@ -49,7 +49,7 @@ const CODEX_WORLDS: Array[Dictionary] = [
 		"threat": "Low",
 		"biome": "Misty canopy groves, ritual pools & kyber spires",
 		"summary": "Quiet sanctuary moon draped in emerald mist. Home to ancient Force shrines, Mistwood Canopy Village, Emerald Terraces, and natural kyber outcrops beneath twin luminous spires.",
-		"vista": "res://assets/textures/ui/loading/slide_virelia_sanctuary.png",
+		"vista": "res://assets/textures/ui/loading/slide_virelia_vista.jpg",
 		"map": "res://assets/textures/maps/virelia_surface_map.png",
 	},
 ]
@@ -59,6 +59,13 @@ var _slide_idx: int = 0
 var _slide_timer: float = 0.0
 var _badge_name_lbl: Label
 var _badge_sub_lbl: Label
+var _top_char_btn: Button
+var _delete_overlay: ColorRect
+var _delete_desc_lbl: Label
+var _delete_name_edit: LineEdit
+var _delete_confirm_btn: Button
+var _delete_target_id: String = ""
+var _delete_target_name: String = ""
 
 var _center_hub: CenterContainer
 var _workspace_margin: MarginContainer
@@ -73,7 +80,6 @@ var _edit_section: VBoxContainer
 
 var _solo_btn: Button
 var _coop_btn: Button
-var _char_btn: Button
 var _user_edit: LineEdit
 var _pass_edit: LineEdit
 var _invite_edit: LineEdit
@@ -233,18 +239,59 @@ func _build_backdrop() -> void:
 func _build_ui() -> void:
 	var title_font: SystemFont = FrontierTheme.make_title_font()
 
-	# Top-right selected character callsign badge
-	var badge := FrontierTheme.make_callsign_badge("Exile", "Lvl 1")
-	badge.name = "ActiveHeroBadge"
-	badge.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	badge.offset_left = -244.0
-	badge.offset_right = -24.0
-	badge.offset_top = 20.0
-	badge.offset_bottom = 68.0
-	add_child(badge)
-	_badge_name_lbl = badge.find_child("CallsignName", true, false) as Label
-	_badge_sub_lbl = badge.find_child("CallsignSub", true, false) as Label
-	badge.set_meta("badge_ref", badge)
+	# Bigger clickable Top-Right Character Button (replaces old center Character button!)
+	_top_char_btn = Button.new()
+	_top_char_btn.name = "TopRightCharacterButton"
+	_top_char_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_top_char_btn.offset_left = -316.0
+	_top_char_btn.offset_right = -24.0
+	_top_char_btn.offset_top = 20.0
+	_top_char_btn.offset_bottom = 92.0
+	FrontierTheme.apply_button(_top_char_btn, false, 16, 10)
+	_top_char_btn.pressed.connect(_open_character_screen)
+	add_child(_top_char_btn)
+
+	var tb_h := HBoxContainer.new()
+	tb_h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tb_h.offset_left = 14.0
+	tb_h.offset_right = -14.0
+	tb_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tb_h.add_theme_constant_override("separation", 12)
+	_top_char_btn.add_child(tb_h)
+
+	var tb_crest := FrontierTheme.CrestAvatar.new("E")
+	tb_crest.custom_minimum_size = Vector2(46, 46)
+	tb_crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tb_h.add_child(tb_crest)
+
+	var tb_v := VBoxContainer.new()
+	tb_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tb_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	tb_v.add_theme_constant_override("separation", 1)
+	tb_h.add_child(tb_v)
+
+	_badge_name_lbl = Label.new()
+	_badge_name_lbl.name = "CallsignName"
+	_badge_name_lbl.text = "Exile"
+	_badge_name_lbl.add_theme_font_override("font", title_font)
+	_badge_name_lbl.add_theme_font_size_override("font_size", 16)
+	_badge_name_lbl.add_theme_color_override("font_color", COL_INK)
+	tb_v.add_child(_badge_name_lbl)
+
+	_badge_sub_lbl = Label.new()
+	_badge_sub_lbl.name = "CallsignSub"
+	_badge_sub_lbl.text = "Lvl 1 · Force Exile"
+	_badge_sub_lbl.add_theme_font_size_override("font_size", 11)
+	_badge_sub_lbl.add_theme_color_override("font_color", COL_MUTED)
+	tb_v.add_child(_badge_sub_lbl)
+
+	var tb_tag := Label.new()
+	tb_tag.text = "Change ▸"
+	tb_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tb_tag.add_theme_font_size_override("font_size", 12)
+	tb_tag.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
+	tb_h.add_child(tb_tag)
 
 	# ---- CENTERED MAIN MENU HUB (clean, uncluttered, zero IP/Ready/Kessera frontier text!) ----
 	_center_hub = CenterContainer.new()
@@ -287,11 +334,6 @@ func _build_ui() -> void:
 	_coop_btn = _make_btn("Co-op Holonet", false, 42.0)
 	_coop_btn.pressed.connect(_open_online_section)
 	_connect_section.add_child(_coop_btn)
-
-	_char_btn = _make_btn("Character", false, 42.0)
-	_char_btn.name = "CharacterMenuButton"
-	_char_btn.pressed.connect(_open_character_screen)
-	_connect_section.add_child(_char_btn)
 
 	_connect_section.add_child(FrontierTheme.make_ornate_divider(FrontierTheme.COL_BRASS_DIM, true))
 
@@ -412,9 +454,22 @@ func _build_ui() -> void:
 	_roster_edit_btn.pressed.connect(_open_edit_hero)
 	_roster_section.add_child(_roster_edit_btn)
 
-	_roster_enter_btn = _make_btn("Play solo with selected character", true, 40.0)
-	_roster_enter_btn.pressed.connect(_on_enter_solo)
-	_roster_section.add_child(_roster_enter_btn)
+	var r_action_row := HBoxContainer.new()
+	r_action_row.add_theme_constant_override("separation", 10)
+	_roster_section.add_child(r_action_row)
+
+	_roster_enter_btn = _make_btn("Select", true, 40.0)
+	_roster_enter_btn.name = "SelectHeroButton"
+	_roster_enter_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_roster_enter_btn.pressed.connect(_on_select_hero_and_return)
+	r_action_row.add_child(_roster_enter_btn)
+
+	var del_btn := _make_btn("Delete hero", false, 40.0)
+	del_btn.name = "DeleteHeroButton"
+	del_btn.custom_minimum_size = Vector2(132, 40)
+	del_btn.add_theme_color_override("font_color", Color(0.95, 0.45, 0.40))
+	del_btn.pressed.connect(_open_delete_hero_confirm)
+	r_action_row.add_child(del_btn)
 
 	_coop_create_btn = _make_btn("Open co-op galaxy room", true, 40.0)
 	_coop_create_btn.visible = false
@@ -518,21 +573,46 @@ func _build_ui() -> void:
 	_customizer_panel.appearance_changed.connect(_on_customizer_changed)
 	_create_section.add_child(_customizer_panel)
 
+	var starter_hdr := Label.new()
+	starter_hdr.text = "Choose a starter character"
+	starter_hdr.add_theme_font_override("font", title_font)
+	starter_hdr.add_theme_font_size_override("font_size", 15)
+	starter_hdr.add_theme_color_override("font_color", COL_ACCENT)
+	cr_inner.add_child(starter_hdr)
+
+	var starter_sub := Label.new()
+	starter_sub.text = "Pick a ready-made explorer to pre-fill stats, or customize every detail below."
+	starter_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	starter_sub.add_theme_font_size_override("font_size", 11)
+	starter_sub.add_theme_color_override("font_color", COL_MUTED)
+	cr_inner.add_child(starter_sub)
+
 	var preset_grid := GridContainer.new()
 	preset_grid.columns = 2
 	preset_grid.add_theme_constant_override("h_separation", 6)
-	preset_grid.add_theme_constant_override("v_separation", 4)
+	preset_grid.add_theme_constant_override("v_separation", 5)
 	cr_inner.add_child(preset_grid)
 	for p_dict in HeroStats.PRESETS:
-		var pb := _make_btn(str(p_dict["name"]), false, 30.0)
+		var pb := _make_btn("%s\n%s" % [str(p_dict["name"]), str(p_dict["archetype"])], false, 44.0)
+		pb.add_theme_font_size_override("font_size", 11)
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var pid: String = str(p_dict["id"])
 		pb.pressed.connect(func() -> void: _apply_preset(pid))
 		preset_grid.add_child(pb)
 
-	_hero_name_edit = _make_input("Hero name")
+	var name_lbl := Label.new()
+	name_lbl.text = "Character name"
+	name_lbl.add_theme_font_size_override("font_size", 11)
+	name_lbl.add_theme_color_override("font_color", COL_MUTED)
+	cr_inner.add_child(name_lbl)
+	_hero_name_edit = _make_input("Hero name (2–24 characters)")
 	cr_inner.add_child(_hero_name_edit)
 
+	var role_lbl := Label.new()
+	role_lbl.text = "Origin role (defines starting perk & Force access)"
+	role_lbl.add_theme_font_size_override("font_size", 11)
+	role_lbl.add_theme_color_override("font_color", COL_MUTED)
+	cr_inner.add_child(role_lbl)
 	_arch_opt = OptionButton.new()
 	_arch_opt.custom_minimum_size = Vector2(0, 34)
 	for arch in AccountStore.VALID_ARCHETYPES:
@@ -567,18 +647,28 @@ func _build_ui() -> void:
 	_attr_pool_lbl.add_theme_color_override("font_color", COL_ACCENT)
 	cr_inner.add_child(_attr_pool_lbl)
 
+	var attr_descs := {
+		"str": "Boosts lightsaber and melee damage",
+		"agi": "Improves sprint speed and dodge recovery",
+		"int": "Unlocks higher Blueprint Studio tiers faster",
+		"vit": "Increases maximum health (+15 HP per point)",
+		"for": "Expands Force stamina; 4+ grants lightsaber access",
+	}
 	for ak in HeroStats.ATTR_KEYS:
+		var av := VBoxContainer.new()
+		av.add_theme_constant_override("separation", 1)
+		cr_inner.add_child(av)
 		var arow := HBoxContainer.new()
 		arow.add_theme_constant_override("separation", 6)
-		cr_inner.add_child(arow)
+		av.add_child(arow)
 		var albl := Label.new()
 		albl.text = str(HeroStats.ATTR_LABELS[ak])
 		albl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		albl.add_theme_font_size_override("font_size", 12)
 		arow.add_child(albl)
 		var ak_cap: String = str(ak)
-		var minus_b := _make_btn("-", false, 28.0)
-		minus_b.custom_minimum_size = Vector2(36, 28)
+		var minus_b := _make_btn("-", false, 26.0)
+		minus_b.custom_minimum_size = Vector2(36, 26)
 		minus_b.pressed.connect(func() -> void: _adjust_attr(ak_cap, -1))
 		arow.add_child(minus_b)
 		var vlbl := Label.new()
@@ -586,10 +676,15 @@ func _build_ui() -> void:
 		vlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		arow.add_child(vlbl)
 		_attr_val_labels[ak_cap] = vlbl
-		var plus_b := _make_btn("+", false, 28.0)
-		plus_b.custom_minimum_size = Vector2(36, 28)
+		var plus_b := _make_btn("+", false, 26.0)
+		plus_b.custom_minimum_size = Vector2(36, 26)
 		plus_b.pressed.connect(func() -> void: _adjust_attr(ak_cap, 1))
 		arow.add_child(plus_b)
+		var d_lbl := Label.new()
+		d_lbl.text = str(attr_descs.get(ak_cap, ""))
+		d_lbl.add_theme_font_size_override("font_size", 10)
+		d_lbl.add_theme_color_override("font_color", COL_MUTED)
+		av.add_child(d_lbl)
 
 	_attr_preview_lbl = Label.new()
 	_attr_preview_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -669,6 +764,56 @@ func _build_ui() -> void:
 	_settings_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_settings_panel.closed.connect(_close_settings)
 	sm.add_child(_settings_panel)
+
+	# ---- STRICT SOFT-DELETE HERO CONFIRMATION MODAL ----
+	_delete_overlay = FrontierTheme.make_blur_backdrop(Color(0.02, 0.02, 0.03, 0.86), 3.2)
+	_delete_overlay.name = "DeleteHeroConfirmOverlay"
+	_delete_overlay.visible = false
+	add_child(_delete_overlay)
+	var d_cc := CenterContainer.new()
+	d_cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_delete_overlay.add_child(d_cc)
+	var d_card := PanelContainer.new()
+	d_card.custom_minimum_size = Vector2(460, 0)
+	FrontierTheme.apply_panel(d_card, true, 28, 24)
+	d_cc.add_child(d_card)
+	var d_v := VBoxContainer.new()
+	d_v.add_theme_constant_override("separation", 12)
+	d_card.add_child(d_v)
+	var d_title := Label.new()
+	d_title.text = "Delete character?"
+	d_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_title.add_theme_font_override("font", title_font)
+	d_title.add_theme_font_size_override("font_size", 22)
+	d_title.add_theme_color_override("font_color", FrontierTheme.COL_ERR)
+	d_v.add_child(d_title)
+	d_v.add_child(FrontierTheme.make_ornate_divider())
+	_delete_desc_lbl = Label.new()
+	_delete_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_delete_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_delete_desc_lbl.add_theme_font_size_override("font_size", 13)
+	_delete_desc_lbl.add_theme_color_override("font_color", COL_INK)
+	d_v.add_child(_delete_desc_lbl)
+	_delete_name_edit = _make_input("Type character name to confirm")
+	_delete_name_edit.name = "DeleteHeroNameInput"
+	_delete_name_edit.text_changed.connect(func(txt: String) -> void:
+		if _delete_confirm_btn != null:
+			_delete_confirm_btn.disabled = (txt.strip_edges() != _delete_target_name))
+	d_v.add_child(_delete_name_edit)
+	var d_btns := HBoxContainer.new()
+	d_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	d_btns.add_theme_constant_override("separation", 12)
+	d_v.add_child(d_btns)
+	var d_cancel := _make_btn("Cancel", false, 38.0)
+	d_cancel.custom_minimum_size = Vector2(140, 38)
+	d_cancel.pressed.connect(func() -> void: _delete_overlay.visible = false)
+	d_btns.add_child(d_cancel)
+	_delete_confirm_btn = _make_btn("Confirm delete", true, 38.0)
+	_delete_confirm_btn.name = "ConfirmDeleteHeroButton"
+	_delete_confirm_btn.custom_minimum_size = Vector2(168, 38)
+	_delete_confirm_btn.disabled = true
+	_delete_confirm_btn.pressed.connect(_execute_soft_delete_hero)
+	d_btns.add_child(_delete_confirm_btn)
 
 
 func _build_codex_fullscreen() -> void:
@@ -825,9 +970,8 @@ func _open_online_section() -> void:
 	_set_error("")
 	_center_hub.visible = false
 	_workspace_margin.visible = true
-	var ab := find_child("ActiveHeroBadge", true, false) as Control
-	if ab != null:
-		ab.visible = false
+	if _top_char_btn != null:
+		_top_char_btn.visible = false
 	_roster_section.visible = false
 	_create_section.visible = false
 	_edit_section.visible = false
@@ -843,10 +987,49 @@ func _open_character_screen() -> void:
 	_load_offline_heroes()
 	_center_hub.visible = false
 	_workspace_margin.visible = true
-	var ab := find_child("ActiveHeroBadge", true, false) as Control
-	if ab != null:
-		ab.visible = false
+	if _top_char_btn != null:
+		_top_char_btn.visible = false
 	_show_roster()
+
+
+func _on_select_hero_and_return() -> void:
+	var sel: Dictionary = _get_selected_hero()
+	if not sel.is_empty() and HolonetNet != null:
+		HolonetNet.active_hero = sel.duplicate(true)
+	_on_back_to_hub()
+
+
+func _open_delete_hero_confirm() -> void:
+	var sel: Dictionary = _get_selected_hero()
+	if sel.is_empty():
+		return
+	_delete_target_id = str(sel.get("hero_id", ""))
+	_delete_target_name = str(sel.get("name", ""))
+	if _delete_desc_lbl != null:
+		_delete_desc_lbl.text = "Type '%s' below to move this hero into user://deleted_heroes/.\nYour hero file is archived safely and remains recoverable." % _delete_target_name
+	if _delete_name_edit != null:
+		_delete_name_edit.text = ""
+	if _delete_confirm_btn != null:
+		_delete_confirm_btn.disabled = true
+	if _delete_overlay != null:
+		_delete_overlay.visible = true
+
+
+func _execute_soft_delete_hero() -> void:
+	if _delete_name_edit == null or _delete_name_edit.text.strip_edges() != _delete_target_name:
+		return
+	var store: AccountStore = HolonetNet.get_offline_store()
+	var res: Dictionary = store.soft_delete_hero("offline_local", _delete_target_id)
+	_delete_overlay.visible = false
+	if not bool(res.get("ok", false)):
+		_set_error(str(res.get("error", "Could not delete hero")))
+		return
+	_heroes = res.get("heroes", [])
+	_selected_hero_id = str((_heroes[0] as Dictionary).get("hero_id", "")) if not _heroes.is_empty() else ""
+	if not _heroes.is_empty() and HolonetNet != null:
+		HolonetNet.active_hero = (_heroes[0] as Dictionary).duplicate(true)
+	_rebuild_hero_list()
+	_refresh_callsign_badge()
 
 
 func _on_play_solo_now() -> void:
@@ -1151,9 +1334,8 @@ func _on_back_to_hub() -> void:
 		_load_offline_heroes()
 	_workspace_margin.visible = false
 	_center_hub.visible = true
-	var ab := find_child("ActiveHeroBadge", true, false) as Control
-	if ab != null:
-		ab.visible = true
+	if _top_char_btn != null:
+		_top_char_btn.visible = true
 	_refresh_callsign_badge()
 	if _solo_btn != null:
 		_solo_btn.grab_focus()

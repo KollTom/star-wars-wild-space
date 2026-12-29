@@ -119,15 +119,11 @@ def build_hero_mesh(arm_obj):
     ahl.add_weighted_box(bm, 1, (0.165, 0.024, 0.38), (0, 0.126, 0.82), (-8, 0, 0), 0.009, 0.72, True, {"Hips": 0.85, "Thigh.L": 0.075, "Thigh.R": 0.075}, vw)
     ahl.add_weighted_box(bm, 1, (0.265, 0.026, 0.44), (0, -0.128, 0.79), (11, 0, 0), 0.010, 0.70, True, {"Hips": 0.85, "Thigh.L": 0.075, "Thigh.R": 0.075}, vw)
 
-    # Asymmetric sculpted poncho + sleek angular flat-beveled beskar chest guard + dual-nozzle thruster pack
+    # Asymmetric sculpted poncho + sleek angular flat-beveled beskar chest guard (jetpack is attached conditionally only via armor modifier!)
     ahl.add_draped_poncho(bm, vw, mat_idx=1, chest_bone="Chest", spine_bone="Spine", hips_bone="Hips", asym_left=True, collar_z=1.50, hem_z=1.18)
     for sx in (-1.0, 1.0):
         ahl.add_weighted_box(bm, 3, (0.118, 0.020, 0.092), (sx * 0.068, 0.146, 1.372), (-6, sx * -10, sx * 8), 0.004, 0.88, False, {"Chest": 1.0}, vw)
     ahl.add_weighted_box(bm, 4, (0.026, 0.022, 0.048), (0.0, 0.156, 1.372), (-6, 0, 0), 0.004, 0.90, False, {"Chest": 1.0}, vw)
-    ahl.add_weighted_box(bm, 3, (0.20, 0.082, 0.235), (0, -0.178, 1.350), (0, 0, 0), 0.016, 0.88, False, {"Chest": 1.0}, vw)
-    for sx in (-1.0, 1.0):
-        ahl.add_weighted_cyl(bm, 4, 0.032, 0.195, (sx * 0.082, -0.205, 1.335), (0, 0, 0), segs=12, smooth=True, wdict={"Chest": 1.0}, vw=vw)
-        ahl.add_weighted_cyl(bm, 7, 0.024, 0.026, (sx * 0.082, -0.205, 1.225), (0, 0, 0), segs=12, smooth=True, wdict={"Chest": 1.0}, vw=vw)
 
     # 2. AAA Sculpted Head (nose bridge/tip, cheekbones, lips, ears, eyelids, swept hair locks)
     ahl.add_sculpted_head_aaa(bm, vw, skin_mat=5, hair_mat=6, eye_white_mat=8, eye_iris_mat=9,

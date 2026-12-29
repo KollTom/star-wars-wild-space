@@ -19,7 +19,7 @@ const SPREADS: Array[Dictionary] = [
 		"title": "Chapter I · Movement & Traversal",
 		"body": "Move across settlements and frontier canyons with W A S D. Hold Shift to sprint, and press Space to jump, double jump (with Force Mastery), or fly with an equipped jetpack.\n\nPress C to slide-evade with brief dodge frames, and hold Ctrl to crouch quietly behind cover. Walk into low steps or boarding ramps to step up automatically.\n\nWhile jumping against a wall, hold W and Space to climb and mantle over ledges. Press G to launch your grappling hook onto roofs and mesas, and press V anytime to switch between first-person and third-person view.",
 		"tips": "WASD Move  ·  Shift Sprint  ·  Space Jump/Jetpack\nC Slide  ·  Ctrl Crouch  ·  G Grapple  ·  V Camera",
-		"image": "res://assets/textures/ui/loading/slide_kessara_twilight.png",
+		"image": "res://assets/textures/ui/loading/slide_kessara_vista.jpg",
 		"caption": "Mos Vespera overlooking the Kessara canyon rim at twilight.",
 	},
 	{
@@ -27,7 +27,7 @@ const SPREADS: Array[Dictionary] = [
 		"title": "Chapter II · Combat & The Force",
 		"body": "Press 1 for your Lightsaber (Force-sensitive heroes only), 2 for your Blaster, and 3 to holster your weapon. Hold U or Q to open the radial Weapon Wheel; tap Q to cycle quickly.\n\nLeft-click swings a three-hit saber combo, fires blasters, or hurls Force-lifted objects. Right-click blocks and deflects blaster bolts with a blade, or aims down sights with blasters. Scoped rifles adjust zoom with the mouse wheel.\n\nPress R to ignite or stow your blade, 6 to throw grenades, F for Force Push, J for Saber Throw, hold 4 for Telekinesis, and hold Y to toggle installed Helmet abilities.",
 		"tips": "1/2/3 Weapons  ·  Hold U/Q Wheel  ·  LMB Strike/Fire\nRMB Block/ADS  ·  F Push  ·  Hold 4 Lift  ·  6 Grenade",
-		"image": "res://assets/textures/ui/loading/slide_virelia_sanctuary.png",
+		"image": "res://assets/textures/ui/loading/slide_virelia_vista.jpg",
 		"caption": "Virelia's emerald sanctuary shelters ancient Force shrines.",
 	},
 	{

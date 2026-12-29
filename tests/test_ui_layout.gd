@@ -43,12 +43,19 @@ func _check_hud() -> int:
 			push_error("FAIL HUD ControlsDrawer should be removed at %s" % sz)
 		var vp_plaque := hud.find_child("HeroVitalsPlaque", true, false) as Control
 		var wl_plaque := hud.find_child("WeaponLoadoutPlaque", true, false) as Control
+		var cr_plaque := hud.find_child("CreditsPlaque", true, false) as Control
 		if vp_plaque == null or not vp_plaque.is_visible_in_tree():
 			fails += 1
 			push_error("FAIL HUD HeroVitalsPlaque missing or hidden at %s" % sz)
+		elif vp_plaque.get_global_rect().position.y < float(sz.y) * 0.5:
+			fails += 1
+			push_error("FAIL HUD HeroVitalsPlaque should be in bottom-left at %s: %s" % [sz, vp_plaque.get_global_rect()])
 		if wl_plaque == null or not wl_plaque.is_visible_in_tree():
 			fails += 1
 			push_error("FAIL HUD WeaponLoadoutPlaque missing or hidden at %s" % sz)
+		if cr_plaque == null or not cr_plaque.is_visible_in_tree():
+			fails += 1
+			push_error("FAIL HUD CreditsPlaque missing or hidden at %s" % sz)
 
 		var screen := Rect2(Vector2.ZERO, Vector2(sz)).grow(1.0)
 		for node in hud.find_children("*", "Control", true, false):

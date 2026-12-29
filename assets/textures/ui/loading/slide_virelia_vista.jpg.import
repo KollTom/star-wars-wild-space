@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b61fbfk6bb4cg"
-path.bptc="res://.godot/imported/slide_virelia_sanctuary.png-fa6016a2084090058f35155415c153ce.bptc.ctex"
+uid="uid://4jl4np4mavf3"
+path.bptc="res://.godot/imported/slide_virelia_vista.jpg-41e9aac495df2eb8d7b3f1130f36c611.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/ui/loading/slide_virelia_sanctuary.png"
-dest_files=["res://.godot/imported/slide_virelia_sanctuary.png-fa6016a2084090058f35155415c153ce.bptc.ctex"]
+source_file="res://assets/textures/ui/loading/slide_virelia_vista.jpg"
+dest_files=["res://.godot/imported/slide_virelia_vista.jpg-41e9aac495df2eb8d7b3f1130f36c611.bptc.ctex"]
 
 [params]
 
