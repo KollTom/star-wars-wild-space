@@ -1377,24 +1377,7 @@ func _spawn_npcs_and_enemies() -> void:
 	gonk.patrol_offsets = [Vector3.ZERO, Vector3(6.5, 0, -1.0), Vector3(6.0, 0, -5.5), Vector3(-1.5, 0, -4.5)]
 	_mos_vespera_hub.add_child(gonk)
 
-	# Armored Canyon Raiders & Sentry Turrets positioned in verified OPEN courtyard (ZERO wall overlap!)
-	for rpos in [Vector3(-4.2, 0.08, -24.5), Vector3(4.5, 0.08, -25.8)]:
-		var r := NPC_SCENE.instantiate() as FrontierNPC
-		r.role = FrontierNPC.Role.RAIDER_ENEMY
-		r.visual_variant = "raider"
-		r.display_name = "Canyon Raider"
-		r.position = rpos
-		r.fire_interval = 2.5
-		_mos_vespera_hub.add_child(r)
-
-	for tpos in [Vector3(-6.2, 0.08, -29.0), Vector3(6.2, 0.08, -29.5)]:
-		var t := NPC_SCENE.instantiate() as FrontierNPC
-		t.role = FrontierNPC.Role.TRAINING_TURRET
-		t.display_name = "Sentry Turret"
-		t.position = tpos
-		t.fire_interval = 2.2
-		t.aggro_range = 28.0
-		_mos_vespera_hub.add_child(t)
+	# Note: Test Canyon Raiders & Sentry Turrets removed from Mos Vespera main town so spawn stays peaceful.
 
 
 func _build_orbital_layer() -> void:
@@ -2101,6 +2084,9 @@ func _spawn_active_ship(ship_id: String) -> void:
 	_controlled_ship = target_ship
 	target_ship.pilot_active = false
 	target_ship.load_ship_spec(chosen_spec)
+	var saved_supg: Dictionary = _get_saved_ship_upgrades(ship_id)
+	if not saved_supg.is_empty():
+		target_ship.apply_modular_upgrades(saved_supg)
 	target_ship.pilot_active = false
 	target_ship.velocity = Vector3.ZERO
 	target_ship.throttle = 0.0
@@ -2516,6 +2502,7 @@ func _enter_pilot_mode(target_ship: SixDofShip = null) -> void:
 	_controlled_ship = ship_ref
 	_player_mode = "pilot"
 	_active_turret_idx = -1
+	_set_interact_highlight(null)
 	if ship_ref == _hangar_ship:
 		_hangar_ship_docked = false
 	else:
@@ -2536,6 +2523,7 @@ func _enter_turret_mode(idx: int) -> void:
 		return
 	_player_mode = "turret"
 	_active_turret_idx = idx
+	_set_interact_highlight(null)
 	if _active_ship != null:
 		_active_ship.set_interior_deck_active(false)
 	_hero.visible = false
@@ -2810,6 +2798,8 @@ func _physics_process(_delta: float) -> void:
 		_hero_aboard_ship = true
 		if not aboard_any.is_landed:
 			_hero.set_ship_gravity_frame(aboard_any)
+			if aboard_any.last_frame_delta.length_squared() > 0.000001:
+				_hero.global_position += aboard_any.last_frame_delta
 		else:
 			_hero.set_ship_gravity_frame(null)
 	elif _hero_aboard_ship and _boarded_ship != null and is_instance_valid(_boarded_ship) and not _boarded_ship.is_landed:
@@ -3227,10 +3217,8 @@ func _resolve_highlight_node(near_id: String, hpos: Vector3) -> Node3D:
 			return _near_house_node
 		"speeder":
 			return _active_speeder
-		"hangar_pilot":
-			return _hangar_ship
-		"pilot", "turret", "bacta", "bench":
-			return _active_ship
+		"hangar_pilot", "pilot", "turret", "bacta", "bench":
+			return null
 	var search_pos: Vector3 = hpos
 	match near_id:
 		"sabacc":
@@ -3694,11 +3682,7 @@ func _setup_m5_systems_and_modals() -> void:
 	_heat_sys.spawn_parent = _surface_group
 	add_child(_heat_sys)
 
-	_grid_builder = GridBuilder.new()
-	_grid_builder.name = "GridBuilder"
-	add_child(_grid_builder)
-	_grid_builder.set_hero(_hero)
-	_grid_builder.set_planet(_current_system_planet, _hero.stats if _hero != null else null)
+	_grid_builder = null
 
 	_sky_traffic = SkyTraffic.new()
 	_sky_traffic.name = "SkyTraffic"
@@ -3819,14 +3803,38 @@ func _close_m5_modals() -> void:
 
 
 func _sync_companion_droid() -> void:
-	if _hero == null or _hero.stats == null or not _hero.stats.has_companion_droid:
-		return
-	if _companion_droid == null:
-		_companion_droid = CompanionDroid.new()
-		_companion_droid.name = "CompanionDroid"
-		add_child(_companion_droid)
-	_companion_droid.setup(_hero, _hero.stats.companion_droid_bp, _hero.stats.companion_droid_template)
-	CurvedWorldHelper.apply_recursive(_companion_droid)
+	# Companion pet droid feature removed; decorative town droids (R4-K7, GNK-7) remain in Mos Vespera.
+	if _companion_droid != null and is_instance_valid(_companion_droid):
+		_companion_droid.queue_free()
+	_companion_droid = null
+
+
+func _get_saved_ship_upgrades(ship_id: String) -> Dictionary:
+	if _hero == null or _hero.stats == null:
+		return {}
+	var cfg: Variant = _hero.stats.modular_template_configs.get("ship:" + ship_id, {})
+	if cfg is Dictionary and not (cfg as Dictionary).is_empty():
+		return (cfg as Dictionary).duplicate(true)
+	var ml: Variant = _hero.stats.modular_loadouts.get("ship", {})
+	if ml is Dictionary and str((ml as Dictionary).get("template_id", "")) == ship_id:
+		var mp: Variant = (ml as Dictionary).get("parts", {})
+		if mp is Dictionary:
+			return (mp as Dictionary).duplicate(true)
+	return {}
+
+
+func _get_saved_vehicle_upgrades(vid: String) -> Dictionary:
+	if _hero == null or _hero.stats == null:
+		return {}
+	var cfg: Variant = _hero.stats.modular_template_configs.get("vehicle:" + vid, {})
+	if cfg is Dictionary and not (cfg as Dictionary).is_empty():
+		return (cfg as Dictionary).duplicate(true)
+	var ml: Variant = _hero.stats.modular_loadouts.get("vehicle", {})
+	if ml is Dictionary and str((ml as Dictionary).get("template_id", "")) == vid:
+		var mp: Variant = (ml as Dictionary).get("parts", {})
+		if mp is Dictionary:
+			return (mp as Dictionary).duplicate(true)
+	return {}
 
 
 func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String) -> void:
@@ -3901,6 +3909,9 @@ func _setup_speeder_bay() -> void:
 	_active_speeder.vehicle_destroyed.connect(_on_speeder_destroyed)
 	add_child(_active_speeder)
 	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+	var saved_vupg_init: Dictionary = _get_saved_vehicle_upgrades(_selected_speeder_id)
+	if not saved_vupg_init.is_empty():
+		_active_speeder.apply_modular_upgrades(saved_vupg_init)
 	CurvedWorldHelper.apply_recursive(_active_speeder)
 
 
@@ -3912,6 +3923,9 @@ func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
 		_hero.stats.selected_speeder = vid
 		_hero.commit_hero_progress()
 	_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+	var saved_vupg: Dictionary = _get_saved_vehicle_upgrades(_selected_speeder_id)
+	if not saved_vupg.is_empty():
+		_active_speeder.apply_modular_upgrades(saved_vupg)
 	_active_speeder.global_position = bay_pos
 	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 	CurvedWorldHelper.apply_recursive(_active_speeder)
@@ -4011,6 +4025,9 @@ func _on_speeder_destroyed(_pilot_killed: bool) -> void:
 	get_tree().create_timer(3.0).timeout.connect(func() -> void:
 		if is_instance_valid(self) and _active_speeder != null:
 			_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
+			var saved_vr: Dictionary = _get_saved_vehicle_upgrades(_selected_speeder_id)
+			if not saved_vr.is_empty():
+				_active_speeder.apply_modular_upgrades(saved_vr)
 			CurvedWorldHelper.apply_recursive(_active_speeder)
 			_active_speeder.global_position = SPEEDER_BAY_POS
 			_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0))
@@ -4019,26 +4036,25 @@ func _on_speeder_destroyed(_pilot_killed: bool) -> void:
 func _on_modular_loadout_applied(category: String, loadout: Dictionary, _stats: Dictionary) -> void:
 	var tid: String = str(loadout.get("template_id", ""))
 	var parts: Dictionary = loadout.get("parts", {})
-	if category == "ship" and _active_ship != null:
-		_selected_ship_id = tid
-		_spawn_active_ship(tid)
-		_active_ship.apply_modular_upgrades(parts)
-		CurvedWorldHelper.apply_recursive(_active_ship)
-		GameEvents.toast_message.emit("Upgraded %s deployed to Shipyard Pad!" % str(loadout.get("name", "Ship")))
-	elif category == "vehicle" and _active_speeder != null:
-		_selected_speeder_id = tid
-		_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(tid))
-		_active_speeder.apply_modular_upgrades(parts)
-		CurvedWorldHelper.apply_recursive(_active_speeder)
-		_active_speeder.global_position = SPEEDER_BAY_POS
-		_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
-		GameEvents.toast_message.emit("Upgraded %s deployed to Speeder Bay!" % str(loadout.get("name", "Speeder")))
-	elif category == "droid" and _hero != null and _hero.stats != null:
-		_hero.stats.has_companion_droid = true
-		if tid != "":
-			_hero.stats.companion_droid_template = tid
-		_hero.commit_hero_progress()
-		_sync_companion_droid()
+	if _hero != null and _hero.stats != null and tid != "":
+		_hero.stats.modular_template_configs["%s:%s" % [category, tid]] = parts.duplicate(true)
+	if category == "ship":
+		var applied_live: bool = false
+		for sh_ref in [_active_ship, _pad_ship, _capital_ship]:
+			if sh_ref != null and is_instance_valid(sh_ref) and sh_ref.ship_id == tid:
+				sh_ref.apply_modular_upgrades(parts)
+				applied_live = true
+		if _hero != null:
+			_hero.commit_hero_progress()
+		GameEvents.toast_message.emit(("Saved & applied upgrades to %s!" if applied_live else "Saved upgrades for %s — kept on every spawn!") % str(loadout.get("name", "Ship")))
+	elif category == "vehicle":
+		var applied_v: bool = false
+		if _active_speeder != null and is_instance_valid(_active_speeder) and _active_speeder.vehicle_id == tid:
+			_active_speeder.apply_modular_upgrades(parts)
+			applied_v = true
+		if _hero != null:
+			_hero.commit_hero_progress()
+		GameEvents.toast_message.emit(("Saved & applied upgrades to %s!" if applied_v else "Saved upgrades for %s — kept on every spawn!") % str(loadout.get("name", "Speeder")))
 
 
 func _on_enemy_defeated(role_tag: String, planet_id: String, _wpos: Vector3) -> void:

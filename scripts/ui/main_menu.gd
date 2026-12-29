@@ -1145,6 +1145,7 @@ func _open_edit_hero() -> void:
 	if _hero_preview != null:
 		_hero_preview.set_has_force(HeroStats.dict_has_force_access(sel))
 		_hero_preview.set_appearance(_edit_appearance)
+		_hero_preview.set_equipped_gear(sel.get("equipped_gear", {}) if sel.get("equipped_gear", {}) is Dictionary else {})
 
 
 func _on_save_edit_hero() -> void:
@@ -1188,6 +1189,7 @@ func _sync_roster_preview() -> void:
 	else:
 		_hero_preview.set_appearance(HeroAppearance.sanitize(sel.get("appearance", null), str(sel.get("kyber_id", "cobalt"))))
 		_hero_preview.set_has_force(HeroStats.dict_has_force_access(sel))
+		_hero_preview.set_equipped_gear(sel.get("equipped_gear", {}) if sel.get("equipped_gear", {}) is Dictionary else {})
 
 
 func _set_create_tab(show_appearance: bool) -> void:

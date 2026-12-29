@@ -17,7 +17,7 @@ const WHEEL_OUTER_R: float = 152.0
 const WHEEL_INNER_R: float = 52.0
 
 var has_force: bool = true
-var active_mode: int = 0  # 0 saber, 1 blaster, 2 unarmed
+var active_mode: int = 0  # 0 saber, 1 blaster, 2 unarmed, 3 grenade
 var blaster_label: String = "DL-44 Blaster"
 var grenade_label: String = "Thermal"
 var grenade_count: int = 3
@@ -111,7 +111,7 @@ func _draw() -> void:
 		var def: Dictionary = SLICE_DEFS[i]
 		var aid: String = str(def["id"])
 		var locked: bool = (aid == "lightsaber" and not has_force)
-		var is_active: bool = (aid == "lightsaber" and active_mode == 0) or (aid == "blaster" and active_mode == 1) or (aid == "unarmed" and active_mode == 2)
+		var is_active: bool = (aid == "lightsaber" and active_mode == 0) or (aid == "blaster" and active_mode == 1) or (aid == "unarmed" and active_mode == 2) or (aid == "grenade" and active_mode == 3)
 		var hovered: bool = (i == _hovered_idx)
 		var a0: float = -PI * 0.75 + float(i) * slice_ang + 0.04
 		var a1: float = -PI * 0.75 + float(i + 1) * slice_ang - 0.04
@@ -150,7 +150,7 @@ func _draw() -> void:
 				"blaster":
 					sub = blaster_label.left(14)
 				"grenade":
-					sub = "%s x%d [6]" % [grenade_label.split(" ")[0], grenade_count]
+					sub = "EQUIPPED x%d" % grenade_count if is_active else ("%s x%d [6]" % [grenade_label.split(" ")[0], grenade_count])
 				"unarmed":
 					sub = "EQUIPPED" if is_active else "[3] Empty Hands"
 			var tsz: Vector2 = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)

@@ -123,8 +123,9 @@ func open_mode(workbench_mode: bool) -> void:
 		_sandbox_chk.set_pressed_no_signal(sandbox_free_materials)
 	if _modular_outfitter != null:
 		_modular_outfitter.set_sandbox(sandbox_free_materials)
+		_modular_outfitter.refresh_from_hero()
 	if _mode_lbl != null:
-		_mode_lbl.text = "Workbench" if workbench_mode else "Datapad"
+		_mode_lbl.text = "Outfitter · Workbench" if workbench_mode else "Outfitter · Datapad"
 	if _fab_btn != null:
 		_fab_btn.text = "Fabricate" if workbench_mode else "Test equip"
 	_refresh_tech_locks()
@@ -196,9 +197,9 @@ func _build_ui() -> void:
 	top.add_child(trow)
 
 	_mode_lbl = Label.new()
-	_mode_lbl.text = "Datapad"
-	_mode_lbl.clip_text = true
-	_mode_lbl.custom_minimum_size = Vector2(72, 0)
+	_mode_lbl.text = "Outfitter · Datapad"
+	_mode_lbl.clip_text = false
+	_mode_lbl.custom_minimum_size = Vector2(210, 0)
 	_mode_lbl.add_theme_font_size_override("font_size", 12)
 	_mode_lbl.add_theme_color_override("font_color", COL_ACCENT)
 	trow.add_child(_mode_lbl)
@@ -252,8 +253,18 @@ func _build_ui() -> void:
 
 	_mode_2d_btn = _make_btn("2D")
 	_mode_2d_btn.tooltip_text = "2D Voxel Sculptor"
-	_mode_2d_btn.pressed.connect(func() -> void: _set_studio_tab(false))
-	trow.add_child(_mode_2d_btn)
+	# Top bar: Studio mode title, Sandbox (dev only), Guide, Close
+	_mode_lbl.text = "Outfitter Studio"
+	_name_edit.visible = false
+	_cat_opt.visible = false
+	_template_opt.visible = false
+	_saved_opt.visible = false
+	_mode_3d_btn.visible = false
+	_mode_2d_btn.visible = false
+	_mode_3d_btn.disabled = true
+	_mode_2d_btn.disabled = true
+	_mode_3d_btn.name = "HiddenLegacyMode3DBtn"
+	_mode_2d_btn.name = "HiddenLegacyMode2DBtn"
 
 	var guide_btn := _make_btn("Guide")
 	guide_btn.pressed.connect(func() -> void:
@@ -262,33 +273,30 @@ func _build_ui() -> void:
 			_guide_backdrop.visible = true)
 	trow.add_child(guide_btn)
 
-	var save_btn := _make_btn("Save")
-	save_btn.pressed.connect(_on_save_blueprint)
-	trow.add_child(save_btn)
-	_save_btn = save_btn
+	_save_btn = _make_btn("Save")
+	_save_btn.visible = false
+	trow.add_child(_save_btn)
 
-	_fab_btn = _make_btn("Test equip", true)
-	_fab_btn.pressed.connect(_on_fabricate_equip)
+	_fab_btn = _make_btn("Build & Equip", true)
+	_fab_btn.visible = false
 	trow.add_child(_fab_btn)
 
 	var close_btn := _make_btn("Close")
 	close_btn.pressed.connect(_on_close)
 	trow.add_child(close_btn)
 
-	# ---- 3D MODULAR OUTFITTER (Default primary view with turntable & snap FX!) ----
+	# ---- 3D MODULAR OUTFITTER (Sole Studio editor!) ----
 	_modular_outfitter = ModularOutfitter.new()
 	_modular_outfitter.name = "ModularOutfitter"
 	_modular_outfitter.visible = true
 	_modular_outfitter.loadout_applied.connect(_on_modular_loadout_applied)
 	outer.add_child(_modular_outfitter)
 
-	# ---- MAIN 3-COLUMN 2D SCULPTOR WORKSPACE ----
+	# Keep hidden container reference null (2D editor removed)
+	_cols_2d = null
 	var cols := HBoxContainer.new()
 	cols.visible = false
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 8)
 	outer.add_child(cols)
-	_cols_2d = cols
 
 	# LEFT DOCK (216px, scrollable vertically so 1152x648 & 1280x720 never clip!)
 	var left_panel := PanelContainer.new()
@@ -599,21 +607,14 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, stats: Dictio
 	_on_close()
 
 
-func _set_studio_tab(use_3d: bool) -> void:
+func _set_studio_tab(_use_3d: bool) -> void:
 	if _modular_outfitter != null:
-		_modular_outfitter.visible = use_3d
+		_modular_outfitter.visible = true
 	if _cols_2d != null:
-		_cols_2d.visible = not use_3d
-	# Hide 2D-only top bar controls when on the 3D Outfitter tab so dropdowns never appear disconnected!
-	for ctrl in [_name_edit, _cat_opt, _template_opt, _saved_opt, _save_btn, _fab_btn]:
+		_cols_2d.visible = false
+	for ctrl in [_name_edit, _cat_opt, _template_opt, _saved_opt, _save_btn, _fab_btn, _mode_3d_btn, _mode_2d_btn]:
 		if ctrl != null:
-			ctrl.visible = not use_3d
-	if _mode_3d_btn != null:
-		_mode_3d_btn.add_theme_stylebox_override("normal", _make_style(COL_ACCENT if use_3d else COL_RAISED, COL_ACCENT if use_3d else COL_HAIRLINE, 5, 8, 4))
-		_mode_3d_btn.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if use_3d else COL_INK)
-	if _mode_2d_btn != null:
-		_mode_2d_btn.add_theme_stylebox_override("normal", _make_style(COL_ACCENT if not use_3d else COL_RAISED, COL_ACCENT if not use_3d else COL_HAIRLINE, 5, 8, 4))
-		_mode_2d_btn.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04) if not use_3d else COL_INK)
+			ctrl.visible = false
 
 
 func _on_smith_guide_closed(seen_stage_ids: PackedStringArray) -> void:

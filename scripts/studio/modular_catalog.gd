@@ -6,7 +6,7 @@ extends RefCounted
 # Each unlockable base template exposes 3D hardpoints with socket positions,
 # snap approach normals, and upgradeable 3D part options with live stat & ability diffs.
 
-const CATEGORY_ORDER: PackedStringArray = ["weapon", "grenade", "ship", "vehicle", "armor", "helmet", "droid"]
+const CATEGORY_ORDER: PackedStringArray = ["weapon", "grenade", "ship", "vehicle", "armor", "helmet"]
 const CATEGORY_LABELS: Dictionary = {
 	"weapon": "Weapon",
 	"grenade": "Grenade",
@@ -14,7 +14,6 @@ const CATEGORY_LABELS: Dictionary = {
 	"vehicle": "Vehicle",
 	"armor": "Armor",
 	"helmet": "Helmet",
-	"droid": "Droid",
 }
 
 const TEMPLATES: Dictionary = {
@@ -511,6 +510,85 @@ const TEMPLATES: Dictionary = {
 		},
 	],
 }
+
+
+static func get_option_description(opt: Dictionary) -> String:
+	var explicit: String = str(opt.get("desc", ""))
+	var parts: PackedStringArray = []
+	if explicit != "":
+		parts.append(explicit)
+	var oid: String = str(opt.get("id", ""))
+	var bonus: PackedStringArray = []
+	var dps: float = float(opt.get("dps", 0.0))
+	if dps != 0.0:
+		bonus.append("%+.0f DPS" % dps)
+	var crit: float = float(opt.get("crit", 0.0))
+	if crit != 0.0:
+		bonus.append("%+.0f%% crit" % (crit * 100.0))
+	var bspd: float = float(opt.get("bolt_speed_bonus", 0.0))
+	if bspd != 0.0:
+		bonus.append("%+.0f m/s bolt speed" % bspd)
+	var rad: float = float(opt.get("radius_bonus", 0.0))
+	if rad != 0.0:
+		bonus.append("%+.1fm blast radius" % rad)
+	if opt.has("impact_fuse"):
+		bonus.append("Explodes on impact" if bool(opt["impact_fuse"]) else "Short timed fuse before detonation")
+	var hull: float = float(opt.get("hull_bonus", 0.0))
+	if hull != 0.0:
+		bonus.append("%+.0f hull" % hull)
+	var shd: float = float(opt.get("shields_bonus", 0.0))
+	if shd != 0.0:
+		bonus.append("%+.0f shields" % shd)
+	var spd: float = float(opt.get("speed_bonus", 0.0))
+	if spd != 0.0:
+		bonus.append("%+.0f m/s speed" % spd)
+	var hp: float = float(opt.get("hp_bonus", 0.0))
+	if hp != 0.0:
+		bonus.append("%+.0f max HP" % hp)
+	var scan: float = float(opt.get("scan_bonus", 0.0))
+	if scan != 0.0:
+		bonus.append("%+.0fm scan range" % scan)
+	if bool(opt.get("has_turret", false)):
+		bonus.append("Adds dorsal co-op gunner turret")
+	var wm: String = str(opt.get("mod", ""))
+	match wm:
+		"stun": bonus.append("Blue stun bolts briefly slow enemies")
+		"overcharge": bonus.append("High-energy bolts hit harder with amber tracer")
+		"hyper_velocity": bonus.append("Near-instant rail bolt travel speed")
+	var gd: String = str(opt.get("gadget", ""))
+	match gd:
+		"jetpack": bonus.append("Unlocks 3D Jetpack flight (hold Space mid-air)")
+		"buckler": bonus.append("Reduces stamina drained while blocking")
+		"bacta": bonus.append("Auto-heals +35 HP when below 30% health")
+		"sensor_pulse": bonus.append("Reveals nearby targets through terrain")
+		"cloak": bonus.append("Temporary optical stealth cloak")
+	var ch: String = str(opt.get("chip", ""))
+	match ch:
+		"threat_tracker": bonus.append("Highlights visible enemies, allies & ships in HUD")
+		"thermal_xray": bonus.append("Sees targets through walls up to 38m (toggle w/ Y)")
+		"rangefinder": bonus.append("Displays live distance to aimed target")
+		"minimap": bonus.append("Enables corner radar minimap overlay")
+	if explicit == "" and bonus.is_empty():
+		if oid in ["std", "none", "timed"]:
+			parts.append("Standard stock configuration with no extra bonuses or material cost.")
+		else:
+			parts.append("Custom modular upgrade part.")
+	elif not bonus.is_empty():
+		parts.append(" · ".join(bonus))
+	var cost: Dictionary = opt.get("cost", {})
+	var cparts: PackedStringArray = []
+	for k in ["durasteel", "circuits", "tibanna", "beskar", "kyber"]:
+		var amt: int = int(cost.get(k, 0))
+		if amt > 0:
+			cparts.append("%d %s" % [amt, k.capitalize()])
+	if not cparts.is_empty():
+		parts.append("Cost: " + ", ".join(cparts))
+	else:
+		parts.append("Cost: Free (stock)")
+	var req: int = int(opt.get("req_level", 1))
+	if req > 1:
+		parts.append("Requires Eng Lvl %d" % req)
+	return "\n".join(parts)
 
 
 static func get_templates(category: String) -> Array:

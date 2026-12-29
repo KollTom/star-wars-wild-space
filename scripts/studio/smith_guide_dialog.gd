@@ -16,30 +16,29 @@ const STAGES: Array[Dictionary] = [
 	{
 		"id": "intro",
 		"min_eng": 1,
-		"title": "The Forge Basics",
+		"title": "The Outfitter Studio",
 		"lines": [
-			"Welcome to my bench, exile. Every blade and blaster is built slice by slice across Z-layers — use [ and ] or Z+/Z- to step through depth.",
-			"A weapon isn't just a block of metal. Every firearm needs a Grip & Trigger, a Power Cell, and a powered Emitter wired together with the Wire tool.",
-			"Start from the Frontier Pistol template if you want a proven frame, then check the Design Checklist on the right before fabricating.",
+			"Welcome to my bench, exile. Pick any category on the left — Weapon, Grenade, Ship, Vehicle, Armor, or Helmet — and rotate the live 3D turntable to inspect your build.",
+			"Hover over any hardpoint modifier on the right to read exactly what it changes, its stat bonuses, and its material cost before you snap it on.",
+			"Click Build & Equip on personal gear to craft it and move your previous item safely into your backpack — you can even carry two blasters at once!",
 		],
 	},
 	{
 		"id": "helmets_tools",
 		"min_eng": 3,
-		"title": "Helmets, Optics & Symmetry",
+		"title": "Helmets, Optics & Visor Tech",
 		"lines": [
-			"Your engineering eye has sharpened! Helmets are open now, along with Mirror X, Box Fill, Wedge 45° and Glasteel shaping tools.",
-			"Every helmet requires Visor Glass. Slot an optical Threat Tracker to mark enemies in your line of sight, or a Rangefinder to gauge distances cleanly.",
-			"Higher-level templates unlock automatically as your Engineering Level climbs — Intelligence accelerates every schematic.",
+			"Your engineering eye has sharpened! Equip a Threat Tracker visor to highlight nearby targets in line of sight, or a Rangefinder to measure aimed distance.",
+			"Press and hold Y in the field to toggle installed helmet abilities, and remember: every helmet and armor rig you equip is visibly worn on your hero.",
 		],
 	},
 	{
 		"id": "armor_gadgets",
 		"min_eng": 5,
-		"title": "Armor Rigs & Masterwork Quality",
+		"title": "Armor Rigs & Jetpacks",
 		"lines": [
-			"Ready for Mandalorian plating? Armor demands a Plate Matrix inside your cuirass. Wire a Power Pack to run gadgets like Energy Bucklers, Bacta Injectors, or Sensor Pulses.",
-			"Leave extra power headroom and add Cooling Fins. Combined with sharp Intelligence (INT 6+), your designs forge as Refined or Masterwork gear with boosted stats!",
+			"Upgrade armor hardpoints with Energy Bucklers, Bacta Auto-Injectors, Sensor Pulses, or a Z-6 Jetpack thruster for full 3D flight when holding Space mid-air.",
+			"Intelligence boosts your Engineering Level and craft quality, unlocking high-tier modifiers earlier across every category.",
 		],
 	},
 	{
@@ -47,17 +46,17 @@ const STAGES: Array[Dictionary] = [
 		"min_eng": 8,
 		"title": "Thermal X-Ray & Rare Alloys",
 		"lines": [
-			"The Thermal X-Ray Visor chip lets your helmet lock onto hostile heat signatures RIGHT THROUGH WALLS — invaluable in ambush canyons.",
-			"Remember: some schematics demand field discovery. Loot salvage crates and raiders across Kessara to discover Beskar, Kyber, and Tibanna before forging with them.",
+			"The Thermal X-Ray Visor chip highlights targets through solid walls up to 38m — invaluable when clearing canyons and bunkers.",
+			"Gather Beskar, Kyber, and Tibanna from ore outcrops, salvage crates, and vendors across Kessara, Ignis Prime, and Virelia to build elite mods.",
 		],
 	},
 	{
 		"id": "kyber_ships",
 		"min_eng": 12,
-		"title": "Kyber Blades & Starships",
+		"title": "Pay-Once Ship & Speeder Upgrades",
 		"lines": [
-			"You're crafting at guild-master level now. Wire a Kyber Chamber into a hilt to forge custom lightsabers with crossguards and plasma coils.",
-			"When you hit Engineering Level 16, design starships with a Pilot Seat, Sublight Thrusters, and a Turret Ring for co-op gunners. Fabricated ships deploy straight onto the Mos Vespera Shipyard Pad!",
+			"When customizing a starship or speeder, you only pay materials for each upgrade module once. Click Save, and every future spawn automatically keeps your unlocked upgrades.",
+			"Your Studio configs are saved per hero — reopen any template anytime to fine-tune your loadout without starting from scratch.",
 		],
 	},
 ]

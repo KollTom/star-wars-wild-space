@@ -83,7 +83,10 @@ var helmet_chip_toggles: Dictionary = {}
 var selected_capital_ship: String = "cr90_corvette"
 var selected_speeder: String = "speeder_74z"
 var saved_weapon_mode: int = -1
+var active_blaster_slot: int = 0
 var modular_loadouts: Dictionary = {}
+var modular_template_configs: Dictionary = {}
+var purchased_vehicle_upgrades: Dictionary = {}
 var resources: Dictionary = {
 	"durasteel": 16,
 	"beskar": 0,
@@ -94,7 +97,7 @@ var resources: Dictionary = {
 var discovered_materials: PackedStringArray = PackedStringArray(["durasteel", "circuits", "tibanna"])
 var seen_studio_guides: PackedStringArray = PackedStringArray()
 var gear_inventory: Array[Dictionary] = []
-var equipped_gear: Dictionary = {"weapon": {}, "helmet": {}, "armor": {}}
+var equipped_gear: Dictionary = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}}
 var kyber_id: String = "cobalt"
 var archetype: String = "Force Exile"
 var appearance: Dictionary = HeroAppearance.default_appearance()
@@ -210,9 +213,14 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	helmet_chip_toggles = (raw_hct as Dictionary).duplicate(true) if raw_hct is Dictionary else {}
 	selected_capital_ship = str(hero_data.get("selected_capital_ship", "cr90_corvette"))
 	selected_speeder = str(hero_data.get("selected_speeder", "speeder_74z"))
-	saved_weapon_mode = clampi(int(hero_data.get("weapon_mode", -1)), -1, 2)
+	saved_weapon_mode = clampi(int(hero_data.get("weapon_mode", -1)), -1, 3)
+	active_blaster_slot = clampi(int(hero_data.get("active_blaster_slot", 0)), 0, 1)
 	var raw_ml: Variant = hero_data.get("modular_loadouts", {})
 	modular_loadouts = (raw_ml as Dictionary).duplicate(true) if raw_ml is Dictionary else {}
+	var raw_mtc: Variant = hero_data.get("modular_template_configs", {})
+	modular_template_configs = (raw_mtc as Dictionary).duplicate(true) if raw_mtc is Dictionary else {}
+	var raw_pvu: Variant = hero_data.get("purchased_vehicle_upgrades", {})
+	purchased_vehicle_upgrades = (raw_pvu as Dictionary).duplicate(true) if raw_pvu is Dictionary else {}
 
 	var raw_res: Variant = hero_data.get("resources", {})
 	var next_res: Dictionary = default_resources()
@@ -248,10 +256,10 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 			if item is Dictionary:
 				gear_inventory.append((item as Dictionary).duplicate(true))
 
-	equipped_gear = {"weapon": {}, "helmet": {}, "armor": {}}
+	equipped_gear = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}}
 	var raw_eq: Variant = hero_data.get("equipped_gear", {})
 	if raw_eq is Dictionary:
-		for slot in ["weapon", "helmet", "armor"]:
+		for slot in ["weapon", "weapon_2", "helmet", "armor", "grenade"]:
 			var sd: Variant = (raw_eq as Dictionary).get(slot, {})
 			if sd is Dictionary:
 				equipped_gear[slot] = (sd as Dictionary).duplicate(true)
@@ -293,7 +301,10 @@ func to_progress_dict() -> Dictionary:
 		"selected_capital_ship": selected_capital_ship,
 		"selected_speeder": selected_speeder,
 		"weapon_mode": saved_weapon_mode,
+		"active_blaster_slot": active_blaster_slot,
 		"modular_loadouts": modular_loadouts.duplicate(true),
+		"modular_template_configs": modular_template_configs.duplicate(true),
+		"purchased_vehicle_upgrades": purchased_vehicle_upgrades.duplicate(true),
 		"resources": resources.duplicate(true),
 		"discovered_materials": disc_arr,
 		"seen_studio_guides": guides_arr,

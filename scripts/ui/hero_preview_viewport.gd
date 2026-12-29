@@ -13,6 +13,9 @@ var _model_root: Node3D
 var _animator: HeroAnimator
 var _saber: Lightsaber
 var _blaster: Node3D
+var _preview_helmet: Node3D
+var _preview_armor: Node3D
+var _preview_jetpack: Node3D
 var _cam: Camera3D
 var _zoom_btn: Button
 var _hint_lbl: Label
@@ -350,6 +353,61 @@ func set_has_force(has_force: bool) -> void:
 		_blaster.visible = not has_force
 	if _animator != null:
 		_animator.update_locomotion(&"saber_idle_hold" if has_force else &"blaster_idle_aim")
+
+
+func set_equipped_gear(equipped_gear: Dictionary) -> void:
+	if _preview_helmet != null and is_instance_valid(_preview_helmet):
+		_preview_helmet.queue_free(); _preview_helmet = null
+	if _preview_armor != null and is_instance_valid(_preview_armor):
+		_preview_armor.queue_free(); _preview_armor = null
+	if _preview_jetpack != null and is_instance_valid(_preview_jetpack):
+		_preview_jetpack.queue_free(); _preview_jetpack = null
+	if _model_root == null:
+		return
+	var skels := _model_root.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty():
+		return
+	var skel := skels[0] as Skeleton3D
+	var h_rec: Dictionary = equipped_gear.get("helmet", {}) if equipped_gear.get("helmet", {}) is Dictionary else {}
+	var has_helm: bool = h_rec.has("modular_loadout") and h_rec["modular_loadout"] is Dictionary
+	if has_helm:
+		var hml: Dictionary = h_rec["modular_loadout"]
+		var hat := skel.get_node_or_null("HelmetSocket") as BoneAttachment3D
+		if hat == null:
+			hat = BoneAttachment3D.new(); hat.name = "HelmetSocket"; hat.bone_name = "Head"; skel.add_child(hat)
+		_preview_helmet = ModularCatalog.build_assembled_mesh("helmet", str(hml.get("template_id", "scout_visor")), hml.get("parts", {}))
+		_preview_helmet.name = "ModularHelmet3P"
+		_preview_helmet.position = Vector3(0.0, 0.10, 0.0)
+		_preview_helmet.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+		_preview_helmet.scale = Vector3(0.84, 0.84, 0.84)
+		hat.add_child(_preview_helmet)
+	for ch_h in _model_root.find_children("*", "Node3D", true, false):
+		var nm_h: String = ch_h.name.to_lower()
+		if nm_h.contains("hair") or nm_h.contains("horn") or nm_h.contains("lekku"):
+			(ch_h as Node3D).visible = not has_helm
+	var a_rec: Dictionary = equipped_gear.get("armor", {}) if equipped_gear.get("armor", {}) is Dictionary else {}
+	if a_rec.has("modular_loadout") and a_rec["modular_loadout"] is Dictionary:
+		var aml: Dictionary = a_rec["modular_loadout"]
+		var a_parts: Dictionary = (aml.get("parts", {}) as Dictionary).duplicate(true)
+		var has_jp: bool = str(a_parts.get("back", "")) == "jetpack"
+		if has_jp:
+			a_parts["back"] = "std"
+		var aat := skel.get_node_or_null("ArmorSocket") as BoneAttachment3D
+		if aat == null:
+			aat = BoneAttachment3D.new(); aat.name = "ArmorSocket"; aat.bone_name = "Chest"; skel.add_child(aat)
+		_preview_armor = ModularCatalog.build_assembled_mesh("armor", str(aml.get("template_id", "frontier_rig")), a_parts)
+		_preview_armor.name = "ModularArmor3P"
+		_preview_armor.position = Vector3(0.0, 0.03, 0.0)
+		_preview_armor.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+		_preview_armor.scale = Vector3(0.76, 0.76, 0.76)
+		aat.add_child(_preview_armor)
+		if has_jp:
+			_preview_jetpack = ModularCatalog.build_part_mesh("jetpack")
+			_preview_jetpack.name = "EquippedJetpackPreview"
+			_preview_jetpack.position = Vector3(0.0, 0.0, -0.16)
+			_preview_jetpack.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+			_preview_jetpack.scale = Vector3(0.85, 0.85, 0.85)
+			aat.add_child(_preview_jetpack)
 
 
 func set_appearance(appearance_raw: Variant) -> void:

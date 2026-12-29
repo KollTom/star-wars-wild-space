@@ -1167,12 +1167,9 @@ func _on_bounty_updated(b: Dictionary) -> void:
 		_bounty_lbl.text = "· %s (%d/%d)" % [str(b.get("title", "Bounty")), int(b.get("progress", 0)), int(b.get("target_count", 1))]
 
 
-func _on_build_mode_changed(active: bool, piece_name: String, cost_text: String) -> void:
-	if _build_bar == null:
-		return
-	_build_bar.visible = active
-	if active:
-		_build_bar.text = "BUILD: %s (%s) · [R] Rotate · [LMB] Place · [RMB] Remove · [N] Exit" % [piece_name, cost_text]
+func _on_build_mode_changed(_active: bool, _piece_name: String, _cost_text: String) -> void:
+	if _build_bar != null:
+		_build_bar.visible = false
 
 
 func _set_sheet_open(open: bool) -> void:
@@ -1230,15 +1227,17 @@ func _refresh_inventory_panel() -> void:
 	for ch in _sheet_bag_box.get_children():
 		ch.queue_free()
 
-	for slot in ["weapon", "helmet", "armor"]:
+	for slot_def in [["weapon", "Primary"], ["weapon_2", "Blaster 2"], ["helmet", "Helmet"], ["armor", "Armor"], ["grenade", "Grenade"]]:
+		var slot: String = str(slot_def[0])
+		var slot_title: String = str(slot_def[1])
 		var rec: Dictionary = _hero_ref.stats.equipped_gear.get(slot, {})
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		_sheet_equipped_box.add_child(row)
 
 		var slbl := Label.new()
-		slbl.text = slot.capitalize()
-		slbl.custom_minimum_size = Vector2(62, 0)
+		slbl.text = slot_title
+		slbl.custom_minimum_size = Vector2(72, 0)
 		slbl.add_theme_font_size_override("font_size", 11)
 		slbl.add_theme_color_override("font_color", COL_INK_MUTED)
 		row.add_child(slbl)
@@ -1247,7 +1246,7 @@ func _refresh_inventory_panel() -> void:
 		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nlbl.add_theme_font_size_override("font_size", 12)
 		if rec.is_empty():
-			nlbl.text = "Standard issue"
+			nlbl.text = "Empty" if slot in ["weapon_2", "helmet", "armor"] else "Standard issue"
 			nlbl.add_theme_color_override("font_color", COL_INK_SUBTLE)
 			row.add_child(nlbl)
 		else:
@@ -1273,7 +1272,7 @@ func _refresh_inventory_panel() -> void:
 	var inv: Array[Dictionary] = _hero_ref.stats.gear_inventory
 	if inv.is_empty():
 		var empty_l := Label.new()
-		empty_l.text = "No spare custom gear yet — fabricate items in Studio [B] or pick up dropped gear [E]."
+		empty_l.text = "No spare custom gear yet — build items in Studio [B] or pick up dropped gear [E]."
 		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty_l.add_theme_font_size_override("font_size", 11)
 		empty_l.add_theme_color_override("font_color", COL_INK_SUBTLE)
@@ -1281,25 +1280,49 @@ func _refresh_inventory_panel() -> void:
 	else:
 		for item in inv:
 			var iid: String = str(item.get("item_id", ""))
+			var icat: String = str(item.get("category", ""))
+			var is_blaster_item: bool = false
+			if icat == "weapon" and item.has("modular_loadout") and item["modular_loadout"] is Dictionary:
+				var ml_i: Dictionary = item["modular_loadout"]
+				var tpl_i: Dictionary = ModularCatalog.get_template("weapon", str(ml_i.get("template_id", "")))
+				is_blaster_item = (str(tpl_i.get("kind", "blaster")) == "blaster")
 			var brow := HBoxContainer.new()
-			brow.add_theme_constant_override("separation", 6)
+			brow.add_theme_constant_override("separation", 5)
 			_sheet_bag_box.add_child(brow)
 			var ilbl := Label.new()
-			ilbl.text = "%s · %s" % [str(item.get("name", "Item")), str(item.get("stats_summary", str(item.get("category", "")).capitalize()))]
+			ilbl.text = "%s · %s" % [str(item.get("name", "Item")), str(item.get("stats_summary", icat.capitalize()))]
 			ilbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ilbl.add_theme_font_size_override("font_size", 11)
 			ilbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
 			brow.add_child(ilbl)
-			var eq_btn := Button.new()
-			eq_btn.text = "Equip"
-			eq_btn.custom_minimum_size = Vector2(56, 24)
-			eq_btn.pressed.connect(func() -> void:
-				_hero_ref.equip_inventory_item(iid)
-				_refresh_inventory_panel())
-			brow.add_child(eq_btn)
+			if is_blaster_item:
+				var eq1_btn := Button.new()
+				eq1_btn.text = "#1"
+				eq1_btn.tooltip_text = "Equip as Primary Blaster"
+				eq1_btn.custom_minimum_size = Vector2(36, 24)
+				eq1_btn.pressed.connect(func() -> void:
+					_hero_ref.equip_inventory_item_to_slot(iid, "weapon")
+					_refresh_inventory_panel())
+				brow.add_child(eq1_btn)
+				var eq2_btn := Button.new()
+				eq2_btn.text = "#2"
+				eq2_btn.tooltip_text = "Equip as Secondary Blaster"
+				eq2_btn.custom_minimum_size = Vector2(36, 24)
+				eq2_btn.pressed.connect(func() -> void:
+					_hero_ref.equip_inventory_item_to_slot(iid, "weapon_2")
+					_refresh_inventory_panel())
+				brow.add_child(eq2_btn)
+			else:
+				var eq_btn := Button.new()
+				eq_btn.text = "Equip"
+				eq_btn.custom_minimum_size = Vector2(56, 24)
+				eq_btn.pressed.connect(func() -> void:
+					_hero_ref.equip_inventory_item_to_slot(iid, icat if icat in ["helmet", "armor", "grenade"] else "weapon")
+					_refresh_inventory_panel())
+				brow.add_child(eq_btn)
 			var dr_btn := Button.new()
 			dr_btn.text = "Drop"
-			dr_btn.custom_minimum_size = Vector2(52, 24)
+			dr_btn.custom_minimum_size = Vector2(50, 24)
 			dr_btn.pressed.connect(func() -> void:
 				_hero_ref.drop_gear_item(iid, false)
 				_refresh_inventory_panel())
@@ -1415,6 +1438,11 @@ func _on_weapon(wname: String, ignited: bool, blocking: bool, perfect: bool) -> 
 		else:
 			next_state = "Stowed"
 			next_crosshair_col = Color(0.68, 0.63, 0.56, 0.68)
+	elif wname.begins_with("GRENADE:"):
+		next_label = wname.substr(8)
+		var gcnt: int = _hero_ref.grenade_count if _hero_ref != null else 0
+		next_state = ("Aiming arc · LMB Throw (x%d)" % gcnt) if blocking else ("LMB Throw · RMB Aim (x%d)" % gcnt)
+		next_crosshair_col = Color(1.0, 0.44, 0.16, 0.92)
 	elif wname == "UNARMED":
 		next_label = "Unarmed"
 		next_state = "Holstered"
@@ -1549,7 +1577,7 @@ func _on_weapon_wheel_selected(action_id: String) -> void:
 		"unarmed":
 			_hero_ref.switch_weapon(HeroController.WeaponMode.UNARMED)
 		"grenade":
-			_hero_ref.try_throw_grenade()
+			_hero_ref.switch_weapon(HeroController.WeaponMode.GRENADE)
 
 
 func _on_sniper_scope_changed(active: bool, zoom_x: float, range_m: float) -> void:

@@ -24,6 +24,7 @@ var _cat_btns: Dictionary = {}
 var _tpl_box: VBoxContainer
 var _slots_box: VBoxContainer
 var _stats_lbl: Label
+var _hover_desc_lbl: Label
 var _recipe_lbl: RichTextLabel
 var _stock_lbl: Label
 var _lock_lbl: Label
@@ -57,7 +58,11 @@ func _on_resources_changed(_res: Dictionary, _cr: int) -> void:
 
 func set_hero(hero: HeroController) -> void:
 	_hero_ref = hero
-	_refresh_all()
+	refresh_from_hero()
+
+
+func refresh_from_hero() -> void:
+	select_category(active_category)
 
 
 func set_sandbox(on: bool) -> void:
@@ -200,6 +205,18 @@ func _build_ui() -> void:
 	stl.add_theme_font_size_override("font_size", 11)
 	stl.add_theme_color_override("font_color", COL_MUTED)
 	right_outer.add_child(stl)
+
+	var desc_frame := PanelContainer.new()
+	desc_frame.add_theme_stylebox_override("panel", _make_style(COL_RAISED, COL_HAIRLINE, 5, 8, 6))
+	right_outer.add_child(desc_frame)
+	_hover_desc_lbl = Label.new()
+	_hover_desc_lbl.name = "ModifierHoverDescLabel"
+	_hover_desc_lbl.text = "Hover any modifier above to see what it does."
+	_hover_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hover_desc_lbl.add_theme_font_size_override("font_size", 10)
+	_hover_desc_lbl.add_theme_color_override("font_color", COL_INK)
+	desc_frame.add_child(_hover_desc_lbl)
+
 	_stats_lbl = Label.new()
 	_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stats_lbl.add_theme_font_size_override("font_size", 11)
@@ -237,7 +254,7 @@ func _build_ui() -> void:
 	right_outer.add_child(_lock_lbl)
 
 	_apply_btn = Button.new()
-	_apply_btn.text = "Apply & equip"
+	_apply_btn.text = "Build & Equip"
 	_apply_btn.custom_minimum_size = Vector2(0, 34)
 	_apply_btn.add_theme_stylebox_override("normal", _make_style(COL_ACCENT, COL_ACCENT, 6, 10, 6))
 	_apply_btn.add_theme_color_override("font_color", Color(0.08, 0.06, 0.04))
@@ -332,11 +349,102 @@ func _process(delta: float) -> void:
 		_preview_pivot.rotation.y += delta * 0.42
 
 
+func _load_saved_parts_for(cat: String, tid: String) -> Dictionary:
+	if _hero_ref == null or _hero_ref.stats == null:
+		return {}
+	var key: String = "%s:%s" % [cat, tid]
+	var cfg: Variant = _hero_ref.stats.modular_template_configs.get(key, {})
+	if cfg is Dictionary and not (cfg as Dictionary).is_empty():
+		return (cfg as Dictionary).duplicate(true)
+	var ml: Variant = _hero_ref.stats.modular_loadouts.get(cat, {})
+	if ml is Dictionary and str((ml as Dictionary).get("template_id", "")) == tid:
+		var mp: Variant = (ml as Dictionary).get("parts", {})
+		if mp is Dictionary and not (mp as Dictionary).is_empty():
+			return (mp as Dictionary).duplicate(true)
+	if cat in ["weapon", "helmet", "armor", "grenade"]:
+		var eq: Variant = _hero_ref.stats.equipped_gear.get(cat, {})
+		if eq is Dictionary and (eq as Dictionary).has("modular_loadout"):
+			var eml: Dictionary = (eq as Dictionary)["modular_loadout"]
+			if str(eml.get("template_id", "")) == tid:
+				return (eml.get("parts", {}) as Dictionary).duplicate(true)
+	return {}
+
+
+func _is_vehicle_part_owned(cat: String, tid: String, slot: String, part_id: String) -> bool:
+	if not (cat in ["ship", "vehicle"]):
+		return false
+	var tpl: Dictionary = ModularCatalog.get_template(cat, tid)
+	for hp in (tpl.get("hardpoints", []) as Array):
+		if str(hp["slot"]) != slot:
+			continue
+		for opt in (hp["options"] as Array):
+			if str(opt["id"]) == part_id:
+				var c: Dictionary = opt.get("cost", {})
+				if c.is_empty():
+					return true
+				break
+	if _hero_ref == null or _hero_ref.stats == null:
+		return false
+	return bool(_hero_ref.stats.purchased_vehicle_upgrades.get("%s:%s:%s:%s" % [cat, tid, slot, part_id], false))
+
+
+func _compute_incremental_cost(cat: String, tid: String, parts: Dictionary, full_stats: Dictionary) -> Dictionary:
+	if not (cat in ["ship", "vehicle"]):
+		return (full_stats.get("recipe", {}) as Dictionary).duplicate(true)
+	var inc: Dictionary = {}
+	var tpl: Dictionary = ModularCatalog.get_template(cat, tid)
+	for hp in (tpl.get("hardpoints", []) as Array):
+		var slot: String = str(hp["slot"])
+		var opts: Array = hp.get("options", [])
+		if opts.is_empty():
+			continue
+		var chosen: String = str(parts.get(slot, str((opts[0] as Dictionary)["id"])))
+		if _is_vehicle_part_owned(cat, tid, slot, chosen):
+			continue
+		for opt in opts:
+			if str(opt["id"]) == chosen:
+				var oc: Dictionary = opt.get("cost", {})
+				for rk in oc.keys():
+					inc[rk] = int(inc.get(rk, 0)) + int(oc[rk])
+				break
+	return inc
+
+
+func _apply_saved_parts_to_preview() -> void:
+	if equipped_parts.is_empty():
+		return
+	var tpl: Dictionary = ModularCatalog.get_template(active_category, active_template_id)
+	for hp in (tpl.get("hardpoints", []) as Array):
+		var slot: String = str(hp["slot"])
+		if not equipped_parts.has(slot):
+			continue
+		var pid: String = str(equipped_parts[slot])
+		for opt in (hp["options"] as Array):
+			if str(opt["id"]) == pid:
+				_snap_part_3d(slot, opt, hp["pos"], hp["normal"], false)
+				break
+
+
 func select_category(cat: String) -> void:
 	active_category = cat
 	var tpls: Array = ModularCatalog.get_templates(cat)
-	active_template_id = str((tpls[0] as Dictionary)["id"]) if not tpls.is_empty() else ""
-	equipped_parts.clear()
+	var chosen_tid: String = str((tpls[0] as Dictionary)["id"]) if not tpls.is_empty() else ""
+	if _hero_ref != null and _hero_ref.stats != null:
+		var saved_tid: String = ""
+		var ml: Variant = _hero_ref.stats.modular_loadouts.get(cat, {})
+		if ml is Dictionary:
+			saved_tid = str((ml as Dictionary).get("template_id", ""))
+		if saved_tid == "" and cat in ["weapon", "helmet", "armor", "grenade"]:
+			var eq: Variant = _hero_ref.stats.equipped_gear.get(cat, {})
+			if eq is Dictionary and (eq as Dictionary).has("modular_loadout"):
+				saved_tid = str(((eq as Dictionary)["modular_loadout"] as Dictionary).get("template_id", ""))
+		if saved_tid != "":
+			for t in tpls:
+				if str(t["id"]) == saved_tid:
+					chosen_tid = saved_tid
+					break
+	active_template_id = chosen_tid
+	equipped_parts = _load_saved_parts_for(active_category, active_template_id)
 	_orbit_dist = 14.0 if cat == "ship" else (5.8 if cat == "vehicle" else 1.25)
 	if _preview_vp != null:
 		var plinth := _preview_vp.get_node_or_null("TurntablePlinth") as Node3D
@@ -345,14 +453,16 @@ func select_category(cat: String) -> void:
 			plinth.scale = Vector3(sc, 1.0, sc)
 			plinth.position.y = -2.2 if cat == "ship" else (-0.85 if cat == "vehicle" else -0.28)
 	_rebuild_preview_model()
+	_apply_saved_parts_to_preview()
 	_refresh_all()
 
 
 func select_template(template_id: String) -> void:
 	var tpl: Dictionary = ModularCatalog.get_template(active_category, template_id)
 	active_template_id = str(tpl["id"])
-	equipped_parts.clear()
+	equipped_parts = _load_saved_parts_for(active_category, active_template_id)
 	_rebuild_preview_model()
+	_apply_saved_parts_to_preview()
 	_refresh_all()
 	var req: int = int(tpl.get("req_level", 1))
 	if not _is_unlocked(req):
@@ -530,13 +640,27 @@ func _refresh_slots_and_stats() -> void:
 			var oid: String = str(opt["id"])
 			var req: int = int(opt.get("req_level", 1))
 			var ok: bool = _is_unlocked(req)
+			var is_owned: bool = (active_category in ["ship", "vehicle"]) and _is_vehicle_part_owned(active_category, active_template_id, slot, oid) and not (opt.get("cost", {}) as Dictionary).is_empty()
 			var b := Button.new()
-			b.text = ("%s" % str(opt["label"])) if ok else "%s [L%d]" % [str(opt["label"]), req]
+			var lbl_txt: String = str(opt["label"])
+			if is_owned:
+				lbl_txt += " [Owned]"
+			elif not ok:
+				lbl_txt += " [L%d]" % req
+			b.text = lbl_txt
+			b.tooltip_text = ModularCatalog.get_option_description(opt)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.add_theme_font_size_override("font_size", 11)
 			b.modulate.a = 1.0 if ok else 0.55
 			var sel: bool = (oid == cur_id)
 			FrontierTheme.apply_button(b, sel, 14, 4)
+			var hover_txt: String = "%s — %s" % [str(opt["label"]), b.tooltip_text.replace("\n", " · ")]
+			b.mouse_entered.connect(func() -> void:
+				if _hover_desc_lbl != null:
+					_hover_desc_lbl.text = hover_txt)
+			b.focus_entered.connect(func() -> void:
+				if _hover_desc_lbl != null:
+					_hover_desc_lbl.text = hover_txt)
 			b.pressed.connect(func() -> void: attach_part(slot, oid, true))
 			_slots_box.add_child(b)
 
@@ -558,7 +682,7 @@ func _refresh_slots_and_stats() -> void:
 	if bool(stats["has_turret"]): lines.append("Co-op turret: Mounted")
 	_stats_lbl.text = "\n".join(lines)
 
-	var rec: Dictionary = stats["recipe"]
+	var rec: Dictionary = _compute_incremental_cost(active_category, active_template_id, equipped_parts, stats)
 	var res_inv: Dictionary = _hero_ref.stats.resources if (_hero_ref != null and _hero_ref.stats != null) else {}
 	var rparts: PackedStringArray = []
 	for k in ["durasteel", "circuits", "tibanna", "beskar", "kyber"]:
@@ -568,8 +692,10 @@ func _refresh_slots_and_stats() -> void:
 			var col_hex: String = "#6ee088" if (sandbox_mode or have >= amt) else "#f26450"
 			var mark: String = "OK" if (sandbox_mode or have >= amt) else "NEED"
 			rparts.append("[color=%s]%s: %d (have %d) [%s][/color]" % [col_hex, k.capitalize(), amt, have, mark])
-	var header_tag: String = "[color=#e09b3d]Needed (Sandbox free)[/color]\n" if sandbox_mode else "Needed:\n"
-	_recipe_lbl.text = header_tag + (" · ".join(rparts) if not rparts.is_empty() else "None")
+	var is_veh: bool = (active_category in ["ship", "vehicle"])
+	var header_tag: String = "[color=#e09b3d]Needed (Sandbox free)[/color]\n" if sandbox_mode else ("Upgrade cost (pay once):\n" if is_veh else "Needed:\n")
+	var empty_msg: String = "[color=#6ee088]All selected upgrades already owned — Save is free[/color]" if is_veh else "None"
+	_recipe_lbl.text = header_tag + (" · ".join(rparts) if not rparts.is_empty() else empty_msg)
 	if _stock_lbl != null:
 		var cr_val: int = _hero_ref.stats.credits if (_hero_ref != null and _hero_ref.stats != null) else 0
 		_stock_lbl.text = "Durasteel %d · Circuits %d · Tibanna %d · Beskar %d · Kyber %d · %d cr" % [
@@ -596,17 +722,33 @@ func _refresh_slots_and_stats() -> void:
 		_lock_lbl.text = "Preview only — requires Eng Lvl %d (or Dev Mode unlock)." % max_req
 	if _apply_btn != null:
 		_apply_btn.disabled = not can_apply
-		_apply_btn.text = "Apply & equip" if can_apply else "Locked [Eng Lvl %d]" % max_req
+		var action_lbl: String = "Save" if (active_category in ["ship", "vehicle"]) else "Build & Equip"
+		_apply_btn.text = action_lbl if can_apply else "Locked [Eng Lvl %d]" % max_req
 
 
 func _on_apply_pressed() -> void:
 	var int_val: int = _hero_ref.stats.get_attr("int") if (_hero_ref != null and _hero_ref.stats != null) else 3
 	var stats: Dictionary = ModularCatalog.compute_loadout_stats(active_category, active_template_id, equipped_parts, int_val)
+	var is_veh: bool = (active_category in ["ship", "vehicle"])
+	var cost: Dictionary = _compute_incremental_cost(active_category, active_template_id, equipped_parts, stats)
 	var dev_free: bool = (GameSettings != null and GameSettings.is_dev_unlock_active())
-	if not sandbox_mode and not dev_free and _hero_ref != null and _hero_ref.stats != null:
-		if not _hero_ref.stats.consume_resources(stats["recipe"]):
+	if not sandbox_mode and not dev_free and _hero_ref != null and _hero_ref.stats != null and not cost.is_empty():
+		if not _hero_ref.stats.consume_resources(cost):
 			GameEvents.toast_message.emit("Not enough materials — gather ore or buy at vendor")
 			return
+	if _hero_ref != null and _hero_ref.stats != null:
+		if is_veh:
+			var tpl: Dictionary = ModularCatalog.get_template(active_category, active_template_id)
+			for hp in (tpl.get("hardpoints", []) as Array):
+				var slot: String = str(hp["slot"])
+				var opts: Array = hp.get("options", [])
+				if opts.is_empty():
+					continue
+				var pid: String = str(equipped_parts.get(slot, str((opts[0] as Dictionary)["id"])))
+				for opt in opts:
+					if str(opt["id"]) == pid and not (opt.get("cost", {}) as Dictionary).is_empty():
+						_hero_ref.stats.purchased_vehicle_upgrades["%s:%s:%s:%s" % [active_category, active_template_id, slot, pid]] = true
+		_hero_ref.stats.modular_template_configs["%s:%s" % [active_category, active_template_id]] = equipped_parts.duplicate(true)
 	var loadout := {
 		"category": active_category,
 		"template_id": active_template_id,
@@ -614,4 +756,4 @@ func _on_apply_pressed() -> void:
 		"name": str(stats["name"]),
 	}
 	loadout_applied.emit(active_category, loadout, stats)
-	GameEvents.toast_message.emit("Equipped upgraded %s!" % str(stats["name"]))
+	GameEvents.toast_message.emit(("Saved upgrades for %s!" if is_veh else "Built & equipped %s!") % str(stats["name"]))

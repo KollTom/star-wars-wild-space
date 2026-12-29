@@ -32,6 +32,7 @@ var _thruster_fx: GPUParticles3D
 var _crash_cooldown: float = 0.0
 var _fire_cd: float = 0.0
 var _mouse_dx: float = 0.0
+var _aim_pitch: float = 0.0
 var _yaw_input: float = 0.0
 var _bank_rad: float = 0.0
 var _cam_shake: float = 0.0
@@ -279,6 +280,7 @@ func enter_vehicle() -> void:
 	pilot_active = true
 	controls_locked = false
 	_mouse_dx = 0.0
+	_aim_pitch = 0.0
 	collision_layer = 1 << 1
 	sync_camera_preference()
 	if not DisplayServer.get_name().begins_with("headless"):
@@ -289,6 +291,7 @@ func enter_vehicle() -> void:
 func exit_vehicle() -> Vector3:
 	pilot_active = false
 	controls_locked = false
+	_aim_pitch = 0.0
 	collision_layer = 1 << 0
 	if _cockpit_cam != null:
 		_cockpit_cam.current = false
@@ -314,12 +317,19 @@ func toggle_camera() -> void:
 		_chase_cam.current = not is_cockpit_cam
 
 
+func get_aim_pitch() -> float:
+	return _aim_pitch
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not pilot_active or controls_locked or is_destroyed:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		_mouse_dx += mm.screen_relative.x
+		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
+		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.invert_y) else 1.0
+		_aim_pitch = clampf(_aim_pitch - mm.screen_relative.y * 0.0026 * g_sens * inv_y, deg_to_rad(-38.0), deg_to_rad(52.0))
 	elif event.is_action_pressed("camera_toggle"):
 		toggle_camera()
 	elif event.is_action_pressed("attack_primary") and not event.is_echo() and has_weapon:
@@ -487,7 +497,13 @@ func _physics_process(delta: float) -> void:
 	if _thruster_fx != null:
 		_thruster_fx.emitting = pilot_active and (Vector2(velocity.x, velocity.z).length() > 3.5 or boosting)
 
+	if _cockpit_cam != null and pilot_active:
+		_cockpit_cam.rotation = Vector3(_aim_pitch, 0.0, 0.0)
 	if _chase_cam != null and pilot_active:
+		var chase_h: float = float(vehicle_spec.get("chase_height", 2.35))
+		var chase_d: float = float(vehicle_spec.get("chase_dist", 6.4))
+		_chase_cam.position = Vector3(0.0, chase_h - sin(_aim_pitch) * chase_d * 0.48, cos(_aim_pitch) * chase_d)
+		_chase_cam.rotation = Vector3(_aim_pitch, 0.0, 0.0)
 		_chase_cam.fov = lerpf(_chase_cam.fov, 86.0 if boosting else 72.0, 1.0 - exp(-6.0 * delta))
 		_chase_cam.h_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16
 		_chase_cam.v_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16

@@ -188,27 +188,6 @@ func _refresh() -> void:
 					_refresh())
 			row.add_child(b_sell)
 
-		var d_row := HBoxContainer.new()
-		_list_box.add_child(d_row)
-		var dlbl := Label.new()
-		dlbl.text = "BD-7 Companion Droid (scans ore + stuns raiders)"
-		dlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		dlbl.add_theme_font_size_override("font_size", 12)
-		dlbl.add_theme_color_override("font_color", COL_ACCENT)
-		d_row.add_child(dlbl)
-		var dbtn := Button.new()
-		dbtn.text = "Owned" if st.has_companion_droid else "Buy (180 cr)"
-		dbtn.disabled = st.has_companion_droid or st.credits < 180
-		dbtn.pressed.connect(func() -> void:
-			if st.credits >= 180 and not st.has_companion_droid:
-				st.credits -= 180
-				st.has_companion_droid = true
-				_hero_ref.commit_hero_progress()
-				GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
-				droid_purchased.emit()
-				GameEvents.toast_message.emit("BD-7 Companion Droid deployed!")
-				_refresh())
-		d_row.add_child(dbtn)
 	elif _mode == "food_stall" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
 		_sub_lbl.text = "Credits: %d cr — hot frontier rations & healing drinks." % st.credits

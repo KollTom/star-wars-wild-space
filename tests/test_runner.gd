@@ -121,6 +121,7 @@ func run_all() -> void:
 		"test_batch8_and_m65",
 		"test_batch9_ui_audio_and_gameplay",
 		"test_batch10_polish_and_fixes",
+		"test_batch11_combat_studio_and_fixes",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -1256,7 +1257,7 @@ func test_three_landable_planets_and_companion_droid() -> bool:
 
 func test_modular_outfitter_templates_snap_and_stats() -> bool:
 	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
-	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 7, "7 modular outfitter categories defined (incl. grenade)")
+	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 6, "6 modular outfitter categories defined (droid removed)")
 	for cat in (mc.get("CATEGORY_ORDER") as PackedStringArray):
 		var tpls: Array = mc.call("get_templates", cat)
 		assert_true(not tpls.is_empty(), "category %s has unlockable templates" % cat)
@@ -1436,28 +1437,27 @@ func test_mos_vespera_turret_clearance_los_and_solid_props() -> bool:
 	assert_true(scene.find_child("OrbitalMoon_Primary", true, false) != null, "distinct small orbital moon replaces duplicate planet sphere")
 	assert_true(((scene.find_child("OrbitalMoon_Primary", true, false) as MeshInstance3D).mesh as SphereMesh).radius < 300.0, "orbital moon is smaller & distinct from main planet")
 
-	# Verify turrets are NOT shooting through walls via _has_line_of_sight()
-	var turret: Node3D = null
-	for n in scene.find_children("*", "CharacterBody3D", true, false):
-		if str(n.get("display_name")) == "Sentry Turret":
-			turret = n as Node3D
-			break
-	assert_true(turret != null, "sentry turret found in courtyard")
-	if turret != null:
-		var dummy_target := Node3D.new()
-		scene.add_child(dummy_target)
-		# Place a solid wall directly between turret & target
-		var wall := StaticBody3D.new()
-		wall.collision_layer = 1 << 0
-		var wcs := CollisionShape3D.new(); var wbs := BoxShape3D.new(); wbs.size = Vector3(4.0, 4.0, 0.5)
-		wcs.shape = wbs; wall.add_child(wcs)
-		scene.add_child(wall)
-		wall.global_position = turret.global_position + Vector3(0.0, 1.5, 3.0)
-		dummy_target.global_position = turret.global_position + Vector3(0.0, 0.2, 6.0)
-		await physics_frame
-		assert_eq(bool(turret.call("_has_line_of_sight", dummy_target)), false, "turret LOS raycast blocks firing through walls")
-		wall.queue_free()
-		dummy_target.queue_free()
+	# Verify turrets are NOT shooting through walls via _has_line_of_sight() (using standalone instance since main town is now peaceful!)
+	var npc_ps := load("res://scenes/npcs/frontier_npc.tscn") as PackedScene
+	var turret: Node3D = npc_ps.instantiate() as Node3D
+	turret.set("role", 5) # FrontierNPC.Role.TRAINING_TURRET
+	turret.set("display_name", "Sentry Turret")
+	scene.add_child(turret)
+	turret.global_position = Vector3(-6.0, 0.08, -28.0)
+	var dummy_target := Node3D.new()
+	scene.add_child(dummy_target)
+	var wall := StaticBody3D.new()
+	wall.collision_layer = 1 << 0
+	var wcs := CollisionShape3D.new(); var wbs := BoxShape3D.new(); wbs.size = Vector3(4.0, 4.0, 0.5)
+	wcs.shape = wbs; wall.add_child(wcs)
+	scene.add_child(wall)
+	wall.global_position = turret.global_position + Vector3(0.0, 1.5, 3.0)
+	dummy_target.global_position = turret.global_position + Vector3(0.0, 0.2, 6.0)
+	await physics_frame
+	assert_eq(bool(turret.call("_has_line_of_sight", dummy_target)), false, "turret LOS raycast blocks firing through walls")
+	wall.queue_free()
+	dummy_target.queue_free()
+	turret.queue_free()
 
 	scene.queue_free()
 	await process_frame
@@ -2652,7 +2652,6 @@ func test_real_sky_traffic_helmet_minimap_and_studio_glbs() -> bool:
 		["vehicle", "speeder_74z"], ["vehicle", "landspeeder_x34"],
 		["armor", "frontier_rig"], ["armor", "beskar_exo"],
 		["helmet", "scout_visor"], ["helmet", "mando_tvisor"],
-		["droid", "bd7_unit"], ["droid", "gonk_unit"],
 	]:
 		var mnode := mc.call("build_base_preview_mesh", pair[0], pair[1]) as Node3D
 		assert_true(mnode != null and mnode.get_child_count() >= 1, "Studio model %s/%s built" % [pair[0], pair[1]])
@@ -3896,6 +3895,150 @@ func test_batch10_polish_and_fixes() -> bool:
 		hc_f.close()
 	assert_true(hc_txt.contains("func _sync_jetpack_visual()"), "hero_controller gates 3D jetpack mesh on armor gadget")
 
+	await process_frame
+	return true
+
+
+func test_batch11_combat_studio_and_fixes() -> bool:
+	print("-- test_batch11_combat_studio_and_fixes --")
+	# 1. HoverVehicle supports up/down pitch aiming
+	var speeder := (load("res://scripts/vehicles/hover_vehicle.gd") as GDScript).new() as CharacterBody3D
+	root.add_child(speeder)
+	await process_frame
+	speeder.call("enter_vehicle")
+	speeder.set("_aim_pitch", deg_to_rad(22.0))
+	speeder.call("_physics_process", 0.016)
+	var cp_cam := speeder.get("_cockpit_cam") as Camera3D
+	var ch_cam := speeder.get("_chase_cam") as Camera3D
+	assert_true(cp_cam != null and absf(cp_cam.rotation.x - deg_to_rad(22.0)) < 0.02, "Speeder cockpit cam tilts with aim pitch")
+	assert_true(ch_cam != null and absf(ch_cam.rotation.x - deg_to_rad(22.0)) < 0.02, "Speeder chase cam tilts with aim pitch")
+	speeder.queue_free()
+
+	# 2. HeroStats supports two blasters (weapon + weapon_2), template configs & pay-once vehicle upgrades
+	var st_scr := load("res://scripts/rpg/hero_stats.gd") as GDScript
+	var st: RefCounted = st_scr.new()
+	st.call("load_from_hero_dict", {
+		"name": "B11",
+		"archetype": "Frontier Hunter",
+		"active_blaster_slot": 1,
+		"weapon_mode": 3,
+		"equipped_gear": {
+			"weapon": {"item_id": "w1", "name": "DL-44", "category": "weapon"},
+			"weapon_2": {"item_id": "w2", "name": "E-11S", "category": "weapon"},
+		},
+		"modular_template_configs": {"ship:xwing": {"thrusters": "twin_ion"}},
+		"purchased_vehicle_upgrades": {"ship:xwing:thrusters:twin_ion": true},
+	})
+	assert_eq(int(st.get("active_blaster_slot")), 1, "active_blaster_slot round-trips")
+	assert_eq(int(st.get("saved_weapon_mode")), 3, "WeaponMode.GRENADE (3) round-trips")
+	var eq: Dictionary = st.get("equipped_gear")
+	assert_true(not (eq.get("weapon_2", {}) as Dictionary).is_empty(), "Secondary blaster slot weapon_2 persists")
+	var rt: Dictionary = st.call("to_progress_dict")
+	assert_true((rt["modular_template_configs"] as Dictionary).has("ship:xwing"), "modular_template_configs persists")
+	assert_true(bool((rt["purchased_vehicle_upgrades"] as Dictionary).get("ship:xwing:thrusters:twin_ion", false)), "purchased_vehicle_upgrades persists")
+
+	# 3. ModularCatalog descriptions & no droid tab
+	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
+	var cats: PackedStringArray = mc.get("CATEGORY_ORDER")
+	assert_true(not cats.has("droid"), "ModularCatalog removed droid tab")
+	for c in cats:
+		for t in (mc.call("get_templates", c) as Array):
+			for hp in ((t as Dictionary).get("hardpoints", []) as Array):
+				for opt in ((hp as Dictionary).get("options", []) as Array):
+					var dtxt: String = str(mc.call("get_option_description", opt))
+					assert_true(dtxt.length() > 8, "Modifier %s/%s has hover description" % [c, str((opt as Dictionary)["id"])])
+
+	# 4. Outfitter Studio: Build & Equip / Save, no 2D editor, pay-once vehicle upgrades, hero config memory
+	var hero_ps := load("res://scenes/player/hero.tscn") as PackedScene
+	var hero := hero_ps.instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	hero.call("apply_hero_profile", {"name": "B11Test", "archetype": "Force Exile", "resources": {"durasteel": 40, "circuits": 20, "tibanna": 20, "beskar": 10, "kyber": 5}})
+
+	var studio_ps := load("res://scenes/studio/blueprint_studio.tscn") as PackedScene
+	var studio := studio_ps.instantiate() as CanvasLayer
+	root.add_child(studio)
+	await process_frame
+	studio.call("set_hero", hero)
+	studio.call("open_mode", true)
+	var m2d := studio.get("_mode_2d_btn") as Button
+	assert_true(m2d == null or not m2d.visible, "2D editor toggle removed from Studio")
+	var outf := studio.get("_modular_outfitter") as Control
+	assert_true(outf != null and outf.find_child("ModifierHoverDescLabel", true, false) != null, "Outfitter has ModifierHoverDescLabel")
+	outf.call("select_category", "weapon")
+	assert_eq((outf.get("_apply_btn") as Button).text, "Build & Equip", "Gear Studio button reads Build & Equip")
+	outf.call("attach_part", "barrel", "ext_barrel", false)
+	outf.call("_on_apply_pressed")
+	# Equip a second weapon and verify old one auto-stashed to gear_inventory!
+	var inv_before: int = (hero.get("stats").get("gear_inventory") as Array).size()
+	outf.call("select_category", "weapon")
+	outf.call("select_template", "e11s_carbine")
+	outf.call("_on_apply_pressed")
+	var inv_after: int = (hero.get("stats").get("gear_inventory") as Array).size()
+	assert_true(inv_after == inv_before + 1, "Replacing equipped weapon auto-stashes old weapon into inventory")
+
+	# Helmet & armor visible on 3D hero + auto-stash
+	outf.call("select_category", "helmet")
+	outf.call("attach_part", "visor", "threat_tracker", false)
+	outf.call("_on_apply_pressed")
+	assert_true(hero.find_child("ModularHelmet3P", true, false) != null, "Equipped modular helmet renders on hero 3D model")
+	outf.call("select_category", "armor")
+	outf.call("attach_part", "back", "jetpack", false)
+	outf.call("_on_apply_pressed")
+	assert_true(hero.find_child("ModularArmor3P", true, false) != null, "Equipped modular armor renders on hero 3D model")
+
+	# Ship: button reads Save, charges materials ONCE, remembers selection on reopen!
+	outf.call("select_category", "ship")
+	assert_eq((outf.get("_apply_btn") as Button).text, "Save", "Ship Studio button reads Save")
+	outf.call("select_template", "xwing")
+	outf.call("attach_part", "thrusters", "twin_ion", false)
+	var tib_before: int = int(hero.get("stats").get("resources")["tibanna"])
+	outf.call("_on_apply_pressed")
+	var tib_after_first: int = int(hero.get("stats").get("resources")["tibanna"])
+	assert_true(tib_after_first < tib_before, "First ship upgrade purchase consumes materials")
+	outf.call("select_category", "ship")
+	outf.call("select_template", "xwing")
+	assert_eq(str((outf.get("equipped_parts") as Dictionary).get("thrusters", "")), "twin_ion", "Ship Studio remembers saved config on reopen")
+	outf.call("_on_apply_pressed")
+	var tib_after_second: int = int(hero.get("stats").get("resources")["tibanna"])
+	assert_eq(tib_after_second, tib_after_first, "Re-saving owned ship upgrade costs ZERO materials")
+
+	# 5. Equippable grenade mode + 3D held grenade
+	hero.call("switch_weapon", 3) # WeaponMode.GRENADE
+	assert_eq(int(hero.get("weapon_mode")), 3, "Hero equips WeaponMode.GRENADE")
+	assert_true(hero.find_child("GrenadeHeld3P", true, false) != null and (hero.find_child("GrenadeHeld3P", true, false) as Node3D).visible, "Held 3D grenade visible when equipped")
+	studio.queue_free()
+
+	# 6. Artificial gravity in inverted ship frame (pulls along -up_direction without world-Y overwrite)
+	var fake_ship := Node3D.new()
+	root.add_child(fake_ship)
+	fake_ship.rotation_degrees = Vector3(180.0, 0.0, 0.0) # upside down!
+	hero.call("set_ship_gravity_frame", fake_ship)
+	assert_true(hero.up_direction.y < -0.95, "Inverted ship frame flips hero up_direction")
+	fake_ship.queue_free()
+	hero.queue_free()
+
+	# 7. Mos Vespera main town: NO Raiders, NO Sentry Turrets, NO GridBuilder, NO CompanionDroid, decorative R4-K7/GNK-7 kept, NO whole-ship highlight on pilot/turret!
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	var hub := mv.get("_mos_vespera_hub") as Node3D
+	var hostile_in_town: int = 0
+	var town_droids: int = 0
+	for n in hub.find_children("*", "CharacterBody3D", true, false):
+		var nm: String = str(n.get("display_name"))
+		var rl: int = int(n.get("role"))
+		if rl == 4 or rl == 5: # RAIDER_ENEMY or TRAINING_TURRET
+			hostile_in_town += 1
+		if nm == "R4-K7" or nm == "GNK-7":
+			town_droids += 1
+	assert_eq(hostile_in_town, 0, "Main town has ZERO test raiders or sentry turrets")
+	assert_eq(town_droids, 2, "Decorative town droids R4-K7 and GNK-7 remain in Mos Vespera")
+	assert_true(mv.get("_grid_builder") == null, "Fortnite-style GridBuilder removed from world")
+	assert_true(mv.get("_companion_droid") == null, "Companion pet droid removed from world")
+	assert_true(mv.call("_resolve_highlight_node", "pilot", Vector3.ZERO) == null, "Pilot seat never highlights whole ship")
+	assert_true(mv.call("_resolve_highlight_node", "turret", Vector3.ZERO) == null, "Turret seat never highlights whole ship")
+	mv.queue_free()
 	await process_frame
 	return true
 

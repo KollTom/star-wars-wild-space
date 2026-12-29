@@ -26,12 +26,14 @@ var modular_weapon_root: Node3D
 var _saber_hand: Node3D
 var _blaster_hand_r: Node3D
 var _blaster_hand_l: Node3D
+var _grenade_1p: Node3D
+var _grenade_hand_r: Node3D
 var _fp_glove_mat: StandardMaterial3D
 var _fp_cuff_mat: StandardMaterial3D
 var _fp_sleeve_mat: StandardMaterial3D
 var _optic_style: String = "std"
 var _custom_weapon_kind: String = ""  # "" | "blaster" | "lightsaber"
-var _weapon_mode: int = 0  # 0 saber, 1 blaster
+var _weapon_mode: int = 0  # 0 saber, 1 blaster, 2 unarmed, 3 grenade
 var _blocking: bool = false
 var _ads: bool = false
 var _plunge_active: bool = false
@@ -96,6 +98,31 @@ func _ready() -> void:
 		_blaster_hand_l.scale = Vector3(0.86, 0.86, 0.86)
 		_blaster_hand_l.visible = false
 		blaster_node.add_child(_blaster_hand_l)
+	_grenade_1p = Node3D.new()
+	_grenade_1p.name = "Grenade1P"
+	_grenade_1p.position = Vector3(0.24, -0.22, -0.40)
+	_grenade_1p.visible = false
+	var gs := MeshInstance3D.new()
+	var gsm := SphereMesh.new(); gsm.radius = 0.068; gsm.height = 0.136; gsm.radial_segments = 14; gsm.rings = 8
+	var gmat := StandardMaterial3D.new(); gmat.albedo_color = Color(0.56, 0.58, 0.62); gmat.metallic = 0.85; gmat.roughness = 0.28
+	gsm.material = gmat; gs.mesh = gsm; gs.layers = 2
+	_grenade_1p.add_child(gs)
+	var gband := MeshInstance3D.new()
+	var gbm := TorusMesh.new(); gbm.inner_radius = 0.056; gbm.outer_radius = 0.072; gbm.rings = 14; gbm.ring_segments = 6
+	var gbmat := StandardMaterial3D.new(); gbmat.albedo_color = Color(0.18, 0.18, 0.20); gbmat.metallic = 0.72; gbmat.roughness = 0.45
+	gbm.material = gbmat; gband.mesh = gbm; gband.layers = 2
+	_grenade_1p.add_child(gband)
+	var gled := MeshInstance3D.new()
+	var glm := SphereMesh.new(); glm.radius = 0.022; glm.height = 0.044
+	var glmat := StandardMaterial3D.new(); glmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; glmat.albedo_color = Color(1.0, 0.44, 0.16)
+	glm.material = glmat; gled.mesh = glm; gled.position = Vector3(0.0, 0.066, 0.0); gled.layers = 2
+	_grenade_1p.add_child(gled)
+	_grenade_hand_r = _build_gloved_hand(false)
+	_grenade_hand_r.name = "GrenadeRightHand1P"
+	_grenade_hand_r.position = Vector3(0.02, -0.058, 0.018)
+	_grenade_hand_r.rotation_degrees = Vector3(14.0, -10.0, 0.0)
+	_grenade_1p.add_child(_grenade_hand_r)
+	add_child(_grenade_1p)
 	set_weapon_mode(0)
 
 
@@ -216,6 +243,10 @@ func set_weapon_mode(mode: int) -> void:
 		custom_weapon_node.visible = (show_custom_saber or show_custom_blaster) and modular_weapon_root == null
 	if modular_weapon_root != null:
 		modular_weapon_root.visible = show_custom_saber or show_custom_blaster
+	if _grenade_1p != null:
+		_grenade_1p.visible = (mode == 3)
+	if _grenade_hand_r != null:
+		_grenade_hand_r.visible = (mode == 3)
 
 
 func set_modular_weapon_node(node: Node3D, kind: String, optic: String = "std") -> void:
@@ -519,3 +550,7 @@ func update_motion(delta: float, speed: float, on_floor: bool) -> void:
 		else:
 			modular_weapon_root.position = _cur_saber_pos
 			modular_weapon_root.quaternion = _cur_saber_quat
+
+	if _grenade_1p != null and _grenade_1p.visible:
+		var g_tgt: Vector3 = Vector3(0.18, -0.15, -0.34) if _ads else Vector3(0.24, -0.22, -0.40)
+		_grenade_1p.position = _grenade_1p.position.lerp(g_tgt + bob + sway_off, 1.0 - exp(-14.0 * delta))
