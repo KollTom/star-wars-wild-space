@@ -151,6 +151,7 @@ var _tk_beam: MeshInstance3D
 var _tk_ring: MeshInstance3D
 var _tk_hint_cd: float = 0.0
 var _mounted_vehicle: bool = false
+var _gravity_ship: Node3D = null
 var _trauma: float = 0.0
 var _shake_time: float = 0.0
 var _spawn_pos: Vector3 = Vector3.ZERO
@@ -593,6 +594,8 @@ func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
 	_grapple_cooldown = 0.0
 	_grapple_timer = 0.0
 	_mounted_vehicle = false
+	_gravity_ship = null
+	up_direction = Vector3.UP
 	is_blocking = false
 	is_jetpacking = false
 	_sprint_exhausted = false
@@ -1389,9 +1392,26 @@ func _release_grapple() -> void:
 		grapple_beam.visible = false
 
 
+func set_ship_gravity_frame(ship: Node3D) -> void:
+	if ship != null and is_instance_valid(ship):
+		_gravity_ship = ship
+		up_direction = ship.global_basis.y.normalized()
+	elif _gravity_ship != null:
+		_gravity_ship = null
+		up_direction = Vector3.UP
+		global_basis = Basis(Vector3.UP, _yaw)
+
+
 func _physics_process(delta: float) -> void:
-	if climb_state == ClimbState.NONE:
-		rotation.y = _yaw
+	if _gravity_ship != null and is_instance_valid(_gravity_ship):
+		up_direction = _gravity_ship.global_basis.y.normalized()
+		global_basis = _gravity_ship.global_basis * Basis(Vector3.UP, _yaw)
+	else:
+		if _gravity_ship != null:
+			_gravity_ship = null
+		up_direction = Vector3.UP
+		if climb_state == ClimbState.NONE:
+			rotation.y = _yaw
 
 	# Timers
 	if _grapple_cooldown > 0.0:
@@ -1577,7 +1597,7 @@ func _physics_process(delta: float) -> void:
 			jetpack_fuel = minf(max_jetpack_fuel, jetpack_fuel + 36.0 * delta)
 			is_jetpacking = false
 			if Input.is_action_just_pressed("jump"):
-				velocity.y = JUMP_VEL
+				velocity += up_direction * (JUMP_VEL - velocity.dot(up_direction))
 				AudioDirector.play_sfx("jump_whoosh", -4.0, 0.05)
 				if animator != null:
 					animator.play_fullbody_override(&"jump_start", 0.25)
@@ -1600,7 +1620,7 @@ func _physics_process(delta: float) -> void:
 						var is_triple: bool = bool(fprof["triple_jump"]) and _air_jumps_left == 1
 						_air_jumps_left -= 1
 						double_jump_available = _air_jumps_left > 0
-						velocity.y = float(fprof["air_jump_vel"])
+						velocity += up_direction * (float(fprof["air_jump_vel"]) - velocity.dot(up_direction))
 						AudioDirector.play_sfx("force_double_jump", -1.2, 0.04, 1.22 if is_triple else 1.0)
 						if animator != null:
 							animator.play_fullbody_override(&"double_jump_flip", 0.44)
@@ -1614,7 +1634,7 @@ func _physics_process(delta: float) -> void:
 					velocity.y = minf(JETPACK_MAX_UP, velocity.y + (JETPACK_ACCEL - GRAVITY) * delta)
 				else:
 					is_jetpacking = false
-					velocity.y -= GRAVITY * delta
+					velocity -= up_direction * (GRAVITY * delta)
 
 	# Stamina drain (sprinting) & delayed regeneration
 	if _stamina_regen_delay > 0.0:

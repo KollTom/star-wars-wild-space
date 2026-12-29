@@ -121,7 +121,7 @@ static func _ancestor_skips(node: Node, root: Node) -> bool:
 	return false
 
 
-static func apply_recursive(root: Node, force_cull_margin: float = 150.0) -> void:
+static func apply_recursive(root: Node, force_cull_margin: float = 36.0) -> void:
 	if root == null:
 		return
 	_ensure_shaders()

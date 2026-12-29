@@ -30,6 +30,8 @@ var _stand_btn: Button
 var _raise_btn: Button
 var _fold_btn: Button
 var _again_btn: Button
+var _tutorial_panel: PanelContainer
+var _tutorial_seen: bool = false
 
 
 func _ready() -> void:
@@ -65,12 +67,45 @@ func _build_ui() -> void:
 	title.add_theme_font_size_override("font_size", 17)
 	title.add_theme_color_override("font_color", COL_ACCENT)
 	head.add_child(title)
+	var rules_btn := Button.new()
+	rules_btn.text = "? Rules"
+	rules_btn.pressed.connect(func() -> void:
+		if _tutorial_panel != null:
+			_tutorial_panel.visible = not _tutorial_panel.visible)
+	head.add_child(rules_btn)
 	var leave_btn := Button.new()
 	leave_btn.text = "Leave [Esc]"
 	leave_btn.pressed.connect(func() -> void:
 		visible = false
 		closed.emit())
 	head.add_child(leave_btn)
+
+	# Collapsible quick-learn Corellian Spike Sabacc tutorial (auto-opens on first match!)
+	_tutorial_panel = PanelContainer.new()
+	_tutorial_panel.name = "SabaccTutorialPanel"
+	_tutorial_panel.add_theme_stylebox_override("panel", _make_style(Color(0.10, 0.092, 0.08, 0.96), Color(0.88, 0.61, 0.24, 0.45), 6, 12))
+	_tutorial_panel.visible = false
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 3)
+	_tutorial_panel.add_child(tv)
+	var th := Label.new()
+	th.text = "Quick Guide — How to Win Sabacc"
+	th.add_theme_font_size_override("font_size", 12)
+	th.add_theme_color_override("font_color", COL_ACCENT)
+	tv.add_child(th)
+	for tip in [
+		"• Goal: End 3 rounds closest to 0 (exact 0 = Pure Sabacc!).",
+		"• Cards: Blue +1..+10 · Red -1..-10 · Gold Sylop = 0.",
+		"• Actions: Draw adds a card · Click card + Swap trades with discard · Stand keeps · Raise +25.",
+		"• Spike Dice: Matching dice trigger a Sabacc Shift — all hands are dealt fresh!",
+	]:
+		var tl := Label.new()
+		tl.text = tip
+		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tl.add_theme_font_size_override("font_size", 11)
+		tl.add_theme_color_override("font_color", COL_INK)
+		tv.add_child(tl)
+	v.add_child(_tutorial_panel)
 
 	_pot_lbl = Label.new()
 	_pot_lbl.add_theme_font_size_override("font_size", 12)
@@ -147,6 +182,9 @@ func _build_ui() -> void:
 func start_game(ante: int = 25, opp_name: String = "Corellian Gambler") -> void:
 	_selected_swap_idx = -1
 	rules.start_match(ante, opp_name)
+	if _tutorial_panel != null and not _tutorial_seen:
+		_tutorial_seen = true
+		_tutorial_panel.visible = true
 	visible = true
 	_refresh()
 

@@ -30,6 +30,9 @@ var shields: float = 140.0
 var max_shields: float = 140.0
 var torpedoes: int = 6
 var throttle: float = 0.0
+var forward_speed: float = 0.0
+var _aim_cursor: Vector2 = Vector2.ZERO
+var _aim_reticle_px: Vector2 = Vector2.ZERO
 var boost_fuel: float = 100.0
 var sfoils_open: bool = false
 var is_cockpit_cam: bool = true
@@ -351,8 +354,32 @@ func load_ship_spec(spec: Dictionary) -> void:
 			ol.light_color = lspec[1]
 			ol.light_energy = float(lspec[2])
 			ol.omni_range = float(lspec[3])
+			ol.distance_fade_enabled = true
+			ol.distance_fade_begin = 28.0
+			ol.distance_fade_length = 12.0
 			ol.shadow_enabled = false
 			_cabin_lights.add_child(ol)
+		# Floating glowing Hangar Ship Spawner kiosk beacon inside the Hangar Bay!
+		var sp_lbl := Label3D.new()
+		sp_lbl.name = "HangarSpawnerLabel"
+		sp_lbl.text = "HANGAR SHIP SPAWNER [E]"
+		sp_lbl.position = Vector3(-9.5, 2.95, 14.0)
+		sp_lbl.font_size = 42
+		sp_lbl.pixel_size = 0.012
+		sp_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp_lbl.modulate = Color(0.28, 0.88, 1.0, 0.95)
+		sp_lbl.no_depth_test = false
+		_cabin_lights.add_child(sp_lbl)
+		var sp_holo := MeshInstance3D.new()
+		var sp_bm := BoxMesh.new()
+		sp_bm.size = Vector3(1.25, 0.72, 0.08)
+		var sp_mat := StandardMaterial3D.new()
+		sp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sp_mat.albedo_color = Color(0.24, 0.86, 1.0)
+		sp_bm.material = sp_mat
+		sp_holo.mesh = sp_bm
+		sp_holo.position = Vector3(-9.5, 2.05, 14.0)
+		_cabin_lights.add_child(sp_holo)
 
 	bottom_offset = maxf(0.0, -min_y) if has_bounds else 0.0
 	if _outer_col_shape != null and _outer_col_shape.shape is SphereShape3D:
@@ -399,8 +426,32 @@ func load_ship_spec(spec: Dictionary) -> void:
 			ol.light_color = lspec[1]
 			ol.light_energy = float(lspec[2])
 			ol.omni_range = float(lspec[3])
+			ol.distance_fade_enabled = true
+			ol.distance_fade_begin = 28.0
+			ol.distance_fade_length = 12.0
 			ol.shadow_enabled = false
 			_cabin_lights.add_child(ol)
+		# Floating glowing Hangar Ship Spawner kiosk beacon inside the Hangar Bay!
+		var sp_lbl := Label3D.new()
+		sp_lbl.name = "HangarSpawnerLabel"
+		sp_lbl.text = "HANGAR SHIP SPAWNER [E]"
+		sp_lbl.position = Vector3(-9.5, 2.95, 14.0)
+		sp_lbl.font_size = 42
+		sp_lbl.pixel_size = 0.012
+		sp_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp_lbl.modulate = Color(0.28, 0.88, 1.0, 0.95)
+		sp_lbl.no_depth_test = false
+		_cabin_lights.add_child(sp_lbl)
+		var sp_holo := MeshInstance3D.new()
+		var sp_bm := BoxMesh.new()
+		sp_bm.size = Vector3(1.25, 0.72, 0.08)
+		var sp_mat := StandardMaterial3D.new()
+		sp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sp_mat.albedo_color = Color(0.24, 0.86, 1.0)
+		sp_bm.material = sp_mat
+		sp_holo.mesh = sp_bm
+		sp_holo.position = Vector3(-9.5, 2.05, 14.0)
+		_cabin_lights.add_child(sp_holo)
 
 	# Mount multi-crew turrets defined on this ship — clamp dorsal turrets strictly ON TOP of hull AABB!
 	var tlist: Array = spec.get("turret_seats", [])
@@ -985,7 +1036,7 @@ func _apply_camera_mode() -> void:
 		var is_walk: bool = bool(ship_spec.get("walkable", false))
 		for ch in _model_root.find_children("*", "MeshInstance3D", true, false):
 			var nm: String = str(ch.name)
-			if nm == "Canopy" or nm == "CockpitDome" or (in_fp and not is_cap and not is_walk and nm == "XWingFuselage"):
+			if nm == "Canopy" or nm == "CockpitDome" or (not is_cap and not is_walk and nm == "XWingFuselage"):
 				(ch as MeshInstance3D).visible = not in_fp
 
 
@@ -1051,7 +1102,8 @@ func trigger_liftoff() -> void:
 	is_landed = false
 	_liftoff_grace = 0.85
 	gear_down = true
-	velocity.y = 5.5
+	velocity = Vector3(0.0, 5.5, 0.0) + (-global_basis.z * 14.0)
+	forward_speed = maxf(forward_speed, 22.0)
 	throttle = maxf(throttle, 0.25)
 	AudioDirector.play_sfx("jump_whoosh", -2.0, 0.04, 0.65)
 	if _engine_audio != null and _engine_audio.stream != null and not _engine_audio.playing and not DisplayServer.get_name().begins_with("headless"):
@@ -1265,6 +1317,8 @@ func _physics_process(delta: float) -> void:
 		if is_landed:
 			_mouse_dx = 0.0
 			_mouse_dy = 0.0
+			_aim_cursor = Vector2.ZERO
+			_aim_reticle_px = Vector2.ZERO
 			_yaw_input = 0.0
 			_pitch_input = 0.0
 			_roll_input = 0.0
@@ -1275,49 +1329,57 @@ func _physics_process(delta: float) -> void:
 			rotation.z = 0.0
 			velocity = Vector3.ZERO
 			if Input.is_action_pressed("move_forward"):
-				throttle = minf(1.0, throttle + 0.85 * delta)
+				forward_speed = minf(26.0, forward_speed + 42.0 * delta)
 			else:
-				throttle = maxf(0.0, throttle - 1.4 * delta)
-			if throttle >= 0.25:
+				forward_speed = maxf(0.0, forward_speed - 50.0 * delta)
+			throttle = clampf(forward_speed / 26.0, 0.0, 1.0)
+			if forward_speed >= 10.0:
 				trigger_liftoff()
 		else:
-			# W/S act as a car-style GAS & BRAKE PEDAL (coasts down smoothly when released!)
+			# Direct W/S gas & brake pedal — directly drives forward_speed (NO separate throttle state!)
 			var gas_held: bool = Input.is_action_pressed("move_forward")
 			var brake_held: bool = Input.is_action_pressed("move_back")
+			var alt_agl_p: float = maxf(0.0, global_position.y - bottom_offset)
+			var max_fly_spd: float = (float(ship_spec.get("boost_speed", 285.0)) if Input.is_action_pressed("sprint") and boost_fuel > 4.0 else float(ship_spec.get("speed", 162.0))) * _upgrade_spd_mult
+			if alt_agl_p > 1080.0:
+				max_fly_spd *= (2.4 if Input.is_action_pressed("sprint") and boost_fuel > 4.0 else 1.65)
+			if gear_down and alt_agl_p < 32.0:
+				max_fly_spd = minf(max_fly_spd, 34.0)
+			var accel_rate: float = (135.0 if alt_agl_p > 1080.0 else 72.0) * float(mults["eng"])
+			var brake_rate: float = 115.0
+			var cur_fwd_spd: float = maxf(0.0, velocity.dot(-global_basis.z))
 			if gas_held:
-				throttle = minf(1.0, throttle + 1.35 * delta)
+				forward_speed = minf(max_fly_spd, cur_fwd_spd + accel_rate * delta)
 			elif brake_held:
-				throttle = maxf(0.0, throttle - 2.6 * delta)
+				forward_speed = maxf(0.0, cur_fwd_spd - brake_rate * delta)
 			else:
-				throttle = move_toward(throttle, 0.0, 0.85 * delta)
+				var coast_drag: float = (6.0 if alt_agl_p > 1080.0 else 28.0) * delta
+				forward_speed = maxf(0.0, cur_fwd_spd - coast_drag)
+			throttle = clampf(forward_speed / maxf(max_fly_spd, 1.0), 0.0, 1.0)
 
-			# Consistent direct per-frame mouse steering (100% independent of FPS, ship class, or throttle!)
+			# Smooth bounded virtual aim cursor (no instant snap-flicks — ship turns to catch up with your reticle!)
 			var use_roll_mode: bool = (GameSettings == null or GameSettings.flight_mouse_roll)
 			var sens_mult: float = GameSettings.flight_sensitivity if GameSettings != null else 0.65
 			var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
-			var rad_per_px: float = BASE_MOUSE_RAD_PER_PX * sens_mult
+			var cursor_sens: float = 0.0042 * sens_mult
 			var mdx: float = _mouse_dx
 			var mdy: float = _mouse_dy
 			_mouse_dx = 0.0
 			_mouse_dy = 0.0
-			if absf(mdy) > 0.0001:
-				rotate_object_local(Vector3.RIGHT, -mdy * rad_per_px * inv_y)
-			if use_roll_mode:
-				if absf(mdx) > 0.0001:
-					rotate_object_local(Vector3.BACK, -mdx * rad_per_px)
-			else:
-				if absf(mdx) > 0.0001:
-					rotate_object_local(Vector3.UP, -mdx * rad_per_px)
+			_aim_cursor += Vector2(mdx, mdy * inv_y) * cursor_sens
+			if _aim_cursor.length() > 1.0:
+				_aim_cursor = _aim_cursor.normalized()
+			_aim_cursor = _aim_cursor.lerp(Vector2.ZERO, 1.0 - exp(-2.6 * delta))
+			_aim_reticle_px = _aim_reticle_px.lerp(_aim_cursor * 120.0, 1.0 - exp(-10.0 * delta))
 
 			var key_yaw: float = Input.get_axis("move_right", "move_left") * (1.15 if use_roll_mode else 0.75)
 			var bank_turn_yaw: float = 0.0
 			if use_roll_mode:
-				# Realistic coordinated bank-to-turn yaw coupling when tilted!
 				bank_turn_yaw = clampf(sin(rotation.z) * 0.72 * clampf(velocity.length() / 20.0, 0.25, 1.15), -0.95, 0.95)
-			var target_yaw: float = (key_yaw + bank_turn_yaw) * turn_rate
-			var target_pitch: float = _pitch_input * turn_rate
+			var target_yaw: float = (key_yaw + bank_turn_yaw + (0.0 if use_roll_mode else -_aim_cursor.x * 1.15)) * turn_rate
+			var target_pitch: float = (_pitch_input - _aim_cursor.y * 1.15) * turn_rate
 
-			var target_roll: float = 0.0
+			var target_roll: float = (-_aim_cursor.x * 1.25 * turn_rate) if use_roll_mode else 0.0
 			if Input.is_action_pressed("weapon_swap"):
 				target_roll += 2.2 * turn_rate
 			if Input.is_action_pressed("interact"):
@@ -1329,7 +1391,7 @@ func _physics_process(delta: float) -> void:
 				_barrel_timer = maxf(0.0, _barrel_timer - delta)
 				target_roll = _barrel_dir * 7.2
 
-			var ang_blend: float = 1.0 - exp(-12.0 * delta)
+			var ang_blend: float = 1.0 - exp(-5.6 * delta)
 			_yaw_vel = lerpf(_yaw_vel, target_yaw, ang_blend)
 			_pitch_vel = lerpf(_pitch_vel, target_pitch, ang_blend)
 			_roll_vel = lerpf(_roll_vel, target_roll, ang_blend)
@@ -1355,7 +1417,7 @@ func _physics_process(delta: float) -> void:
 				base_spd *= (2.4 if boosting else 1.65)
 			if gear_down and alt_agl < 32.0:
 				base_spd = minf(base_spd, 34.0)
-			var target_spd: float = throttle * base_spd * float(mults["eng"])
+			var target_spd: float = forward_speed
 			var fwd: Vector3 = -global_basis.z
 			var up_b: Vector3 = global_basis.y
 			var spd_now: float = velocity.length()
@@ -1378,9 +1440,17 @@ func _physics_process(delta: float) -> void:
 			var vtol_y: float = 0.0
 			if Input.is_action_pressed("crouch"):
 				vtol_y = -24.0
-			# Car-style active retro-braking when S brake pedal is held!
-			if brake_held and throttle <= 0.05:
-				velocity = velocity.move_toward(Vector3.ZERO, 38.0 * delta)
+			# Car-style direct gas/brake pedal response (influences velocity directly, zero throttle lag!)
+			if gas_held:
+				var tgt_v_gas := fwd * max_fly_spd
+				velocity.x = move_toward(velocity.x, tgt_v_gas.x, accel_rate * delta)
+				velocity.z = move_toward(velocity.z, tgt_v_gas.z, accel_rate * delta)
+				if absf(fwd.y) > 0.02:
+					velocity.y = move_toward(velocity.y, tgt_v_gas.y, accel_rate * delta)
+			elif brake_held:
+				velocity = velocity.move_toward(Vector3.ZERO, brake_rate * delta)
+				forward_speed = maxf(0.0, velocity.dot(fwd))
+				throttle = clampf(forward_speed / maxf(max_fly_spd, 1.0), 0.0, 1.0)
 
 			var fwd_spd: float = maxf(0.0, velocity.dot(fwd))
 			var flight_spd: float = maxf(fwd_spd, Vector2(velocity.x, velocity.z).length())
@@ -1509,33 +1579,48 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	_crash_cooldown = 0.45
 	var n: Vector3 = col_normal.normalized() if col_normal.length_squared() > 0.001 else Vector3.UP
 	var in_vel: Vector3 = pre_vel if pre_vel.length_squared() > 0.01 else velocity
-	velocity = in_vel.bounce(n) * 0.42 + n * 5.5
-	throttle *= 0.35
-	_pitch_vel += randf_range(-1.8, 1.8)
-	_yaw_vel += randf_range(-1.6, 1.6)
-	_roll_vel += randf_range(-2.6, 2.6)
-	_cam_shake = clampf(impact_speed / 32.0, 0.38, 1.0)
+	var loc_hit: Vector3 = to_local(hit_pos)
+	var head_on: float = absf(in_vel.normalized().dot(n)) if in_vel.length() > 1.0 else 0.5
+	var is_cap_c: bool = bool(ship_spec.get("capital_class", false))
+	var wing_thresh: float = 12.0 if is_cap_c else (4.2 if bool(ship_spec.get("walkable", false)) else 2.1)
+	var is_wing_scrape: bool = absf(loc_hit.x) >= wing_thresh or head_on < 0.42
 
-	var raw_dmg: float = clampf((impact_speed - 8.0) * 2.6, 8.0, 180.0)
+	velocity = in_vel.bounce(n) * (0.62 if is_wing_scrape else 0.42) + n * (4.0 if is_wing_scrape else 5.5)
+	forward_speed *= (0.72 if is_wing_scrape else 0.35)
+	throttle *= (0.72 if is_wing_scrape else 0.35)
+	if is_wing_scrape:
+		var side_s: float = signf(loc_hit.x) if absf(loc_hit.x) > 0.1 else 1.0
+		_roll_vel += side_s * 3.6
+		_yaw_vel -= side_s * 2.0
+	else:
+		_pitch_vel += randf_range(-1.8, 1.8)
+		_yaw_vel += randf_range(-1.6, 1.6)
+		_roll_vel += randf_range(-2.6, 2.6)
+	_cam_shake = clampf(impact_speed / (42.0 if is_wing_scrape else 32.0), 0.28, 1.0)
+
+	var base_dmg: float = clampf((impact_speed - 8.0) * 2.6, 8.0, 180.0)
+	var raw_dmg: float = base_dmg * (0.30 if is_wing_scrape else 1.0)
 	var shd_abs: float = minf(shields, raw_dmg)
 	shields -= shd_abs
 	var hull_dmg: float = raw_dmg - shd_abs
 	hull = maxf(0.0, hull - hull_dmg)
 	var sev: String = VehicleCrashFX.compute_severity(impact_speed, true, hull)
-	var p_dmg: float = VehicleCrashFX.compute_pilot_damage(impact_speed, true, hull)
+	if is_wing_scrape and hull > 0.0 and sev == "catastrophic":
+		sev = "hard"
+	var p_dmg: float = 0.0 if (is_wing_scrape and hull > 0.0) else VehicleCrashFX.compute_pilot_damage(impact_speed, true, hull)
 
 	if is_inside_tree():
 		var parent_node: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else (get_tree().root if get_tree() != null else null)
 		if parent_node != null:
 			VehicleCrashFX.spawn_impact_vfx(parent_node, hit_pos, sev)
-	if sev == "hard" or hull < max_hull * 0.50:
+	if (sev == "hard" and not is_wing_scrape) or hull < max_hull * 0.50:
 		VehicleCrashFX.attach_fire_plume(self, Vector3(0.0, 1.4, 1.2))
-	AudioDirector.play_sfx("ship_explosion", -3.0 if sev != "catastrophic" else 0.0, 0.08)
-	GameEvents.toast_message.emit("Hull impact! -%d (%s)" % [int(round(raw_dmg)), sev.to_upper()])
+	AudioDirector.play_sfx("ship_explosion", -6.0 if is_wing_scrape else (-3.0 if sev != "catastrophic" else 0.0), 0.08)
+	GameEvents.toast_message.emit(("Wingtip scrape! -%d" if is_wing_scrape else "Hull impact! -%d (%s)") % ([int(round(raw_dmg))] if is_wing_scrape else [int(round(raw_dmg)), sev.to_upper()]))
 
 	if p_dmg > 0.0:
-		pilot_impact_damage.emit(p_dmg, sev == "catastrophic" and impact_speed >= 58.0)
-	if sev == "catastrophic" or hull <= 0.0:
+		pilot_impact_damage.emit(p_dmg, (not is_wing_scrape) and sev == "catastrophic" and impact_speed >= 58.0)
+	if (sev == "catastrophic" and not is_wing_scrape) or hull <= 0.0:
 		if _model_root != null:
 			_model_root.visible = false
 		if is_inside_tree():
@@ -1739,7 +1824,9 @@ func _emit_telemetry() -> void:
 	flight_telemetry.emit({
 		"ship_name": str(ship_spec.get("name", "Starfighter")),
 		"speed": velocity.length(),
+		"forward_speed": forward_speed,
 		"throttle": throttle,
+		"aim_reticle_offset": _aim_reticle_px,
 		"boost": boost_fuel,
 		"altitude": maxf(0.0, global_position.y - bottom_offset),
 		"vsi": velocity.y,

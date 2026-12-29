@@ -8,9 +8,9 @@ extends RefCounted
 
 const WRAP_HALF: float = 720.0
 const WORLD_SIZE: float = 1440.0
-const CHUNKS_PER_AXIS: int = 8
-const QUADS_PER_CHUNK: int = 12
-const GRID_N: int = CHUNKS_PER_AXIS * QUADS_PER_CHUNK  # 96 (15.0m smooth quads)
+const CHUNKS_PER_AXIS: int = 4
+const QUADS_PER_CHUNK: int = 20
+const GRID_N: int = CHUNKS_PER_AXIS * QUADS_PER_CHUNK  # 80 (18.0m smooth quads, 4x fewer draw calls!)
 const NATURE_CELLS_PER_AXIS: int = 4  # 16 cells of 360m × 360m
 const NPC_SCENE := preload("res://scenes/npcs/frontier_npc.tscn")
 
@@ -144,7 +144,7 @@ void vertex() {
 			float fade = 1.0 - smoothstep(245.0, 275.0, cam_pos.y);
 			float drop = min(ex * ex * planet_curvature * fade, 1400.0);
 			if (drop > 0.001) {
-				VERTEX += (inverse(MODEL_MATRIX) * vec4(0.0, -drop, 0.0, 0.0)).xyz;
+				VERTEX.y -= drop;
 				wp.y -= drop;
 			}
 		}
@@ -278,7 +278,8 @@ void fragment() {
 			mi.name = "Chunk_%d_%d" % [cx, cz]
 			mi.mesh = st.commit()
 			mi.material_override = terr_mat
-			mi.extra_cull_margin = 75.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.extra_cull_margin = 96.0
 			chunk_node.add_child(mi)
 
 			var c_body := StaticBody3D.new()

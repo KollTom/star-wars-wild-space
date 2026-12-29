@@ -272,9 +272,12 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 	if skels.is_empty():
 		return
 	var skel := skels[0] as Skeleton3D
-	var old_att := skel.get_node_or_null("CustomHairAttachment")
-	if old_att != null:
-		old_att.queue_free()
+	# Immediately remove ALL old hair/lekku BoneAttachment3D nodes (remove_child before queue_free
+	# so switching characters in the same frame NEVER leaves a ghost lekku mesh behind!)
+	for ch in skel.get_children():
+		if ch.name.begins_with("CustomHairAttachment") or ch.has_meta("_custom_hair"):
+			skel.remove_child(ch)
+			ch.queue_free()
 	if hair_style == "frontier":
 		return
 	if skel.find_bone("Head") == -1:
@@ -282,6 +285,7 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 
 	var att := BoneAttachment3D.new()
 	att.name = "CustomHairAttachment"
+	att.set_meta("_custom_hair", true)
 	att.bone_name = "Head"
 	skel.add_child(att)
 
@@ -295,34 +299,36 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 			hmat.albedo_color = hair_col; hmat.roughness = 0.84
 			var band_mat := StandardMaterial3D.new()
 			band_mat.albedo_color = acc_col; band_mat.roughness = 0.65
-			_add_part(holder, _cap(0.056, 0.14, hmat), Vector3(0.0, 0.14, 0.115), Vector3(52.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cyl(0.048, 0.048, 0.036, band_mat), Vector3(0.0, 0.13, 0.11), Vector3(40.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.042, 0.24, hmat), Vector3(0.0, 0.01, 0.165), Vector3(16.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.026, 0.18, hmat), Vector3(0.0, -0.13, 0.185), Vector3(6.0, 0.0, 0.0), visual_layer_mask)
+			# Head bone local +Z points to model front (-Z), so BACK of head is local -Z!
+			_add_part(holder, _cap(0.056, 0.14, hmat), Vector3(0.0, 0.14, -0.115), Vector3(-52.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, _cyl(0.048, 0.048, 0.036, band_mat), Vector3(0.0, 0.13, -0.11), Vector3(-40.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, _cap(0.042, 0.24, hmat), Vector3(0.0, 0.01, -0.165), Vector3(-16.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, _cap(0.026, 0.18, hmat), Vector3(0.0, -0.13, -0.185), Vector3(-6.0, 0.0, 0.0), visual_layer_mask)
 		"crest":
 			var hmat := StandardMaterial3D.new()
 			hmat.albedo_color = hair_col; hmat.roughness = 0.82
-			_add_part(holder, _cap(0.046, 0.20, hmat), Vector3(0.0, 0.225, -0.02), Vector3(-72.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.038, 0.18, hmat), Vector3(0.0, 0.235, 0.04), Vector3(-88.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.032, 0.12, hmat), Vector3(0.0, 0.20, -0.095), Vector3(-52.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, _cap(0.046, 0.20, hmat), Vector3(0.0, 0.225, 0.02), Vector3(72.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, _cap(0.038, 0.18, hmat), Vector3(0.0, 0.235, -0.04), Vector3(88.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, _cap(0.032, 0.12, hmat), Vector3(0.0, 0.20, 0.095), Vector3(52.0, 0.0, 0.0), visual_layer_mask)
 		"hood":
 			var hood_mat := StandardMaterial3D.new()
 			hood_mat.albedo_color = acc_col; hood_mat.roughness = 0.92; hood_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			var trim_mat := StandardMaterial3D.new()
 			trim_mat.albedo_color = Color(0.76, 0.58, 0.30); trim_mat.roughness = 0.52; trim_mat.metallic = 0.45
-			# Outer draped desert wanderer hood cowl framing face cleanly
+			# Outer draped desert wanderer hood cowl framing face cleanly (drapes toward local -Z back!)
 			var cowl := SphereMesh.new()
 			cowl.radius = 0.168; cowl.height = 0.33; cowl.radial_segments = 16; cowl.rings = 10
 			cowl.material = hood_mat
-			_add_part(holder, cowl, Vector3(0.0, 0.11, 0.025), Vector3(12.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.10, 0.18, hood_mat), Vector3(0.0, 0.12, 0.11), Vector3(62.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, cowl, Vector3(0.0, 0.11, -0.025), Vector3(-12.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, _cap(0.10, 0.18, hood_mat), Vector3(0.0, 0.12, -0.11), Vector3(-62.0, 0.0, 0.0), visual_layer_mask)
 			# Mantle rim collar framing shoulders
 			var rim := TorusMesh.new()
 			rim.inner_radius = 0.125; rim.outer_radius = 0.168; rim.rings = 20; rim.ring_segments = 6
 			rim.material = trim_mat
-			_add_part(holder, rim, Vector3(0.0, -0.02, -0.005), Vector3(-12.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, rim, Vector3(0.0, -0.02, 0.005), Vector3(12.0, 0.0, 0.0), visual_layer_mask)
 		"lekku":
 			# Iconic twin curved Twi'lek head-tails tinted to skin_col + leather browband & brass studs!
+			# Head bone local -Z points behind the head (back of shoulders)!
 			var lmat := StandardMaterial3D.new()
 			lmat.albedo_color = skin_col; lmat.roughness = 0.74
 			var band_mat := StandardMaterial3D.new()
@@ -333,15 +339,15 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 			var band := TorusMesh.new()
 			band.inner_radius = 0.112; band.outer_radius = 0.132; band.rings = 20; band.ring_segments = 6
 			band.material = band_mat
-			_add_part(holder, band, Vector3(0.0, 0.155, -0.008), Vector3(8.0, 0.0, 0.0), visual_layer_mask)
+			_add_part(holder, band, Vector3(0.0, 0.155, 0.008), Vector3(-8.0, 0.0, 0.0), visual_layer_mask)
 			for side in [-1.0, 1.0]:
 				# Brass ear-cone studs
 				_add_part(holder, _cyl(0.028, 0.036, 0.04, stud_mat), Vector3(side * 0.118, 0.12, 0.0), Vector3(0.0, 0.0, 90.0), visual_layer_mask)
-				# 4 smooth tapering lekku segments draping gracefully down behind shoulders (+Z in Blender glTF facing!)
-				_add_part(holder, _cap(0.068, 0.18, lmat), Vector3(side * 0.072, 0.11, 0.085), Vector3(48.0, side * -12.0, 0.0), visual_layer_mask)
-				_add_part(holder, _cap(0.056, 0.22, lmat), Vector3(side * 0.095, -0.02, 0.145), Vector3(16.0, side * -8.0, side * -6.0), visual_layer_mask)
-				_add_part(holder, _cap(0.042, 0.22, lmat), Vector3(side * 0.105, -0.18, 0.160), Vector3(4.0, side * -4.0, side * -4.0), visual_layer_mask)
-				_add_part(holder, _cap(0.026, 0.16, lmat), Vector3(side * 0.102, -0.32, 0.145), Vector3(-10.0, 0.0, side * 6.0), visual_layer_mask)
+				# 4 smooth tapering lekku segments draping gracefully down BEHIND shoulders (Head local -Z!)
+				_add_part(holder, _cap(0.068, 0.18, lmat), Vector3(side * 0.072, 0.11, -0.085), Vector3(-48.0, side * 12.0, 0.0), visual_layer_mask)
+				_add_part(holder, _cap(0.056, 0.22, lmat), Vector3(side * 0.095, -0.02, -0.145), Vector3(-16.0, side * 8.0, side * -6.0), visual_layer_mask)
+				_add_part(holder, _cap(0.042, 0.22, lmat), Vector3(side * 0.105, -0.18, -0.160), Vector3(-4.0, side * 4.0, side * -4.0), visual_layer_mask)
+				_add_part(holder, _cap(0.026, 0.16, lmat), Vector3(side * 0.102, -0.32, -0.145), Vector3(10.0, 0.0, side * 6.0), visual_layer_mask)
 
 
 static func _cap(rad: float, h: float, mat: Material) -> CapsuleMesh:

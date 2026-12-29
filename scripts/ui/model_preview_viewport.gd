@@ -27,8 +27,10 @@ func _ready() -> void:
 	_vp.size = Vector2i(480, 260)
 	_vp.own_world_3d = true
 	_vp.transparent_bg = false
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_vp)
+	visibility_changed.connect(_sync_vp_active)
+	call_deferred("_sync_vp_active")
 
 	_world_root = Node3D.new()
 	_vp.add_child(_world_root)
@@ -176,6 +178,11 @@ func _apply_cam() -> void:
 		cos(yr) * cos(pr) * _dist
 	)
 	_cam.look_at_from_position(pos, Vector3.ZERO, Vector3.UP)
+
+
+func _sync_vp_active() -> void:
+	if _vp != null:
+		_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 
 
 func _process(delta: float) -> void:

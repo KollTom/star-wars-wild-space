@@ -272,8 +272,11 @@ func _build_ui() -> void:
 	_holo_vp.size = Vector2i(260, 170)
 	_holo_vp.own_world_3d = true
 	_holo_vp.transparent_bg = true
-	_holo_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_holo_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	vpc.add_child(_holo_vp)
+	visibility_changed.connect(func() -> void:
+		if _holo_vp != null:
+			_holo_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED)
 	_build_holo_orb()
 
 	_engage_btn = _make_btn("ENGAGE HYPERDRIVE", true)

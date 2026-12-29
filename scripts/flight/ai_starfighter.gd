@@ -11,6 +11,7 @@ signal destroyed(ship_node: AIStarfighter)
 @export var cruise_speed: float = 28.0
 @export var orbit_radius: float = 135.0
 @export var orbit_height: float = 0.0
+@export var patrol_center: Vector3 = Vector3.ZERO
 @export var fire_interval: float = 2.4
 
 var hull: float = 95.0
@@ -170,9 +171,9 @@ func _physics_process(delta: float) -> void:
 
 	_angle += _angular_speed * delta
 	var desired := Vector3(
-		cos(_angle) * orbit_radius,
-		orbit_height + sin(_angle * 2.0) * 18.0,
-		sin(_angle) * orbit_radius - 120.0
+		patrol_center.x + cos(_angle) * orbit_radius,
+		(patrol_center.y if patrol_center != Vector3.ZERO else orbit_height) + sin(_angle * 2.0) * 32.0,
+		patrol_center.z + sin(_angle) * orbit_radius
 	)
 	var to_d: Vector3 = desired - global_position
 	if to_d.length_squared() > 0.5:

@@ -108,6 +108,11 @@ func run_all() -> void:
 		"test_unboarded_ship_falls_when_moved_in_air",
 		"test_continuous_force_mastery_level_gate_triple_jump_and_buildings",
 		"test_dual_simultaneous_ships_capital_trimesh_and_expanded_space",
+		"test_lekku_back_orientation_and_clean_character_switch",
+		"test_capital_auto_fighters_unobstructed_1p_and_sabacc_tutorial",
+		"test_artificial_ship_gravity_when_inverted_in_space",
+		"test_wingtip_scrape_vs_headon_crash_and_direct_gas_single_reticle",
+		"test_performance_subviewport_gating_lights_and_expanded_orbit_ties",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -1504,8 +1509,8 @@ func test_toroidal_wrap_continuity_and_fast_terrain_build() -> bool:
 	var elapsed_ms: int = Time.get_ticks_msec() - t_start
 	assert_true(elapsed_ms < 2500, "Kessara terrain build finishes quickly (%d ms)" % elapsed_ms)
 	var entries: Array = info.get("wrap_entries", [])
-	# 64 terrain chunks + 8 region wrappers (7 outer + mid gorge wreck) + 16 nature cells = 88
-	assert_true(entries.size() >= 87, "chunked terrain + regions + nature cells registered for toroidal wrap (%d)" % entries.size())
+	# 16 terrain chunks + 8 region wrappers (7 outer + mid gorge wreck) + 16 nature cells = 40
+	assert_true(entries.size() >= 39, "chunked terrain + regions + nature cells registered for toroidal wrap (%d)" % entries.size())
 
 	var h_pos: float = float(ktb.call("sample_height", 720.0, 120.0))
 	var h_neg: float = float(ktb.call("sample_height", -720.0, 120.0))
@@ -2872,6 +2877,199 @@ func test_dual_simultaneous_ships_capital_trimesh_and_expanded_space() -> bool:
 	# Expanded deep space constants
 	assert_true(float(mv.get("INTERPLANETARY_PLANET_DIST")) >= 15000.0, "Interplanetary distance vastly expanded (>=15000m)")
 	assert_true(float(mv.get("INTERPLANETARY_JUMP_DIST")) >= 8000.0, "Hyperspace jump threshold expanded (>=8000m)")
+	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_lekku_back_orientation_and_clean_character_switch() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var mr := hero.get("model_root") as Node3D
+	assert_true(mr != null, "hero model_root exists")
+	var app_lekku: Dictionary = {
+		"skin_id": "twilek_cyan", "hair_style": "lekku", "hair_color": "platinum",
+		"outfit_primary": "sand_cream", "outfit_accent": "rust_orange", "glove_color": "espresso",
+		"eye_color": "amber", "kyber_id": "guardian_blue", "show_poncho": true,
+	}
+	HeroAppearance.apply_to_model(mr, app_lekku, 1)
+	var skel := mr.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var att := skel.get_node_or_null("CustomHairAttachment") as BoneAttachment3D
+	assert_true(att != null, "CustomHairAttachment created for lekku")
+	var holder := att.get_node_or_null("Style_lekku") as Node3D
+	assert_true(holder != null, "Style_lekku holder present")
+	var back_tails: int = 0
+	for ch in holder.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is CapsuleMesh:
+			assert_true((ch as Node3D).position.z < -0.05, "lekku capsule drapes toward Head local -Z back (got z=%.3f)" % (ch as Node3D).position.z)
+			back_tails += 1
+	assert_eq(back_tails, 8, "both Twi'lek lekku have 4 back-draped segments each (total 8)")
+
+	# Switch immediately to frontier (no lekku) -> attachment MUST be gone in same frame!
+	var app_clean: Dictionary = app_lekku.duplicate()
+	app_clean["hair_style"] = "frontier"
+	HeroAppearance.apply_to_model(mr, app_clean, 1)
+	assert_true(skel.get_node_or_null("CustomHairAttachment") == null, "switching away from lekku removes CustomHairAttachment immediately")
+	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_capital_auto_fighters_unobstructed_1p_and_sabacc_tutorial() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	mv.call("_deploy_ship_by_id", "venator_destroyer")
+	var ven := mv.get("_capital_ship") as CharacterBody3D
+	assert_true(ven != null, "Venator deployed")
+	var hlist: Array = mv.get("_hangar_ships")
+	assert_eq(hlist.size(), 2, "Venator auto-spawns 2 starfighters inside Hangar Bay (X-Wing + Delta-7)")
+	assert_true(ven.find_child("HangarSpawnerLabel", true, false) != null, "Venator Hangar Bay mounts glowing HANGAR SHIP SPAWNER kiosk label")
+
+	# Unobstructed elevated dorsal bridge 1P cockpit viewpoints
+	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	assert_true((cat.call("get_spec", "venator_destroyer")["cockpit_pos"] as Vector3).y >= 30.0, "Venator 1P bridge camera raised unobstructed >= 30m")
+	assert_true((cat.call("get_spec", "arquitens_cruiser")["cockpit_pos"] as Vector3).y >= 20.0, "Arquitens 1P bridge camera raised unobstructed >= 20m")
+	assert_true((cat.call("get_spec", "cr90_corvette")["cockpit_pos"] as Vector3).y >= 12.0, "CR90 1P bridge camera raised unobstructed >= 12m")
+
+	# Sabacc Quick Guide tutorial auto-opens on first match and toggles cleanly
+	var sab := (load("res://scripts/ui/sabacc_table_ui.gd") as GDScript).new() as Control
+	root.add_child(sab)
+	await process_frame
+	sab.call("start_game", 25, "Test Gambler")
+	var tut := sab.find_child("SabaccTutorialPanel", true, false) as Control
+	assert_true(tut != null and tut.visible, "Sabacc tutorial Quick Guide auto-opens on first match")
+	tut.visible = false
+	sab.call("start_game", 25, "Test Gambler")
+	assert_eq(tut.visible, false, "Sabacc tutorial stays dismissed on subsequent matches until ? Rules toggled")
+	sab.queue_free()
+	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_artificial_ship_gravity_when_inverted_in_space() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	root.add_child(hero)
+	await process_frame
+	# Flip ship completely upside-down in deep space (local +Y = world DOWN)!
+	ship.global_position = Vector3(0.0, 1500.0, 0.0)
+	ship.global_basis = Basis.from_euler(Vector3(0.0, 0.0, PI))
+	hero.global_position = ship.global_position
+	hero.velocity = Vector3.ZERO
+	hero.call("set_ship_gravity_frame", ship)
+	assert_true(hero.up_direction.dot(Vector3.DOWN) > 0.99, "hero up_direction aligns with inverted ship +Y (world DOWN)")
+	var ship_up: Vector3 = ship.global_basis.y.normalized()
+	for _i in 12:
+		hero.call("_physics_process", 1.0 / 60.0)
+	assert_true(hero.velocity.dot(ship_up) < -0.5, "artificial gravity pulls hero toward SHIP FLOOR even upside-down in space (dot=%.2f)" % hero.velocity.dot(ship_up))
+	# Clear frame -> back to planetary Vector3.UP!
+	hero.call("set_ship_gravity_frame", null)
+	assert_true(hero.up_direction.dot(Vector3.UP) > 0.99, "clearing ship gravity frame restores planetary Vector3.UP")
+	hero.queue_free()
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_wingtip_scrape_vs_headon_crash_and_direct_gas_single_reticle() -> bool:
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	var fhud := (load("res://scenes/flight/flight_hud.tscn") as PackedScene).instantiate() as CanvasLayer
+	root.add_child(ship)
+	root.add_child(fhud)
+	await process_frame
+	ship.call("load_ship_spec", (load("res://scripts/flight/ship_catalog.gd") as GDScript).call("get_spec", "xwing"))
+	fhud.call("bind_ship", ship)
+
+	# 1. Wingtip glancing scrape -> reduced damage, NO catastrophic destruction!
+	ship.set("shields", 0.0)
+	ship.set("hull", 150.0)
+	ship.set("max_hull", 150.0)
+	var wing_hit: Vector3 = ship.global_transform * Vector3(5.0, 0.0, 0.0)
+	var wing_dmg: float = float(ship.call("apply_crash_impact", Vector3(0.0, 1.0, 0.0), wing_hit, 65.0, Vector3(0.0, 0.0, -65.0)))
+	assert_true(wing_dmg < 60.0, "wingtip scrape deals reduced damage (got %.1f)" % wing_dmg)
+	assert_true(float(ship.get("hull")) > 0.0 and (ship.get("_model_root") as Node3D).visible, "wingtip scrape does NOT catastrophically explode intact ship")
+
+	# 2. Direct center head-on impact -> full severe damage!
+	ship.set("shields", 0.0)
+	ship.set("hull", 200.0)
+	ship.set("max_hull", 200.0)
+	var nose_hit: Vector3 = ship.global_transform * Vector3(0.0, 0.0, -4.0)
+	var head_dmg: float = float(ship.call("apply_crash_impact", Vector3(0.0, 0.0, 1.0), nose_hit, 70.0, Vector3(0.0, 0.0, -70.0)))
+	assert_true(head_dmg > 100.0, "center head-on impact deals full severe damage (got %.1f)" % head_dmg)
+
+	# 3. Direct W/S gas & brake updates forward_speed directly; mouse input updates lagging reticle offset
+	ship.set("hull", 150.0)
+	ship.set("is_landed", false)
+	ship.call("enter_pilot_seat")
+	ship.global_position = Vector3(0.0, 1200.0, 0.0)
+	ship.rotation = Vector3.ZERO
+	ship.velocity = Vector3(0.0, 0.0, -40.0)
+	ship.set("forward_speed", 40.0)
+	Input.action_press("move_forward")
+	for _i in 20:
+		ship.call("_physics_process", 1.0 / 60.0)
+	Input.action_release("move_forward")
+	var spd_up: float = float(ship.get("forward_speed"))
+	assert_true(spd_up > 55.0, "holding W directly accelerates forward_speed (got %.1f)" % spd_up)
+	Input.action_press("move_back")
+	for _i in 20:
+		ship.call("_physics_process", 1.0 / 60.0)
+	Input.action_release("move_back")
+	assert_true(float(ship.get("forward_speed")) < spd_up - 15.0, "holding S directly brakes forward_speed (%.1f -> %.1f)" % [spd_up, float(ship.get("forward_speed"))])
+
+	# Smooth lagging aim reticle (bounded, non-zero offset)
+	ship.set("_mouse_dx", 60.0)
+	ship.set("_mouse_dy", -30.0)
+	ship.call("_physics_process", 1.0 / 60.0)
+	var ret_off: Vector2 = ship.get("_aim_reticle_px")
+	assert_true(ret_off.length() > 0.5 and ret_off.length() <= 130.0, "single flight reticle moves smoothly with turn lag (len=%.2f)" % ret_off.length())
+
+	# 4. FlightHUD shows SPD + ALT with NO THR throttle readout!
+	fhud.call("_on_telemetry", {"ship_name": "T-65 X-Wing", "heading_deg": 90.0, "speed": 88.0, "altitude": 420.0, "aim_reticle_offset": ret_off})
+	var spd_txt: String = (fhud.get("_spd_lbl") as Label).text
+	assert_true(spd_txt.contains("SPD") and not spd_txt.contains("THR"), "FlightHUD speed readout omits THR throttle (got '%s')" % spd_txt)
+	fhud.queue_free()
+	ship.queue_free()
+	await process_frame
+	return true
+
+
+func test_performance_subviewport_gating_lights_and_expanded_orbit_ties() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	var guard: int = 0
+	while (not bool(mv.get("_world_built")) or mv.get("_boot_layer") != null) and guard < 180:
+		await process_frame
+		guard += 1
+	await process_frame
+	await process_frame
+
+	# All hidden SubViewports MUST be UPDATE_DISABLED on boot!
+	var active_svps: int = 0
+	for n in root.find_children("*", "SubViewport", true, false):
+		var svp := n as SubViewport
+		if svp.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			active_svps += 1
+	assert_eq(active_svps, 0, "all hidden 3D SubViewports gated to UPDATE_DISABLED at runtime")
+
+	# Expanded orbit TIE patrols spread across distant sectors + wide asteroid belt!
+	var ties: Array[Node] = root.get_tree().get_nodes_in_group("enemy_starfighters") if root.get_tree() != null else root.find_children("TiePatrol*", "Node3D", true, false)
+	if ties.is_empty():
+		ties = mv.find_children("*Tie*", "CharacterBody3D", true, false)
+	assert_true(ties.size() >= 12, "at least 12 TIE fighters patrol orbit & deep space (got %d)" % ties.size())
+	var max_dist: float = 0.0
+	for t in ties:
+		var pc: Variant = t.get("patrol_center")
+		if pc is Vector3:
+			max_dist = maxf(max_dist, Vector2((pc as Vector3).x, (pc as Vector3).z).length())
+	assert_true(max_dist > 2500.0, "TIE patrol sectors spread wide into deep space (max_dist=%.0fm)" % max_dist)
+
+	var belt := mv.get("_orbital_belt_mm") as MultiMeshInstance3D
+	assert_true(belt != null and belt.multimesh != null and belt.multimesh.instance_count >= 300, "orbital asteroid belt expanded (>=300 asteroids)")
 	mv.queue_free()
 	await process_frame
 	return true

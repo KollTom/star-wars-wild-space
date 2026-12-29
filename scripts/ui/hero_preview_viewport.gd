@@ -33,8 +33,10 @@ func _ready() -> void:
 	_vp.size = Vector2i(560, 640)
 	_vp.own_world_3d = true
 	_vp.transparent_bg = false
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_vp)
+	visibility_changed.connect(_sync_vp_active)
+	call_deferred("_sync_vp_active")
 
 	_build_studio_stage()
 
@@ -396,8 +398,13 @@ func _gui_input(event: InputEvent) -> void:
 			_turntable.rotation_degrees.y = _yaw_deg
 
 
+func _sync_vp_active() -> void:
+	if _vp != null:
+		_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+
+
 func _process(delta: float) -> void:
-	if _cam == null:
+	if _cam == null or not is_visible_in_tree():
 		return
 	var target_pos: Vector3 = Vector3(0.0, 1.56, 1.38) if _closeup else Vector3(0.0, 1.06, 3.20)
 	var target_look: Vector3 = Vector3(0.0, 1.48, 0.0) if _closeup else Vector3(0.0, 0.94, 0.0)

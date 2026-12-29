@@ -93,6 +93,7 @@ func _build_visual() -> void:
 		_telegraph_light.position = Vector3(0.0, 1.55, -0.55)
 		_telegraph_light.light_color = Color(1.0, 0.24, 0.14)
 		_telegraph_light.light_energy = 0.0
+		_telegraph_light.visible = false
 		_telegraph_light.omni_range = 3.2
 		_telegraph_light.shadow_enabled = false
 		add_child(_telegraph_light)

@@ -311,7 +311,7 @@ const SHIPS: Dictionary = {
 		"price": 24000,
 		"chase_dist": 76.0,
 		"chase_height": 24.0,
-		"cockpit_pos": Vector3(0.0, 7.8, -39.0),
+		"cockpit_pos": Vector3(0.0, 13.4, -41.5),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},
 	"arquitens_cruiser": {
@@ -367,7 +367,7 @@ const SHIPS: Dictionary = {
 		"price": 52000,
 		"chase_dist": 112.0,
 		"chase_height": 34.0,
-		"cockpit_pos": Vector3(0.0, 7.8, -39.0),
+		"cockpit_pos": Vector3(0.0, 21.8, -23.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},
 	"venator_destroyer": {
@@ -423,7 +423,7 @@ const SHIPS: Dictionary = {
 		"price": 120000,
 		"chase_dist": 175.0,
 		"chase_height": 56.0,
-		"cockpit_pos": Vector3(0.0, 7.8, -39.0),
+		"cockpit_pos": Vector3(0.0, 32.8, 18.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},
 }

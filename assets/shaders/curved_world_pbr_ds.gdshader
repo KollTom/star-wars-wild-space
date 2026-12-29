@@ -47,7 +47,10 @@ void vertex() {
 			float fade = (1.0 - smoothstep(245.0, 275.0, cam_pos.y)) * curvature_enabled;
 			float drop = min(excess * excess * planet_curvature * fade, 1400.0);
 			if (drop > 0.001) {
-				VERTEX += (inverse(MODEL_MATRIX) * vec4(0.0, -drop, 0.0, 0.0)).xyz;
+				vec3 c0 = MODEL_MATRIX[0].xyz;
+				vec3 c1 = MODEL_MATRIX[1].xyz;
+				vec3 c2 = MODEL_MATRIX[2].xyz;
+				VERTEX += vec3(-drop * c0.y / max(dot(c0, c0), 1e-6), -drop * c1.y / max(dot(c1, c1), 1e-6), -drop * c2.y / max(dot(c2, c2), 1e-6));
 			}
 		}
 	}

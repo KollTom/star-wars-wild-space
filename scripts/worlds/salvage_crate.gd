@@ -53,7 +53,8 @@ func _ready() -> void:
 	_beacon = OmniLight3D.new()
 	_beacon.position = Vector3(0.0, 0.85, 0.0)
 	_beacon.light_color = Color(0.96, 0.70, 0.24) if loot_tier == 0 else Color(0.28, 0.84, 1.0)
-	_beacon.light_energy = 1.1
+	_beacon.light_energy = 0.0
+	_beacon.visible = false
 	_beacon.omni_range = 4.2
 	_beacon.shadow_enabled = false
 	add_child(_beacon)

@@ -52,6 +52,13 @@ var _warning_lbl: Label
 var _radar_vp: SubViewport
 var _radar_holder: PanelContainer
 var _radar_blips_root: Node3D
+var _radar_accum: float = 0.0
+var _radar_blip_pool: Array[MeshInstance3D] = []
+var _radar_stalk_pool: Array[MeshInstance3D] = []
+var _radar_foot_pool: Array[MeshInstance3D] = []
+var _radar_sp_mesh: SphereMesh
+var _radar_stalk_mesh: CylinderMesh
+var _radar_foot_mesh: SphereMesh
 var _ship_ref: SixDofShip
 var _active_cam_override: Camera3D
 var _telemetry: Dictionary = {}
@@ -341,8 +348,10 @@ func _build_ui() -> void:
 	_radar_vp.size = Vector2i(256, 256)
 	_radar_vp.own_world_3d = true
 	_radar_vp.transparent_bg = true
-	_radar_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_radar_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_radar_vp)
+	visibility_changed.connect(_sync_radar_vp_active)
+	call_deferred("_sync_radar_vp_active")
 	_build_radar_world()
 
 	var rpc := TextureRect.new()
@@ -693,9 +702,8 @@ func _on_telemetry(data: Dictionary) -> void:
 	_telemetry = data
 	_ship_lbl.text = str(data.get("ship_name", "Starfighter"))
 	_hdg_lbl.text = "HDG %03d°" % int(round(float(data.get("heading_deg", 0.0))))
-	_spd_lbl.text = "SPD %.0f · THR %d%% · ALT %.0fm" % [
+	_spd_lbl.text = "SPD %.0f m/s · ALT %.0fm" % [
 		float(data.get("speed", 0.0)),
-		int(round(float(data.get("throttle", 0.0)) * 100.0)),
 		float(data.get("altitude", 0.0)),
 	]
 	if _radar_holder != null:
@@ -753,9 +761,15 @@ func _draw_vectors() -> void:
 		_vector_layer.draw_line(ctr + Vector2(0, 12), ctr + Vector2(0, 36), COL_ACCENT, 1.5)
 		_vector_layer.draw_circle(ctr, 2.0, COL_ACCENT)
 	else:
-		_vector_layer.draw_arc(ctr, 10.0, 0.0, TAU, 20, c_vec, 1.3)
-		_vector_layer.draw_line(ctr + Vector2(-22, 0), ctr + Vector2(-12, 0), c_vec, 1.4)
-		_vector_layer.draw_line(ctr + Vector2(12, 0), ctr + Vector2(22, 0), c_vec, 1.4)
+		# ONE SINGLE unified lagging flight reticle (replaces duplicate white crosshair + blue prograde marker!)
+		var roff: Vector2 = _telemetry.get("aim_reticle_offset", Vector2.ZERO)
+		var rc: Vector2 = ctr + roff
+		var rcol := Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.90)
+		_vector_layer.draw_arc(rc, 11.0, 0.0, TAU, 24, rcol, 1.7)
+		_vector_layer.draw_line(rc + Vector2(-22, 0), rc + Vector2(-11, 0), rcol, 1.6)
+		_vector_layer.draw_line(rc + Vector2(11, 0), rc + Vector2(22, 0), rcol, 1.6)
+		_vector_layer.draw_line(rc + Vector2(0, -18), rc + Vector2(0, -11), rcol, 1.6)
+		_vector_layer.draw_circle(rc, 2.2, rcol)
 
 		var pitch_deg: float = float(_telemetry.get("pitch_deg", 0.0))
 		for step_deg in [-20, -10, 0, 10, 20]:
@@ -763,20 +777,10 @@ func _draw_vectors() -> void:
 			if absf(dy) > 110.0:
 				continue
 			var w: float = 48.0 if step_deg == 0 else 28.0
-			_vector_layer.draw_line(ctr + Vector2(-w - 28, dy), ctr + Vector2(-28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
-			_vector_layer.draw_line(ctr + Vector2(28, dy), ctr + Vector2(w + 28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 1.2)
+			_vector_layer.draw_line(ctr + Vector2(-w - 28, dy), ctr + Vector2(-28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.25), 1.1)
+			_vector_layer.draw_line(ctr + Vector2(28, dy), ctr + Vector2(w + 28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.25), 1.1)
 
-	# Prograde Flight Path Vector (-o-) showing real drift / AoA trajectory!
 	var cam: Camera3D = _active_cam_override if _active_cam_override != null else get_viewport().get_camera_3d()
-	if not _is_turret_mode and cam != null and _telemetry.has("flight_path_world_pos"):
-		var fpw: Vector3 = _telemetry["flight_path_world_pos"]
-		if not cam.is_position_behind(fpw):
-			var fp2: Vector2 = cam.unproject_position(fpw)
-			var fp_col := Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.82)
-			_vector_layer.draw_arc(fp2, 7.0, 0.0, TAU, 16, fp_col, 1.5)
-			_vector_layer.draw_line(fp2 + Vector2(-14, 0), fp2 + Vector2(-7, 0), fp_col, 1.5)
-			_vector_layer.draw_line(fp2 + Vector2(7, 0), fp2 + Vector2(14, 0), fp_col, 1.5)
-			_vector_layer.draw_line(fp2 + Vector2(0, -13), fp2 + Vector2(0, -7), fp_col, 1.5)
 
 	# Target Lock Diamond + Crimson Lead-Prediction Pip
 	if bool(_telemetry.get("has_target", false)) and cam != null:
@@ -841,30 +845,46 @@ func _draw_vectors() -> void:
 			_vector_layer.draw_string(font_w, wtpos, wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
 
 
+func _sync_radar_vp_active() -> void:
+	if _radar_vp != null:
+		_radar_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if (visible and is_inside_tree()) else SubViewport.UPDATE_DISABLED
+
+
 func _update_3d_radar() -> void:
 	if _radar_blips_root == null or _ship_ref == null:
 		return
-	for c in _radar_blips_root.get_children():
-		c.queue_free()
+	if _radar_sp_mesh == null:
+		var bmat := StandardMaterial3D.new()
+		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bmat.albedo_color = COL_ACCENT
+		var stalk_mat := StandardMaterial3D.new()
+		stalk_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		stalk_mat.albedo_color = Color(0.95, 0.68, 0.24, 0.78)
+		stalk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_radar_sp_mesh = SphereMesh.new()
+		_radar_sp_mesh.radius = 0.062
+		_radar_sp_mesh.height = 0.124
+		_radar_sp_mesh.radial_segments = 8
+		_radar_sp_mesh.rings = 4
+		_radar_sp_mesh.material = bmat
+		_radar_stalk_mesh = CylinderMesh.new()
+		_radar_stalk_mesh.top_radius = 0.011
+		_radar_stalk_mesh.bottom_radius = 0.011
+		_radar_stalk_mesh.height = 1.0
+		_radar_stalk_mesh.radial_segments = 5
+		_radar_stalk_mesh.material = stalk_mat
+		_radar_foot_mesh = SphereMesh.new()
+		_radar_foot_mesh.radius = 0.024
+		_radar_foot_mesh.height = 0.048
+		_radar_foot_mesh.radial_segments = 6
+		_radar_foot_mesh.rings = 3
+		_radar_foot_mesh.material = stalk_mat
 
 	var inv_b: Basis = _ship_ref.global_basis.inverse()
 	var s_pos: Vector3 = _ship_ref.global_position
 	var max_r: float = 280.0
-	var bmat := StandardMaterial3D.new()
-	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bmat.albedo_color = COL_ACCENT
-	var stalk_mat := StandardMaterial3D.new()
-	stalk_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	stalk_mat.albedo_color = Color(0.95, 0.68, 0.24, 0.78)
-	stalk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var sp_mesh := SphereMesh.new()
-	sp_mesh.radius = 0.062
-	sp_mesh.height = 0.124
-	sp_mesh.material = bmat
-	var foot_mesh := SphereMesh.new()
-	foot_mesh.radius = 0.024
-	foot_mesh.height = 0.048
-	foot_mesh.material = stalk_mat
+	var b_idx: int = 0
+	var s_idx: int = 0
 
 	for node in get_tree().get_nodes_in_group("enemy_starfighters"):
 		var e := node as Node3D
@@ -874,27 +894,41 @@ func _update_3d_radar() -> void:
 		var p: Vector3 = rel / max_r * 0.72
 		if p.length() > 0.72:
 			p = p.normalized() * 0.72
-		var blip := MeshInstance3D.new()
-		blip.mesh = sp_mesh
+		if b_idx >= _radar_blip_pool.size():
+			var new_blip := MeshInstance3D.new()
+			new_blip.mesh = _radar_sp_mesh
+			_radar_blips_root.add_child(new_blip)
+			_radar_blip_pool.append(new_blip)
+		var blip := _radar_blip_pool[b_idx]
+		blip.visible = true
 		blip.position = p
-		_radar_blips_root.add_child(blip)
-		# Vertical elevation stalk connecting blip to equatorial plane (concept_04 signature!)
+		b_idx += 1
+
 		var h_abs: float = absf(p.y)
 		if h_abs > 0.03:
-			var stalk := MeshInstance3D.new()
-			var sm := CylinderMesh.new()
-			sm.top_radius = 0.011
-			sm.bottom_radius = 0.011
-			sm.height = h_abs
-			sm.radial_segments = 5
-			sm.material = stalk_mat
-			stalk.mesh = sm
+			if s_idx >= _radar_stalk_pool.size():
+				var new_stalk := MeshInstance3D.new()
+				new_stalk.mesh = _radar_stalk_mesh
+				_radar_blips_root.add_child(new_stalk)
+				_radar_stalk_pool.append(new_stalk)
+				var new_foot := MeshInstance3D.new()
+				new_foot.mesh = _radar_foot_mesh
+				_radar_blips_root.add_child(new_foot)
+				_radar_foot_pool.append(new_foot)
+			var stalk := _radar_stalk_pool[s_idx]
+			stalk.visible = true
 			stalk.position = Vector3(p.x, p.y * 0.5, p.z)
-			_radar_blips_root.add_child(stalk)
-			var foot := MeshInstance3D.new()
-			foot.mesh = foot_mesh
+			stalk.scale = Vector3(1.0, h_abs, 1.0)
+			var foot := _radar_foot_pool[s_idx]
+			foot.visible = true
 			foot.position = Vector3(p.x, 0.0, p.z)
-			_radar_blips_root.add_child(foot)
+			s_idx += 1
+
+	for i in range(b_idx, _radar_blip_pool.size()):
+		_radar_blip_pool[i].visible = false
+	for i in range(s_idx, _radar_stalk_pool.size()):
+		_radar_stalk_pool[i].visible = false
+		_radar_foot_pool[i].visible = false
 
 
 func _show_toast(text: String) -> void:
@@ -910,5 +944,10 @@ func _process(delta: float) -> void:
 		_toast_timer = maxf(0.0, _toast_timer - delta)
 		if _toast_timer < 0.4:
 			_toast_lbl.modulate.a = clampf(_toast_timer / 0.4, 0.0, 1.0)
+	if not visible:
+		return
 	_vector_layer.queue_redraw()
-	_update_3d_radar()
+	_radar_accum += delta
+	if _radar_accum >= 0.066:
+		_radar_accum = 0.0
+		_update_3d_radar()

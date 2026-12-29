@@ -182,15 +182,17 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 	rbm.material = rmat
 	rug.mesh = rbm
 	rug.position = Vector3(0.0, 0.115, 0.35)
+	rug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rug.visibility_range_end = 55.0
 	root.add_child(rug)
 
 	# Solid wooden drafting table (back-left)
-	_box(root, Vector3(1.65, 0.12, 0.95), Vector3(-w * 0.24, 0.88, -d * 0.24), wood_mat)
+	_box(root, Vector3(1.65, 0.12, 0.95), Vector3(-w * 0.24, 0.88, -d * 0.24), wood_mat, Vector3.ZERO, true)
 	for lx in [-0.68, 0.68]:
-		_box(root, Vector3(0.14, 0.80, 0.78), Vector3(-w * 0.24 + lx, 0.44, -d * 0.24), wood_mat)
+		_box(root, Vector3(0.14, 0.80, 0.78), Vector3(-w * 0.24 + lx, 0.44, -d * 0.24), wood_mat, Vector3.ZERO, true)
 
 	# Solid frontier bunk / storage chest (right wall)
-	_box(root, Vector3(1.15, 0.58, 2.05), Vector3(w * 0.30, 0.39, -0.35), metal_mat)
+	_box(root, Vector3(1.15, 0.58, 2.05), Vector3(w * 0.30, 0.39, -0.35), metal_mat, Vector3.ZERO, true)
 	var mat_pad := MeshInstance3D.new()
 	var mbm := BoxMesh.new()
 	mbm.size = Vector3(1.04, 0.16, 1.92)
@@ -200,11 +202,13 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 	mbm.material = pmat
 	mat_pad.mesh = mbm
 	mat_pad.position = Vector3(w * 0.30, 0.74, -0.35)
+	mat_pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mat_pad.visibility_range_end = 55.0
 	root.add_child(mat_pad)
 
 	# Interactive interior terminal / supply locker (center back wall!)
 	var locker_pos := Vector3(0.0, 0.92, -d * 0.5 + 0.78)
-	var locker_sb := _box(root, Vector3(1.1, 1.65, 0.55), locker_pos, metal_mat)
+	var locker_sb := _box(root, Vector3(1.1, 1.65, 0.55), locker_pos, metal_mat, Vector3.ZERO, true)
 	var scr := MeshInstance3D.new()
 	var sbm := BoxMesh.new()
 	sbm.size = Vector3(0.72, 0.44, 0.06)
@@ -214,6 +218,8 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 	sbm.material = smat
 	scr.mesh = sbm
 	scr.position = Vector3(0.0, 1.24, -d * 0.5 + 1.08)
+	scr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scr.visibility_range_end = 55.0
 	root.add_child(scr)
 
 	# Tag metadata so mos_vespera wires [E] interaction seamlessly!
@@ -224,7 +230,7 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 	return root
 
 
-static func _box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> StaticBody3D:
+static func _box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, interior_prop: bool = false) -> StaticBody3D:
 	var sb := StaticBody3D.new()
 	sb.position = pos
 	sb.rotation_degrees = rot_deg
@@ -240,6 +246,11 @@ static func _box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_d
 	bm.size = sz
 	mi.mesh = bm
 	mi.material_override = mat
+	if interior_prop:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 55.0
+	else:
+		mi.visibility_range_end = 220.0
 	sb.add_child(mi)
 	parent.add_child(sb)
 	return sb

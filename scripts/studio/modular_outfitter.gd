@@ -154,7 +154,7 @@ func _build_ui() -> void:
 	_preview_vp.size = Vector2i(640, 480)
 	_preview_vp.own_world_3d = true
 	_preview_vp.transparent_bg = false
-	_preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	vpc.add_child(_preview_vp)
 	_build_3d_stage()
 

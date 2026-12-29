@@ -90,7 +90,8 @@ func _build_visual() -> void:
 	_beacon = OmniLight3D.new()
 	_beacon.position = Vector3(0.0, 1.1, 0.0)
 	_beacon.light_color = col
-	_beacon.light_energy = 1.25
+	_beacon.light_energy = 0.0
+	_beacon.visible = false
 	_beacon.omni_range = 4.6
 	_beacon.shadow_enabled = false
 	_visual.add_child(_beacon)
