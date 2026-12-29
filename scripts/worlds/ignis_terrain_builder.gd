@@ -417,7 +417,7 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 		[Vector3(-48.0, -4.0, -24.0), -20.0, Vector3(2.0, 2.4, 2.0)],
 		[Vector3(48.0, -5.0, -38.0), 65.0, Vector3(2.0, 2.6, 2.0)],
 	]:
-		_place_glb(hub, "basalt_cliff_pillar.glb", bp[0], bp[1], bp[2], false, false)
+		_place_glb(hub, "basalt_cliff_pillar.glb", bp[0], bp[1], bp[2], true, false)
 
 	# 3 Animated molten magma waterfalls poured snugly out of backing basalt cliff pillars (never floating above horizon!)
 	for back_wf in [
@@ -425,7 +425,7 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 		[Vector3(30.0, -5.0, -52.0),  -26.0, Vector3(2.2, 2.6, 2.0), Vector3(29.0, 5.5, -48.2), Vector2(3.6, 19.5), Vector3(82.0, -24.0, 0.0)],
 		[Vector3(48.0, -4.0, -26.0),  -55.0, Vector3(2.0, 2.2, 1.9), Vector3(44.8, 4.6, -24.2), Vector2(2.8, 16.5), Vector3(80.0, -56.0, 0.0)],
 	]:
-		_place_glb(hub, "basalt_cliff_pillar.glb", back_wf[0], back_wf[1], back_wf[2], false, false)
+		_place_glb(hub, "basalt_cliff_pillar.glb", back_wf[0], back_wf[1], back_wf[2], true, false)
 		if lmat_hub != null:
 			var wf_mi := MeshInstance3D.new()
 			var wpm := PlaneMesh.new()
@@ -502,7 +502,7 @@ static func _build_outer_regions(root: Node3D, wrap_entries: Array[Dictionary]) 
 	_place_glb(sh, "foundry_market_stall.glb", Vector3(-3.5, sh_y, 6.5), 20.0, Vector3.ONE, true, false)
 	_place_glb(sh, "foundry_pad_crane.glb", Vector3(-12.5, sh_y, 7.5), 40.0, Vector3(0.9, 0.9, 0.9), true, false)
 	for cp in [[Vector3(-22.0, sh_y - 1.5, -16.0), 15.0, Vector3(1.2, 1.4, 1.2)], [Vector3(22.0, sh_y - 1.5, -14.0), -40.0, Vector3(1.3, 1.5, 1.3)]]:
-		_place_glb(sh, "basalt_cliff_pillar.glb", cp[0], cp[1], cp[2], false, false)
+		_place_glb(sh, "basalt_cliff_pillar.glb", cp[0], cp[1], cp[2], true, false)
 	# Cargo crate clusters
 	for cr in [Vector3(1.5, sh_y + 0.45, -10.5), Vector3(2.8, sh_y + 0.45, -10.0), Vector3(-10.5, sh_y + 0.45, 3.5)]:
 		_solid_box(sh, Vector3(1.2, 0.9, 1.0), cr, Color(0.36, 0.24, 0.16), 0.25, 0.78)
@@ -530,7 +530,7 @@ static func _build_outer_regions(root: Node3D, wrap_entries: Array[Dictionary]) 
 	_place_glb(ar, "foundry_market_stall.glb", Vector3(4.5, ar_y, 6.5), -25.0, Vector3.ONE, true, false)
 	_place_glb(ar, "foundry_pad_crane.glb", Vector3(12.5, ar_y, 6.5), -110.0, Vector3(0.9, 0.9, 0.9), true, false)
 	for cp in [[Vector3(-21.0, ar_y - 1.5, -16.0), 30.0, Vector3(1.2, 1.4, 1.2)], [Vector3(21.0, ar_y - 1.5, -14.0), -25.0, Vector3(1.2, 1.5, 1.2)]]:
-		_place_glb(ar, "basalt_cliff_pillar.glb", cp[0], cp[1], cp[2], false, false)
+		_place_glb(ar, "basalt_cliff_pillar.glb", cp[0], cp[1], cp[2], true, false)
 	_spawn_npc(ar, Vector3(0.0, ar_y + 0.1, 2.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Refinery Tech", Color(0.42, 0.26, 0.18, 0.65), "ignis", [Vector3(-4.0, 0.0, 0.0), Vector3(4.0, 0.0, 3.0)])
 	_spawn_npc(ar, Vector3(-4.2, ar_y + 0.1, 2.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Ore Clerk", Color(0.55, 0.34, 0.20, 0.62), "ignis", [], 90.0)
 	_spawn_npc(ar, Vector3(3.5, ar_y + 0.1, 5.2), FrontierNPC.Role.CANTINA_PATRON, "scout", "Foreman", Color(0.64, 0.32, 0.16, 0.66), "ignis", [], -25.0)
@@ -558,13 +558,13 @@ static func _build_outer_regions(root: Node3D, wrap_entries: Array[Dictionary]) 
 	cs_reg.add_child(shrine)
 	for a in 4:
 		var ang: float = a * TAU * 0.25 + 0.4
-		_place_glb(cs_reg, "basalt_cliff_pillar.glb", Vector3(cos(ang)*14.0, cs_y - 1.5, sin(ang)*14.0), rad_to_deg(ang), Vector3(0.7, 0.9, 0.7), false, false)
+		_place_glb(cs_reg, "basalt_cliff_pillar.glb", Vector3(cos(ang)*14.0, cs_y - 1.5, sin(ang)*14.0), rad_to_deg(ang), Vector3(0.7, 0.9, 0.7), true, false)
 
 	# 5. Cinder Rift Wreckage (-340, 320) & Sulfur Watch (260, 360)
 	var cc_xz: Vector2 = REGIONS["cinder_canyon"]["pos"]
 	var cc_y: float = sample_height(cc_xz.x, cc_xz.y)
 	var cc := _make_region(root, "Region_cinder_canyon", cc_xz, wrap_entries)
-	_place_glb(cc, "basalt_cliff_pillar.glb", Vector3(-12.0, cc_y - 1.0, -8.0), 40.0, Vector3(1.1, 1.3, 1.1), false, false)
+	_place_glb(cc, "basalt_cliff_pillar.glb", Vector3(-12.0, cc_y - 1.0, -8.0), 40.0, Vector3(1.1, 1.3, 1.1), true, false)
 	_spawn_npc(cc, Vector3(2.0, cc_y + 0.2, 2.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Ash Scavenger", Color(0.45, 0.20, 0.14, 0.68), "ignis")
 	var cc_rn := ResourceNode.new(); cc_rn.resource_type = "beskar"; cc_rn.position = Vector3(-4.0, cc_y, 5.0); cc.add_child(cc_rn)
 
@@ -620,3 +620,19 @@ static func _build_nature_cells(root: Node3D, wrap_entries: Array[Dictionary]) -
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mmi.extra_cull_margin = 0.0
 				cell.add_child(mmi)
+				var col_body := StaticBody3D.new()
+				col_body.name = "BasaltPillarsCol"
+				col_body.collision_layer = 1 << 0
+				col_body.collision_mask = 0
+				cell.add_child(col_body)
+				for i in xfs.size():
+					var xf: Transform3D = xfs[i]
+					var sx: float = xf.basis.x.length()
+					var sy: float = xf.basis.y.length()
+					var cs := CollisionShape3D.new()
+					var cy := CylinderShape3D.new()
+					cy.radius = 2.6 * sx
+					cy.height = 14.0 * sy
+					cs.shape = cy
+					cs.position = xf.origin + Vector3(0.0, 6.5 * sy, 0.0)
+					col_body.add_child(cs)

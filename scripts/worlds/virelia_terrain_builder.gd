@@ -477,7 +477,7 @@ static func _build_outer_regions(root: Node3D, wrap_entries: Array[Dictionary], 
 		lg.add_child(lake)
 	for a in 5:
 		var ang: float = a * TAU / 5.0
-		_place_glb(lg, "virelia_kyber_spire.glb", Vector3(cos(ang)*24.0, -0.8, sin(ang)*24.0), rad_to_deg(ang), Vector3(1.15, 1.35, 1.15), false, false)
+		_place_glb(lg, "virelia_kyber_spire.glb", Vector3(cos(ang)*24.0, -0.8, sin(ang)*24.0), rad_to_deg(ang), Vector3(1.15, 1.35, 1.15), true, false)
 
 	# 4. High Elder Monoliths (-30, -480)
 	var er_xz: Vector2 = REGIONS["elder_ruins"]["pos"]
@@ -546,3 +546,19 @@ static func _build_nature_cells(root: Node3D, wrap_entries: Array[Dictionary]) -
 				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mmi.extra_cull_margin = 0.0
 				cell.add_child(mmi)
+				var col_body := StaticBody3D.new()
+				col_body.name = "CanopyTreesCol"
+				col_body.collision_layer = 1 << 0
+				col_body.collision_mask = 0
+				cell.add_child(col_body)
+				for i in xfs.size():
+					var xf: Transform3D = xfs[i]
+					var sx: float = xf.basis.x.length()
+					var sy: float = xf.basis.y.length()
+					var cs := CollisionShape3D.new()
+					var cy := CylinderShape3D.new()
+					cy.radius = 0.95 * sx
+					cy.height = 10.0 * sy
+					cs.shape = cy
+					cs.position = xf.origin + Vector3(0.0, 5.0 * sy, 0.0)
+					col_body.add_child(cs)

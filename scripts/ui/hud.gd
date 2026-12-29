@@ -39,7 +39,6 @@ var _toast_timer: float = 0.0
 var _crosshair: Control
 var _crosshair_color: Color = Color(0.93, 0.90, 0.85, 0.78)
 var _hit_marker_timer: float = 0.0
-var _controls_drawer: PanelContainer
 var _pause_backdrop: ColorRect
 var _pause_panel: PanelContainer
 var _pause_settings: SettingsPanel
@@ -51,8 +50,12 @@ var _pause_code_lbl: Label
 var _revive_box: VBoxContainer
 var _revive_label: Label
 var _revive_bar: ProgressBar
-var _interact_row: HBoxContainer
+var _interact_banner: PanelContainer
 var _interact_lbl: Label
+var _hp_num_lbl: Label
+var _stam_num_lbl: Label
+var _last_hp_txt: String = ""
+var _last_stam_txt: String = ""
 var _chip_overlay: Control
 var _radar: Control
 var _range_lbl: Label
@@ -255,57 +258,132 @@ func _build_ui() -> void:
 	frame.add_theme_constant_override("separation", 12)
 	margin.add_child(frame)
 
-	# ---- TOP ROW (quiet unboxed location + session info) ----
+	# ---- TOP ROW: Hand-drawn Hero Vitals Plaque (top-left) + Status Pill & Holo-Radar (top-right) ----
 	var top_row := HBoxContainer.new()
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.add_theme_constant_override("separation", 12)
 	frame.add_child(top_row)
 
+	var vitals_plaque := PanelContainer.new()
+	vitals_plaque.name = "HeroVitalsPlaque"
+	vitals_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_plaque.custom_minimum_size = Vector2(332, 0)
+	FrontierTheme.apply_panel(vitals_plaque, true, 16, 12)
+	top_row.add_child(vitals_plaque)
+
+	var vp_h := HBoxContainer.new()
+	vp_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp_h.add_theme_constant_override("separation", 12)
+	vitals_plaque.add_child(vp_h)
+
+	var avatar := FrontierTheme.CrestAvatar.new("E")
+	avatar.custom_minimum_size = Vector2(44, 44)
+	avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vp_h.add_child(avatar)
+
+	var vp_v := VBoxContainer.new()
+	vp_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vp_v.add_theme_constant_override("separation", 5)
+	vp_h.add_child(vp_v)
+
+	var vp_head := HBoxContainer.new()
+	vp_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp_head.add_theme_constant_override("separation", 8)
+	vp_v.add_child(vp_head)
+
 	_loc_label = Label.new()
 	_loc_label.text = "Mos Vespera · Kessara"
+	_loc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_loc_label.add_theme_font_size_override("font_size", 13)
 	_loc_label.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	_loc_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	_loc_label.add_theme_constant_override("shadow_offset_y", 1)
-	top_row.add_child(_loc_label)
+	vp_head.add_child(_loc_label)
 
 	_cam_label = Label.new()
 	_cam_label.text = "1P" if (GameSettings == null or GameSettings.prefer_first_person) else "3P"
-	_cam_label.add_theme_font_size_override("font_size", 12)
-	_cam_label.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	_cam_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.70))
-	_cam_label.add_theme_constant_override("shadow_offset_y", 1)
-	top_row.add_child(_cam_label)
-
-	_fps_label = Label.new()
-	_fps_label.text = "60 fps"
-	_fps_label.add_theme_font_size_override("font_size", 12)
-	_fps_label.add_theme_color_override("font_color", COL_INK_MUTED)
-	_fps_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.70))
-	_fps_label.add_theme_constant_override("shadow_offset_y", 1)
-	top_row.add_child(_fps_label)
+	_cam_label.add_theme_font_size_override("font_size", 11)
+	_cam_label.add_theme_color_override("font_color", COL_ACCENT)
+	vp_head.add_child(_cam_label)
 
 	_lvl_label = Label.new()
 	_lvl_label.text = "Lvl 1 · Eng 1"
-	_lvl_label.add_theme_font_size_override("font_size", 12)
+	_lvl_label.add_theme_font_size_override("font_size", 11)
 	_lvl_label.add_theme_color_override("font_color", COL_ACCENT)
-	_lvl_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.70))
-	_lvl_label.add_theme_constant_override("shadow_offset_y", 1)
-	top_row.add_child(_lvl_label)
+	vp_v.add_child(_lvl_label)
+
+	var hp_row := HBoxContainer.new()
+	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_row.add_theme_constant_override("separation", 8)
+	vp_v.add_child(hp_row)
+	_hp_bar = _make_slim_bar(COL_HP, 196.0, 14.0, 120.0)
+	_hp_bar.name = "VitalityBar"
+	_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_row.add_child(_hp_bar)
+	_hp_num_lbl = Label.new()
+	_hp_num_lbl.text = "120"
+	_hp_num_lbl.custom_minimum_size = Vector2(36, 0)
+	_hp_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hp_num_lbl.add_theme_font_size_override("font_size", 11)
+	_hp_num_lbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+	hp_row.add_child(_hp_num_lbl)
+
+	var st_row := HBoxContainer.new()
+	st_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	st_row.add_theme_constant_override("separation", 8)
+	vp_v.add_child(st_row)
+	_stamina_bar = _make_slim_bar(COL_STAMINA, 196.0, 10.0, 100.0)
+	_stamina_bar.name = "StaminaBar"
+	_stamina_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	st_row.add_child(_stamina_bar)
+	_stam_num_lbl = Label.new()
+	_stam_num_lbl.text = "100"
+	_stam_num_lbl.custom_minimum_size = Vector2(36, 0)
+	_stam_num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stam_num_lbl.add_theme_font_size_override("font_size", 10)
+	_stam_num_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	st_row.add_child(_stam_num_lbl)
+
+	_fuel_bar = _make_slim_bar(COL_ACCENT, 236.0, 7.0, 100.0)
+	_fuel_bar.name = "JetpackBar"
+	_fuel_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fuel_bar.modulate.a = 0.0
+	_fuel_bar.visible = false
+	vp_v.add_child(_fuel_bar)
+
+	var top_spacer := Control.new()
+	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(top_spacer)
+
+	var top_right_v := VBoxContainer.new()
+	top_right_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_right_v.alignment = BoxContainer.ALIGNMENT_END
+	top_right_v.add_theme_constant_override("separation", 8)
+	top_row.add_child(top_right_v)
+
+	var status_pill := PanelContainer.new()
+	status_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	FrontierTheme.apply_panel(status_pill, false, 12, 6)
+	top_right_v.add_child(status_pill)
+
+	var sp_h := HBoxContainer.new()
+	sp_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sp_h.add_theme_constant_override("separation", 10)
+	status_pill.add_child(sp_h)
 
 	_room_label = Label.new()
 	_room_label.text = ""
 	_room_label.add_theme_font_size_override("font_size", 12)
 	_room_label.add_theme_color_override("font_color", COL_ACCENT)
 	_room_label.visible = false
-	top_row.add_child(_room_label)
+	sp_h.add_child(_room_label)
 
 	_bounty_lbl = Label.new()
 	_bounty_lbl.text = ""
-	_bounty_lbl.add_theme_font_size_override("font_size", 11)
+	_bounty_lbl.add_theme_font_size_override("font_size", 12)
 	_bounty_lbl.add_theme_color_override("font_color", COL_ACCENT)
 	_bounty_lbl.visible = false
-	top_row.add_child(_bounty_lbl)
+	sp_h.add_child(_bounty_lbl)
 
 	_heat_lbl = Label.new()
 	_heat_lbl.name = "ImperialHeatPips"
@@ -313,195 +391,127 @@ func _build_ui() -> void:
 	_heat_lbl.add_theme_font_size_override("font_size", 12)
 	_heat_lbl.add_theme_color_override("font_color", COL_HP)
 	_heat_lbl.visible = false
-	top_row.add_child(_heat_lbl)
+	sp_h.add_child(_heat_lbl)
 
-	var top_spacer := Control.new()
-	top_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_row.add_child(top_spacer)
+	_fps_label = Label.new()
+	_fps_label.text = "60 fps"
+	_fps_label.add_theme_font_size_override("font_size", 12)
+	_fps_label.add_theme_color_override("font_color", COL_INK_MUTED)
+	sp_h.add_child(_fps_label)
 
 	# Diegetic Holographic Minimap Radar (visible ONLY when Helmet has chip_minimap!)
 	_radar = Control.new()
 	_radar.name = "HoloRadar"
-	_radar.custom_minimum_size = Vector2(116, 116)
+	_radar.custom_minimum_size = Vector2(124, 124)
+	_radar.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_radar.visible = false
 	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_radar.draw.connect(_draw_radar)
-	top_row.add_child(_radar)
+	top_right_v.add_child(_radar)
 
-	# ---- MIDDLE ROW (toast + hidden-by-default Controls drawer on right) ----
-	var mid_row := HBoxContainer.new()
-	mid_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mid_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(mid_row)
+	# ---- MIDDLE SPACER (clean unobstructed playfield!) ----
+	var mid_spacer := Control.new()
+	mid_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mid_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(mid_spacer)
 
-	var mid_left := Control.new()
-	mid_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mid_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mid_row.add_child(mid_left)
-
-	_controls_drawer = PanelContainer.new()
-	_controls_drawer.name = "ControlsDrawer"
-	_controls_drawer.visible = false  # HIDDEN BY DEFAULT per user request!
-	_controls_drawer.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	FrontierTheme.apply_panel(_controls_drawer, false, 16, 12)
-	mid_row.add_child(_controls_drawer)
-
-	var cbox := VBoxContainer.new()
-	cbox.add_theme_constant_override("separation", 4)
-	_controls_drawer.add_child(cbox)
-
-	var ctitle := Label.new()
-	ctitle.text = "Controls"
-	ctitle.add_theme_font_size_override("font_size", 12)
-	ctitle.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	cbox.add_child(ctitle)
-
-	for row_data in [
-		["WASD", "Move"],
-		["Shift", "Sprint (uses stamina)"],
-		["Space", "Jump / Flip / Jetpack"],
-		["Ctrl", "Crouch / Drop"],
-		["C", "Slide / Evade"],
-		["G", "Grapple hook"],
-		["V", "1P / 3P camera"],
-		["1 / 2 / 3 / Q", "Saber / Blaster / Unarmed"],
-		["4 (Hold)", "Force telekinesis"],
-		["5 (Hold+Hit)", "Command droid target"],
-		["6", "Throw grenade"],
-		["Y (Hold)", "Helmet ability wheel"],
-		["R", "Ignite / stow blade"],
-		["LMB", "3-hit combo / Fire"],
-		["RMB", "Block / Deflect / ADS"],
-		["F", "Force push"],
-		["E", "Interact / Revive ally"],
-		["T", "Comms push-to-talk"],
-		["H", "Toggle this panel"],
-	]:
-		var r := HBoxContainer.new()
-		r.add_theme_constant_override("separation", 12)
-		var k := Label.new()
-		k.text = row_data[0]
-		k.custom_minimum_size = Vector2(68, 0)
-		k.add_theme_font_size_override("font_size", 11)
-		k.add_theme_color_override("font_color", COL_ACCENT)
-		var d := Label.new()
-		d.text = row_data[1]
-		d.add_theme_font_size_override("font_size", 11)
-		d.add_theme_color_override("font_color", COL_INK_MUTED)
-		r.add_child(k)
-		r.add_child(d)
-		cbox.add_child(r)
-
-	# ---- BOTTOM ROW (spread across full width, NOT crumbled in one corner!) ----
+	# ---- BOTTOM ROW: Centered prominent [E] Interact Banner + Framed Weapon Loadout Plaque (bottom-right) ----
 	var bot_row := HBoxContainer.new()
 	bot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	bot_row.add_theme_constant_override("separation", 24)
+	bot_row.add_theme_constant_override("separation", 18)
 	frame.add_child(bot_row)
 
-	# Bottom-Left: whisper-quiet [H] Controls keycap + contextual revive prompt
-	var bot_left := VBoxContainer.new()
-	bot_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bot_left.size_flags_vertical = Control.SIZE_SHRINK_END
-	bot_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_left.add_theme_constant_override("separation", 6)
-	bot_row.add_child(bot_left)
+	var bot_left_pad := Control.new()
+	bot_left_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot_left_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_row.add_child(bot_left_pad)
 
-	_revive_box = VBoxContainer.new()
-	_revive_box.visible = false
-	_revive_box.add_theme_constant_override("separation", 4)
-	bot_left.add_child(_revive_box)
-	_revive_label = Label.new()
-	_revive_label.text = "Hold E to revive"
-	_revive_label.add_theme_font_size_override("font_size", 12)
-	_revive_label.add_theme_color_override("font_color", COL_ACCENT)
-	_revive_box.add_child(_revive_label)
-	_revive_bar = _make_slim_bar(COL_ACCENT, 140.0, 4.0, 1.0)
-	_revive_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_revive_bar.value = 0.0
-	_revive_box.add_child(_revive_bar)
-
-	_interact_row = HBoxContainer.new()
-	_interact_row.visible = false
-	_interact_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_interact_row.add_theme_constant_override("separation", 8)
-	bot_left.add_child(_interact_row)
-	_interact_row.add_child(_make_keycap("E"))
-	_interact_lbl = Label.new()
-	_interact_lbl.text = "Fabrication workbench"
-	_interact_lbl.add_theme_font_size_override("font_size", 12)
-	_interact_lbl.add_theme_color_override("font_color", COL_ACCENT)
-	_interact_row.add_child(_interact_lbl)
-
-	var hint_row := HBoxContainer.new()
-	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_row.add_theme_constant_override("separation", 8)
-	bot_left.add_child(hint_row)
-	hint_row.add_child(_make_keycap("H"))
-	var hlbl := Label.new()
-	hlbl.text = "Controls"
-	hlbl.add_theme_font_size_override("font_size", 11)
-	hlbl.add_theme_color_override("font_color", COL_INK_MUTED)
-	hint_row.add_child(hlbl)
-	hint_row.add_child(_make_keycap("B"))
-	var blbl := Label.new()
-	blbl.text = "Studio"
-	blbl.add_theme_font_size_override("font_size", 11)
-	blbl.add_theme_color_override("font_color", COL_INK_MUTED)
-	hint_row.add_child(blbl)
-	hint_row.add_child(_make_keycap("Tab"))
-	var tlbl := Label.new()
-	tlbl.text = "Hero"
-	tlbl.add_theme_font_size_override("font_size", 11)
-	tlbl.add_theme_color_override("font_color", COL_INK_MUTED)
-	hint_row.add_child(tlbl)
-	hint_row.add_child(_make_keycap("M"))
-	var mlbl := Label.new()
-	mlbl.text = "Map"
-	mlbl.add_theme_font_size_override("font_size", 11)
-	mlbl.add_theme_color_override("font_color", COL_INK_MUTED)
-	hint_row.add_child(mlbl)
-
-	# Bottom-Center: unboxed slim instrument bars (Health, Stamina, contextual Jetpack)
 	var bot_center := VBoxContainer.new()
 	bot_center.size_flags_vertical = Control.SIZE_SHRINK_END
 	bot_center.alignment = BoxContainer.ALIGNMENT_END
 	bot_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_center.add_theme_constant_override("separation", 6)
+	bot_center.add_theme_constant_override("separation", 8)
 	bot_row.add_child(bot_center)
 
-	_hp_bar = _make_slim_bar(COL_HP, 224.0, 6.0, 120.0)
-	_hp_bar.name = "VitalityBar"
-	bot_center.add_child(_hp_bar)
+	_revive_box = VBoxContainer.new()
+	_revive_box.visible = false
+	_revive_box.add_theme_constant_override("separation", 4)
+	bot_center.add_child(_revive_box)
+	_revive_label = Label.new()
+	_revive_label.text = "Hold E to revive"
+	_revive_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_revive_label.add_theme_font_size_override("font_size", 14)
+	_revive_label.add_theme_color_override("font_color", COL_ACCENT)
+	_revive_box.add_child(_revive_label)
+	_revive_bar = _make_slim_bar(COL_ACCENT, 220.0, 8.0, 1.0)
+	_revive_bar.value = 0.0
+	_revive_box.add_child(_revive_bar)
 
-	_stamina_bar = _make_slim_bar(COL_STAMINA, 184.0, 4.0, 100.0)
-	_stamina_bar.name = "StaminaBar"
-	bot_center.add_child(_stamina_bar)
+	# Prominent, unmissable yellow-orange accented [E] Interact Banner!
+	_interact_banner = PanelContainer.new()
+	_interact_banner.name = "InteractPromptBanner"
+	_interact_banner.visible = false
+	_interact_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interact_banner.add_theme_stylebox_override("panel", FrontierTheme.panel_style(true, 18, 10, Color(0.085, 0.095, 0.130, 0.96)))
+	bot_center.add_child(_interact_banner)
 
-	_fuel_bar = _make_slim_bar(COL_ACCENT, 120.0, 4.0, 100.0)
-	_fuel_bar.name = "JetpackBar"
-	_fuel_bar.modulate.a = 0.0  # Contextual: hidden when full!
-	_fuel_bar.visible = false
-	bot_center.add_child(_fuel_bar)
+	var i_row := HBoxContainer.new()
+	i_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	i_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	i_row.add_theme_constant_override("separation", 12)
+	_interact_banner.add_child(i_row)
+
+	var e_key := Label.new()
+	e_key.text = "E"
+	e_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	e_key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	e_key.custom_minimum_size = Vector2(32, 30)
+	e_key.add_theme_font_size_override("font_size", 15)
+	e_key.add_theme_color_override("font_color", FrontierTheme.COL_INK_DARK)
+	var e_sb := StyleBoxFlat.new()
+	e_sb.bg_color = Color(1.0, 0.74, 0.16, 1.0)
+	e_sb.border_color = Color(1.0, 0.92, 0.62, 1.0)
+	e_sb.set_border_width_all(2)
+	e_sb.set_corner_radius_all(4)
+	e_key.add_theme_stylebox_override("normal", e_sb)
+	i_row.add_child(e_key)
+
+	_interact_lbl = Label.new()
+	_interact_lbl.text = "Interact"
+	_interact_lbl.add_theme_font_size_override("font_size", 16)
+	_interact_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42, 1.0))
+	i_row.add_child(_interact_lbl)
 
 	_build_bar = Label.new()
 	_build_bar.name = "GridBuildStrip"
 	_build_bar.visible = false
 	_build_bar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_build_bar.add_theme_font_size_override("font_size", 11)
+	_build_bar.add_theme_font_size_override("font_size", 12)
 	_build_bar.add_theme_color_override("font_color", COL_ACCENT)
 	_build_bar.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	_build_bar.add_theme_constant_override("shadow_offset_y", 1)
 	bot_center.add_child(_build_bar)
 
-	# Bottom-Right: quiet unboxed weapon readout + hairline keycaps
+	var bot_right_wrap := VBoxContainer.new()
+	bot_right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bot_right_wrap.size_flags_vertical = Control.SIZE_SHRINK_END
+	bot_right_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_right_wrap.alignment = BoxContainer.ALIGNMENT_END
+	bot_row.add_child(bot_right_wrap)
+
+	var loadout_plaque := PanelContainer.new()
+	loadout_plaque.name = "WeaponLoadoutPlaque"
+	loadout_plaque.size_flags_horizontal = Control.SIZE_SHRINK_END
+	loadout_plaque.custom_minimum_size = Vector2(268, 0)
+	loadout_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	FrontierTheme.apply_panel(loadout_plaque, true, 16, 12)
+	bot_right_wrap.add_child(loadout_plaque)
+
 	var bot_right := VBoxContainer.new()
-	bot_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bot_right.size_flags_vertical = Control.SIZE_SHRINK_END
 	bot_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bot_right.add_theme_constant_override("separation", 4)
-	bot_row.add_child(bot_right)
+	bot_right.add_theme_constant_override("separation", 5)
+	loadout_plaque.add_child(bot_right)
 
 	var w_top := HBoxContainer.new()
 	w_top.alignment = BoxContainer.ALIGNMENT_END
@@ -512,10 +522,9 @@ func _build_ui() -> void:
 	_weapon_label = Label.new()
 	_weapon_label.text = "Lightsaber"
 	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_weapon_label.add_theme_font_size_override("font_size", 15)
+	_weapon_label.add_theme_font_override("font", FrontierTheme.make_title_font())
+	_weapon_label.add_theme_font_size_override("font_size", 19)
 	_weapon_label.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	_weapon_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	_weapon_label.add_theme_constant_override("shadow_offset_y", 1)
 	w_top.add_child(_weapon_label)
 
 	var w_sub := HBoxContainer.new()
@@ -527,21 +536,29 @@ func _build_ui() -> void:
 	_weapon_state_label = Label.new()
 	_weapon_state_label.text = "Ignited · Guard ready"
 	_weapon_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_weapon_state_label.add_theme_font_size_override("font_size", 11)
-	_weapon_state_label.add_theme_color_override("font_color", COL_INK_PRIMARY)
-	_weapon_state_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.72))
-	_weapon_state_label.add_theme_constant_override("shadow_offset_y", 1)
+	_weapon_state_label.add_theme_font_size_override("font_size", 12)
+	_weapon_state_label.add_theme_color_override("font_color", COL_INK_MUTED)
 	w_sub.add_child(_weapon_state_label)
+
 	_grenade_lbl = Label.new()
 	_grenade_lbl.name = "GrenadeStatusLabel"
 	_grenade_lbl.text = "· [6] Thermal x3"
-	_grenade_lbl.add_theme_font_size_override("font_size", 11)
+	_grenade_lbl.add_theme_font_size_override("font_size", 12)
 	_grenade_lbl.add_theme_color_override("font_color", COL_ACCENT)
-	_grenade_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.72))
-	_grenade_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	w_sub.add_child(_grenade_lbl)
-	w_sub.add_child(_make_keycap("R"))
-	w_sub.add_child(_make_keycap("Q"))
+
+	var key_strip := HBoxContainer.new()
+	key_strip.alignment = BoxContainer.ALIGNMENT_END
+	key_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	key_strip.add_theme_constant_override("separation", 6)
+	bot_right.add_child(key_strip)
+	for pair in [["U", "Wheel"], ["B", "Studio"], ["Tab", "Hero"], ["M", "Map"]]:
+		key_strip.add_child(_make_keycap(pair[0]))
+		var kl := Label.new()
+		kl.text = pair[1]
+		kl.add_theme_font_size_override("font_size", 10)
+		kl.add_theme_color_override("font_color", COL_INK_MUTED)
+		key_strip.add_child(kl)
 
 	# Center Dynamic Crosshair
 	_crosshair = Control.new()
@@ -581,10 +598,9 @@ func _build_ui() -> void:
 	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_toast_label)
 
-	# Escape Pause Overlay
-	_pause_backdrop = ColorRect.new()
-	_pause_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pause_backdrop.color = Color(0.04, 0.038, 0.035, 0.55)
+	# Escape Pause Overlay (bigger, darker blurred backdrop, NO Quit button, full-screen Settings!)
+	_pause_backdrop = FrontierTheme.make_blur_backdrop(Color(0.015, 0.024, 0.044, 0.84), 3.4)
+	_pause_backdrop.name = "GroundPauseMenu"
 	_pause_backdrop.visible = false
 	_root.add_child(_pause_backdrop)
 
@@ -594,20 +610,22 @@ func _build_ui() -> void:
 	_pause_backdrop.add_child(pcenter)
 
 	_pause_panel = PanelContainer.new()
-	FrontierTheme.apply_panel(_pause_panel, true, 24, 20)
+	_pause_panel.custom_minimum_size = Vector2(440, 0)
+	FrontierTheme.apply_panel(_pause_panel, true, 32, 26)
 	pcenter.add_child(_pause_panel)
 
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 8)
+	pv.add_theme_constant_override("separation", 12)
 	_pause_panel.add_child(pv)
 
 	var ptitle := Label.new()
 	ptitle.text = "Paused"
 	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ptitle.add_theme_font_size_override("font_size", 18)
+	ptitle.add_theme_font_override("font", FrontierTheme.make_title_font())
+	ptitle.add_theme_font_size_override("font_size", 26)
 	ptitle.add_theme_color_override("font_color", COL_INK_PRIMARY)
 	pv.add_child(ptitle)
-	pv.add_child(FrontierTheme.make_ornate_divider())
+	pv.add_child(FrontierTheme.make_ornate_divider(FrontierTheme.COL_BRASS, true))
 
 	_pause_code_row = HBoxContainer.new()
 	_pause_code_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -616,19 +634,24 @@ func _build_ui() -> void:
 	pv.add_child(_pause_code_row)
 	_pause_code_lbl = Label.new()
 	_pause_code_lbl.text = "Invite code: —"
-	_pause_code_lbl.add_theme_font_size_override("font_size", 12)
+	_pause_code_lbl.add_theme_font_size_override("font_size", 13)
 	_pause_code_lbl.add_theme_color_override("font_color", COL_ACCENT)
 	_pause_code_row.add_child(_pause_code_lbl)
 	var copy_btn := Button.new()
 	copy_btn.text = "Copy"
+	FrontierTheme.apply_button(copy_btn, false, 12, 5)
 	copy_btn.pressed.connect(_on_copy_invite)
 	_pause_code_row.add_child(copy_btn)
 
 	_pause_resume_btn = _make_menu_btn("Resume")
+	_pause_resume_btn.custom_minimum_size = Vector2(360, 44)
+	_pause_resume_btn.add_theme_font_size_override("font_size", 15)
 	_pause_resume_btn.pressed.connect(_on_resume)
 	pv.add_child(_pause_resume_btn)
 
 	var settings_btn := _make_menu_btn("Settings")
+	settings_btn.custom_minimum_size = Vector2(360, 44)
+	settings_btn.add_theme_font_size_override("font_size", 15)
 	settings_btn.pressed.connect(func() -> void:
 		_pause_panel.visible = false
 		_pause_settings.sync_from_settings()
@@ -637,12 +660,16 @@ func _build_ui() -> void:
 	pv.add_child(settings_btn)
 
 	var reset_btn := _make_menu_btn("Reset character")
+	reset_btn.custom_minimum_size = Vector2(360, 44)
+	reset_btn.add_theme_font_size_override("font_size", 15)
 	reset_btn.pressed.connect(func() -> void:
 		_set_paused(false)
 		reset_character_requested.emit())
 	pv.add_child(reset_btn)
 
 	_pause_dev_btn = _make_menu_btn("Developer tools [F9]")
+	_pause_dev_btn.custom_minimum_size = Vector2(360, 44)
+	_pause_dev_btn.add_theme_font_size_override("font_size", 15)
 	_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 	_pause_dev_btn.pressed.connect(func() -> void:
 		_pause_panel.visible = false
@@ -650,16 +677,25 @@ func _build_ui() -> void:
 	pv.add_child(_pause_dev_btn)
 
 	var menu_btn := _make_menu_btn("Main menu")
+	menu_btn.custom_minimum_size = Vector2(360, 44)
+	menu_btn.add_theme_font_size_override("font_size", 15)
 	menu_btn.pressed.connect(_on_main_menu)
 	pv.add_child(menu_btn)
 
-	var quit_btn := _make_menu_btn("Quit")
-	quit_btn.pressed.connect(_on_quit)
-	pv.add_child(quit_btn)
+	var s_margin := MarginContainer.new()
+	s_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	s_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	s_margin.add_theme_constant_override("margin_left", 36)
+	s_margin.add_theme_constant_override("margin_right", 36)
+	s_margin.add_theme_constant_override("margin_top", 28)
+	s_margin.add_theme_constant_override("margin_bottom", 28)
+	_pause_backdrop.add_child(s_margin)
 
 	_pause_settings = SettingsPanel.new()
 	_pause_settings.name = "GroundSettingsPanel"
 	_pause_settings.visible = false
+	_pause_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_settings.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_pause_settings.closed.connect(func() -> void:
 		_pause_settings.visible = false
 		_pause_panel.visible = true
@@ -667,7 +703,7 @@ func _build_ui() -> void:
 			_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 		if _pause_resume_btn != null:
 			_pause_resume_btn.grab_focus())
-	pcenter.add_child(_pause_settings)
+	s_margin.add_child(_pause_settings)
 
 	_dev_panel = _build_dev_panel()
 	pcenter.add_child(_dev_panel)
@@ -779,10 +815,8 @@ func _build_dev_panel() -> PanelContainer:
 
 
 func _build_character_sheet() -> void:
-	_sheet_backdrop = ColorRect.new()
+	_sheet_backdrop = FrontierTheme.make_blur_backdrop(Color(0.015, 0.024, 0.044, 0.84), 3.4)
 	_sheet_backdrop.name = "CharacterSheet"
-	_sheet_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_sheet_backdrop.color = Color(0.04, 0.038, 0.035, 0.62)
 	_sheet_backdrop.visible = false
 	_root.add_child(_sheet_backdrop)
 
@@ -963,9 +997,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_dev_panel.visible = true
 			get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed("toggle_hints"):
-		_controls_drawer.visible = not _controls_drawer.visible
-	elif event.is_action_pressed("helmet_wheel") and not event.is_echo() and not _paused and not _sheet_open:
+	if event.is_action_pressed("helmet_wheel") and not event.is_echo() and not _paused and not _sheet_open:
 		if _hero_ref != null and _hero_ref.studio_open:
 			return
 		_open_helmet_wheel()
@@ -1265,10 +1297,20 @@ func _on_vitals(hp: float, max_hp: float, stam: float, max_stam: float, fuel: fl
 		_hp_bar.max_value = max_hp
 	if absf(_hp_bar.value - hp) > 0.05:
 		_hp_bar.value = hp
+	if _hp_num_lbl != null:
+		var htxt: String = "%d" % int(ceilf(hp))
+		if htxt != _last_hp_txt:
+			_last_hp_txt = htxt
+			_hp_num_lbl.text = htxt
 	if absf(_stamina_bar.max_value - max_stam) > 0.05:
 		_stamina_bar.max_value = max_stam
 	if absf(_stamina_bar.value - stam) > 0.05:
 		_stamina_bar.value = stam
+	if _stam_num_lbl != null:
+		var stxt: String = "%d" % int(ceilf(stam))
+		if stxt != _last_stam_txt:
+			_last_stam_txt = stxt
+			_stam_num_lbl.text = stxt
 	if absf(_fuel_bar.max_value - max_fuel) > 0.05:
 		_fuel_bar.max_value = max_fuel
 	if absf(_fuel_bar.value - fuel) > 0.05:
@@ -1504,8 +1546,8 @@ func _on_armor_gadgets_changed(gadgets: PackedStringArray) -> void:
 
 
 func _on_interact_prompt(show: bool, prompt_text: String) -> void:
-	if _interact_row != null:
-		_interact_row.visible = show
+	if _interact_banner != null:
+		_interact_banner.visible = show
 	if _interact_lbl != null and prompt_text != "":
 		_interact_lbl.text = prompt_text
 

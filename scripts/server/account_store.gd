@@ -229,6 +229,31 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 	return {"ok": true, "hero": hero.duplicate(true), "heroes": heroes.duplicate(true), "error": ""}
 
 
+func update_hero_profile(username: String, hero_id: String, new_name: String, new_appearance: Dictionary) -> Dictionary:
+	var clean_user: String = username.strip_edges().to_lower()
+	var accounts: Dictionary = _data["accounts"]
+	if not accounts.has(clean_user):
+		return {"ok": false, "error": "Account not found"}
+	var clean_name: String = new_name.strip_edges()
+	if clean_name.length() < 2 or clean_name.length() > 24:
+		return {"ok": false, "error": "Hero name must be 2–24 characters"}
+	var acc: Dictionary = accounts[clean_user]
+	var heroes: Array = acc.get("heroes", [])
+	for i in heroes.size():
+		var h: Dictionary = heroes[i]
+		if str(h.get("hero_id", "")) == hero_id:
+			h["name"] = clean_name
+			if not new_appearance.is_empty():
+				var cleaned_app: Dictionary = HeroAppearance.sanitize(new_appearance, str(h.get("kyber_id", "cobalt")))
+				h["appearance"] = cleaned_app
+				h["kyber_id"] = str(cleaned_app["kyber_id"])
+			heroes[i] = h
+			acc["heroes"] = heroes
+			save_db()
+			return {"ok": true, "hero": h.duplicate(true), "heroes": heroes.duplicate(true), "error": ""}
+	return {"ok": false, "error": "Hero not found"}
+
+
 func save_hero_progress(username: String, hero_id: String, delta: Dictionary) -> bool:
 	var clean_user: String = username.strip_edges().to_lower()
 	var accounts: Dictionary = _data["accounts"]

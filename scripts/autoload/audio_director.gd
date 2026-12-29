@@ -31,15 +31,26 @@ const SFX_PATHS: Dictionary[String, String] = {
 	"ship_explosion": "res://assets/audio/ship_explosion.wav",
 	"sfoil_actuate": "res://assets/audio/sfoil_actuate.wav",
 	"hyperspace_jump": "res://assets/audio/hyperspace_jump.ogg",
+	"music_main_menu": "res://assets/audio/music_main_menu.ogg",
+	"music_kessara": "res://assets/audio/music_kessara.ogg",
+	"music_ignis": "res://assets/audio/music_ignis.ogg",
+	"music_virelia": "res://assets/audio/music_virelia.ogg",
+	"music_space": "res://assets/audio/music_space.ogg",
 }
 
 var _cache: Dictionary[String, AudioStream] = {}
 var _pool_2d: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
 var _ambience_player: AudioStreamPlayer
+var _music_a: AudioStreamPlayer
+var _music_b: AudioStreamPlayer
+var _music_active_a: bool = true
+var _current_music_key: String = ""
+var _music_fade_tw: Tween
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	for i in 12:
 		var p := AudioStreamPlayer.new()
 		p.bus = &"SFX"
@@ -52,6 +63,16 @@ func _ready() -> void:
 	_ambience_player.volume_db = -6.0
 	add_child(_ambience_player)
 
+	_music_a = AudioStreamPlayer.new()
+	_music_a.bus = &"Music"
+	_music_a.volume_db = -40.0
+	add_child(_music_a)
+
+	_music_b = AudioStreamPlayer.new()
+	_music_b.bus = &"Music"
+	_music_b.volume_db = -40.0
+	add_child(_music_b)
+
 
 func get_stream(key: String) -> AudioStream:
 	if _cache.has(key):
@@ -63,7 +84,7 @@ func get_stream(key: String) -> AudioStream:
 		return null
 	var stream := load(path) as AudioStream
 	if stream != null:
-		if key.ends_with("_loop") or key == "mos_vespera_ambience" or key == "cantina_groove":
+		if key.ends_with("_loop") or key == "mos_vespera_ambience" or key == "cantina_groove" or key.begins_with("music_"):
 			if stream is AudioStreamOggVorbis:
 				(stream as AudioStreamOggVorbis).loop = true
 		elif stream is AudioStreamWAV:
@@ -111,6 +132,50 @@ func play_ambience(key: String, volume_db: float = -7.0) -> void:
 	_ambience_player.stream = stream
 	_ambience_player.volume_db = volume_db
 	_ambience_player.play()
+
+
+func play_music(key: String, fade_sec: float = 1.4, volume_db: float = -7.0) -> void:
+	if key == "" or key == _current_music_key:
+		return
+	var stream: AudioStream = get_stream(key)
+	if stream == null or _music_a == null or _music_b == null:
+		return
+	_current_music_key = key
+	if DisplayServer.get_name().begins_with("headless"):
+		return
+	var incoming: AudioStreamPlayer = _music_b if _music_active_a else _music_a
+	var outgoing: AudioStreamPlayer = _music_a if _music_active_a else _music_b
+	_music_active_a = not _music_active_a
+	incoming.stream = stream
+	incoming.volume_db = -42.0
+	incoming.play()
+	if _music_fade_tw != null and _music_fade_tw.is_valid():
+		_music_fade_tw.kill()
+	_music_fade_tw = create_tween().set_parallel(true)
+	_music_fade_tw.tween_property(incoming, "volume_db", volume_db, maxf(0.1, fade_sec))
+	if outgoing.playing:
+		_music_fade_tw.tween_property(outgoing, "volume_db", -42.0, maxf(0.1, fade_sec))
+		_music_fade_tw.chain().tween_callback(outgoing.stop)
+
+
+func stop_music(fade_sec: float = 0.8) -> void:
+	_current_music_key = ""
+	if _music_fade_tw != null and _music_fade_tw.is_valid():
+		_music_fade_tw.kill()
+	if _music_a == null or _music_b == null:
+		return
+	_music_fade_tw = create_tween().set_parallel(true)
+	if _music_a.playing:
+		_music_fade_tw.tween_property(_music_a, "volume_db", -42.0, maxf(0.05, fade_sec))
+	if _music_b.playing:
+		_music_fade_tw.tween_property(_music_b, "volume_db", -42.0, maxf(0.05, fade_sec))
+	_music_fade_tw.chain().tween_callback(func() -> void:
+		_music_a.stop()
+		_music_b.stop())
+
+
+func get_current_music_key() -> String:
+	return _current_music_key
 
 
 func set_bus_volume_linear(bus_name: StringName, value_0_to_1: float) -> void:

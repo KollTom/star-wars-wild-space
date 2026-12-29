@@ -529,12 +529,11 @@ static func _build_nature_and_biomes(parent: Node3D, pbr_builder: Callable, wrap
 		var cell: Dictionary = cells[gi.y * NATURE_CELLS_PER_AXIS + gi.x]
 		var orig: Vector3 = cell["origin"]
 		(cell["boulders"] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)).scaled(Vector3(sc, sc * 0.72, sc * 0.9)), Vector3(rx - orig.x, gy + sc * 0.25, rz - orig.z)))
-		if sc >= 1.5:
-			var cs := CollisionShape3D.new()
-			var sp := SphereShape3D.new()
-			sp.radius = 0.85 * sc
-			cs.shape = sp; cs.position = Vector3(rx - orig.x, gy + sc * 0.25, rz - orig.z)
-			(cell["col"] as StaticBody3D).add_child(cs)
+		var cs := CollisionShape3D.new()
+		var sp := SphereShape3D.new()
+		sp.radius = 0.85 * sc
+		cs.shape = sp; cs.position = Vector3(rx - orig.x, gy + sc * 0.25, rz - orig.z)
+		(cell["col"] as StaticBody3D).add_child(cs)
 
 	# Dense stylized desert scrub bushes & agave rosettes filling open terrain!
 	for i in 320:
@@ -576,6 +575,11 @@ static func _build_nature_and_biomes(parent: Node3D, pbr_builder: Callable, wrap
 				var ccell: Dictionary = cells[cgi.y * NATURE_CELLS_PER_AXIS + cgi.x]
 				var corig: Vector3 = ccell["origin"]
 				(ccell["cairns"] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP, rng.randf_range(0, TAU)), Vector3(cxp - corig.x, gy + side.y, rp.y - corig.z)))
+				var ccs := CollisionShape3D.new()
+				var cbx := BoxShape3D.new()
+				cbx.size = Vector3(0.75, 1.4, 0.75)
+				ccs.shape = cbx; ccs.position = Vector3(cxp - corig.x, gy + side.y, rp.y - corig.z)
+				(ccell["col"] as StaticBody3D).add_child(ccs)
 
 	# Shared meshes across all 16 cells (minimum memory, fast MultiMesh batching!)
 	var trunk_mat := StandardMaterial3D.new()

@@ -496,10 +496,8 @@ func _build_radar_world() -> void:
 
 
 func _build_pause_menu() -> void:
-	_pause_backdrop = ColorRect.new()
+	_pause_backdrop = FrontierTheme.make_blur_backdrop(Color(0.015, 0.024, 0.044, 0.84), 3.4)
 	_pause_backdrop.name = "FlightPauseMenu"
-	_pause_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pause_backdrop.color = Color(0.035, 0.036, 0.042, 0.62)
 	_pause_backdrop.visible = false
 	_root.add_child(_pause_backdrop)
 
@@ -509,26 +507,32 @@ func _build_pause_menu() -> void:
 	_pause_backdrop.add_child(pcenter)
 
 	_pause_panel = PanelContainer.new()
-	FrontierTheme.apply_panel(_pause_panel, true, 24, 20)
+	_pause_panel.custom_minimum_size = Vector2(440, 0)
+	FrontierTheme.apply_panel(_pause_panel, true, 32, 26)
 	pcenter.add_child(_pause_panel)
 
 	var pv := VBoxContainer.new()
-	pv.add_theme_constant_override("separation", 8)
+	pv.add_theme_constant_override("separation", 12)
 	_pause_panel.add_child(pv)
 
 	var ptitle := Label.new()
 	ptitle.text = "Paused — Flight"
 	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ptitle.add_theme_font_size_override("font_size", 18)
+	ptitle.add_theme_font_override("font", FrontierTheme.make_title_font())
+	ptitle.add_theme_font_size_override("font_size", 26)
 	ptitle.add_theme_color_override("font_color", COL_INK)
 	pv.add_child(ptitle)
-	pv.add_child(FrontierTheme.make_ornate_divider())
+	pv.add_child(FrontierTheme.make_ornate_divider(FrontierTheme.COL_BRASS, true))
 
 	_pause_resume_btn = _make_menu_btn("Resume flight")
+	_pause_resume_btn.custom_minimum_size = Vector2(360, 44)
+	_pause_resume_btn.add_theme_font_size_override("font_size", 15)
 	_pause_resume_btn.pressed.connect(func() -> void: _set_paused(false))
 	pv.add_child(_pause_resume_btn)
 
 	var settings_btn := _make_menu_btn("Settings")
+	settings_btn.custom_minimum_size = Vector2(360, 44)
+	settings_btn.add_theme_font_size_override("font_size", 15)
 	settings_btn.pressed.connect(func() -> void:
 		_pause_panel.visible = false
 		_pause_settings.sync_from_settings()
@@ -537,12 +541,16 @@ func _build_pause_menu() -> void:
 	pv.add_child(settings_btn)
 
 	var reset_btn := _make_menu_btn("Reset character")
+	reset_btn.custom_minimum_size = Vector2(360, 44)
+	reset_btn.add_theme_font_size_override("font_size", 15)
 	reset_btn.pressed.connect(func() -> void:
 		_set_paused(false)
 		reset_character_requested.emit())
 	pv.add_child(reset_btn)
 
 	_pause_dev_btn = _make_menu_btn("Developer tools [F9]")
+	_pause_dev_btn.custom_minimum_size = Vector2(360, 44)
+	_pause_dev_btn.add_theme_font_size_override("font_size", 15)
 	_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 	_pause_dev_btn.pressed.connect(func() -> void:
 		_pause_panel.visible = false
@@ -550,18 +558,27 @@ func _build_pause_menu() -> void:
 	pv.add_child(_pause_dev_btn)
 
 	var menu_btn := _make_menu_btn("Main menu")
+	menu_btn.custom_minimum_size = Vector2(360, 44)
+	menu_btn.add_theme_font_size_override("font_size", 15)
 	menu_btn.pressed.connect(func() -> void:
 		_set_paused(false)
 		main_menu_requested.emit())
 	pv.add_child(menu_btn)
 
-	var quit_btn := _make_menu_btn("Quit")
-	quit_btn.pressed.connect(func() -> void: get_tree().quit())
-	pv.add_child(quit_btn)
+	var s_margin := MarginContainer.new()
+	s_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	s_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	s_margin.add_theme_constant_override("margin_left", 36)
+	s_margin.add_theme_constant_override("margin_right", 36)
+	s_margin.add_theme_constant_override("margin_top", 28)
+	s_margin.add_theme_constant_override("margin_bottom", 28)
+	_pause_backdrop.add_child(s_margin)
 
 	_pause_settings = SettingsPanel.new()
 	_pause_settings.name = "FlightSettingsPanel"
 	_pause_settings.visible = false
+	_pause_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pause_settings.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_pause_settings.closed.connect(func() -> void:
 		_pause_settings.visible = false
 		_pause_panel.visible = true
@@ -569,7 +586,7 @@ func _build_pause_menu() -> void:
 			_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
 		if _pause_resume_btn != null:
 			_pause_resume_btn.grab_focus())
-	pcenter.add_child(_pause_settings)
+	s_margin.add_child(_pause_settings)
 
 	_dev_panel = PanelContainer.new()
 	_dev_panel.visible = false

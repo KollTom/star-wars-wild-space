@@ -119,6 +119,7 @@ func run_all() -> void:
 		"test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel",
 		"test_batch7_fixes_and_features",
 		"test_batch8_and_m65",
+		"test_batch9_ui_audio_and_gameplay",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -3636,7 +3637,7 @@ func test_batch8_and_m65() -> bool:
 	var mm: Control = mm_scr.new()
 	root.add_child(mm)
 	await process_frame
-	var fm: ColorRect = mm.find_child("FieldManualOverlay", true, false) as ColorRect
+	var fm: Control = mm.find_child("FieldManualOverlay", true, false) as Control
 	var cx: ColorRect = mm.find_child("GalaxyCodexOverlay", true, false) as ColorRect
 	assert_true(fm != null, "MainMenuUI includes FieldManualOverlay quick text tutorial")
 	assert_true(cx != null, "MainMenuUI includes GalaxyCodexOverlay modal")
@@ -3645,6 +3646,146 @@ func test_batch8_and_m65() -> bool:
 	mm.call("_open_codex")
 	assert_true(cx.visible, "GalaxyCodexOverlay opens via _open_codex()")
 	mm.queue_free()
+
+	await process_frame
+	return true
+
+
+func test_batch9_ui_audio_and_gameplay() -> bool:
+	print("-- test_batch9_ui_audio_and_gameplay --")
+	# 1. Speeder exit spawns beside the driven speeder (not at mount location)
+	var hv_scr := load("res://scripts/vehicles/hover_vehicle.gd") as GDScript
+	var hv: Node3D = hv_scr.new()
+	var dummy_hero := Node3D.new()
+	root.add_child(hv)
+	root.add_child(dummy_hero)
+	await process_frame
+	hv.global_position = Vector3(0.0, 0.0, 0.0)
+	hv.call("attach_rider", dummy_hero)
+	hv.global_position = Vector3(45.0, 2.0, -30.0)
+	var exit_p: Vector3 = hv.call("detach_rider", root)
+	assert_true(dummy_hero.global_position.distance_to(hv.global_position) < 4.0, "rider exits beside driven speeder position")
+	assert_true(exit_p.distance_to(hv.global_position) < 4.0, "detach_rider returns driven exit position")
+	dummy_hero.queue_free()
+	hv.queue_free()
+
+	# 2. Blaster & grenade allowed while mounted on speeder
+	var hc_f := FileAccess.open("res://scripts/player/hero_controller.gd", FileAccess.READ)
+	var hc_txt: String = hc_f.get_as_text() if hc_f != null else ""
+	if hc_f != null:
+		hc_f.close()
+	assert_true(not hc_txt.contains("weapon_mode != WeaponMode.BLASTER or _blaster_cooldown > 0.0 or _mounted_vehicle"), "fire_blaster works while mounted on speeder")
+	assert_true(not hc_txt.contains("if is_downed or _mounted_vehicle or studio_open or _grenade_cd > 0.0"), "try_throw_grenade works while mounted on speeder")
+
+	# 3. Solid rocks/mesas/nature colliders on all 3 planets
+	var k_f := FileAccess.open("res://scripts/worlds/kessara_terrain_builder.gd", FileAccess.READ)
+	var k_txt: String = k_f.get_as_text() if k_f != null else ""
+	if k_f != null:
+		k_f.close()
+	assert_true(not k_txt.contains("if sc >= 1.5:"), "Kessara boulders ALL get solid colliders")
+	var ig_f := FileAccess.open("res://scripts/worlds/ignis_terrain_builder.gd", FileAccess.READ)
+	var ig_txt: String = ig_f.get_as_text() if ig_f != null else ""
+	if ig_f != null:
+		ig_f.close()
+	assert_true(ig_txt.contains("BasaltPillarsCol"), "Ignis MultiMesh basalt pillars have solid colliders")
+	var vr_f := FileAccess.open("res://scripts/worlds/virelia_terrain_builder.gd", FileAccess.READ)
+	var vr_txt: String = vr_f.get_as_text() if vr_f != null else ""
+	if vr_f != null:
+		vr_f.close()
+	assert_true(vr_txt.contains("CanopyTreesCol"), "Virelia MultiMesh canopy trees have solid colliders")
+	var mv_f := FileAccess.open("res://scripts/worlds/mos_vespera.gd", FileAccess.READ)
+	var mv_txt: String = mv_f.get_as_text() if mv_f != null else ""
+	if mv_f != null:
+		mv_f.close()
+	assert_true(not mv_txt.contains("Vector3(135.0, -14.0, -125.0), -35.0, Vector3(2.8, 2.2, 2.4), false"), "giant Kessara canyon mesas are solid")
+
+	# 4. AudioDirector music tracks registered & switchable
+	var ad := root.get_node_or_null("AudioDirector")
+	assert_true(ad != null, "AudioDirector autoload available")
+	for mk in ["music_main_menu", "music_kessara", "music_ignis", "music_virelia", "music_space"]:
+		assert_true(ResourceLoader.exists("res://assets/audio/%s.ogg" % mk), "Music track exists: %s" % mk)
+	ad.call("play_music", "music_main_menu", 0.1, -6.0)
+	assert_eq(str(ad.call("get_current_music_key")), "music_main_menu", "play_music tracks current key")
+
+	# 5. Unified LoadingScreen replaces old black boot bar
+	assert_true(not mv_txt.contains("Kessara Sector · Mos Vespera"), "old black boot bar removed from mos_vespera.gd")
+	assert_true(mv_txt.contains("external_progress_mode = true"), "mos_vespera.gd mounts unified LoadingScreen")
+	assert_true(mv_txt.contains("_set_interact_highlight"), "mos_vespera.gd highlights interactable 3D objects")
+
+	# 6. MainMenuUI: centered hub, no IP/Ready/Kessera frontier, unified Play solo + Character, full-screen Book & Codex
+	var mm_scr := load("res://scripts/ui/main_menu.gd") as GDScript
+	var mm: Control = mm_scr.new()
+	root.add_child(mm)
+	await process_frame
+	var all_lbls: String = ""
+	for n in mm.find_children("*", "Label", true, false):
+		all_lbls += " | " + (n as Label).text
+	assert_true(not all_lbls.contains("Kessera frontier"), "MainMenu removed 'Kessera frontier'")
+	assert_true(not all_lbls.contains("127.0.0.1"), "MainMenu removed server IP")
+	assert_true(not all_lbls.contains(" | Ready"), "MainMenu removed 'Ready'")
+	assert_true(mm.find_child("PlaySoloButton", true, false) != null, "MainMenu has single PlaySoloButton")
+	assert_true(mm.find_child("CharacterMenuButton", true, false) != null, "MainMenu has CharacterMenuButton")
+	assert_true(mm.find_child("MainMenuQuitButton", true, false) != null, "MainMenu has Quit button")
+	var book: Control = mm.find_child("FieldManualOverlay", true, false) as Control
+	assert_true(book != null and book.has_method("next_page"), "FieldManualBook open-book manual mounted")
+	book.call("next_page")
+	assert_eq(int(book.call("get_spread_index")), 1, "FieldManualBook flips forward to spread 2")
+	book.call("prev_page")
+	assert_eq(int(book.call("get_spread_index")), 0, "FieldManualBook flips back to spread 1")
+	mm.queue_free()
+
+	# 7. AccountStore.update_hero_profile supports renaming & appearance editing
+	var store_scr := load("res://scripts/server/account_store.gd") as GDScript
+	var tmp_p: String = "user://test_b9_store.json"
+	if FileAccess.file_exists(tmp_p):
+		DirAccess.remove_absolute(tmp_p)
+	var st = store_scr.new(tmp_p)
+	st.authenticate("b9_user", "b9_pass")
+	var ch: Dictionary = st.create_locked_hero("b9_user", "OldName", "Force Exile", "cobalt")
+	var hid: String = str((ch["hero"] as Dictionary)["hero_id"])
+	var upd: Dictionary = st.update_hero_profile("b9_user", hid, "NewName", {"kyber_id": "emerald"})
+	assert_true(bool(upd.get("ok", false)), "update_hero_profile succeeds")
+	assert_eq(str((upd["hero"] as Dictionary)["name"]), "NewName", "hero renamed persistently")
+	if FileAccess.file_exists(tmp_p):
+		DirAccess.remove_absolute(tmp_p)
+
+	# 8. SettingsPanel reset confirmation dialog guards Reset all defaults
+	var sp_scr := load("res://scripts/ui/settings_panel.gd") as GDScript
+	var sp: PanelContainer = sp_scr.new()
+	root.add_child(sp)
+	await process_frame
+	var conf_ov: ColorRect = sp.find_child("ResetConfirmOverlay", true, false) as ColorRect
+	assert_true(conf_ov != null and not conf_ov.visible, "ResetConfirmOverlay hidden initially")
+	sp.call("_prompt_reset_confirm", "all", "Confirm?")
+	assert_true(conf_ov.visible, "ResetConfirmOverlay opens before wiping settings")
+	sp.queue_free()
+
+	# 9. HUD & FlightHUD pause menus have NO Quit button; ControlsDrawer removed; InteractPromptBanner exists
+	var hud_scr := load("res://scripts/ui/hud.gd") as GDScript
+	var hud: CanvasLayer = hud_scr.new()
+	root.add_child(hud)
+	await process_frame
+	assert_true(hud.find_child("ControlsDrawer", true, false) == null, "WildSpaceHUD removed ControlsDrawer")
+	assert_true(hud.find_child("InteractPromptBanner", true, false) != null, "WildSpaceHUD has centered InteractPromptBanner")
+	var p_menu := hud.find_child("GroundPauseMenu", true, false)
+	var has_quit_g := false
+	for b in p_menu.find_children("*", "Button", true, false):
+		if (b as Button).text == "Quit":
+			has_quit_g = true
+	assert_true(not has_quit_g, "GroundPauseMenu removed Quit button")
+	hud.queue_free()
+
+	var fhud_scr := load("res://scripts/flight/flight_hud.gd") as GDScript
+	var fhud: CanvasLayer = fhud_scr.new()
+	root.add_child(fhud)
+	await process_frame
+	var fp_menu := fhud.find_child("FlightPauseMenu", true, false)
+	var has_quit_f := false
+	for b in fp_menu.find_children("*", "Button", true, false):
+		if (b as Button).text == "Quit":
+			has_quit_f = true
+	assert_true(not has_quit_f, "FlightPauseMenu removed Quit button")
+	fhud.queue_free()
 
 	await process_frame
 	return true

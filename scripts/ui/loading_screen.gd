@@ -31,6 +31,8 @@ const TIPS: PackedStringArray = [
 
 static var pending_target_scene: String = DEFAULT_TARGET_SCENE
 
+var external_progress_mode: bool = false
+var _external_ratio: float = 0.0
 var _slides: Array[TextureRect] = []
 var _slide_idx: int = 0
 var _slide_timer: float = 0.0
@@ -114,9 +116,24 @@ func _ready() -> void:
 	theme = FrontierTheme.build_global_theme()
 	_target_path = pending_target_scene if pending_target_scene != "" else DEFAULT_TARGET_SCENE
 	_build_ui()
-	var err: Error = ResourceLoader.load_threaded_request(_target_path)
-	if err != OK:
-		get_tree().change_scene_to_file.call_deferred(_target_path)
+	if not external_progress_mode:
+		var err: Error = ResourceLoader.load_threaded_request(_target_path)
+		if err != OK:
+			get_tree().change_scene_to_file.call_deferred(_target_path)
+
+
+func set_external_progress(ratio: float, stage_text: String) -> void:
+	_external_ratio = clampf(ratio, 0.0, 1.0)
+	if _stage_lbl != null and stage_text != "":
+		_stage_lbl.text = stage_text
+	if _bar_draw != null and _external_ratio >= 0.99:
+		_display_pct = 1.0
+		_bar_draw.ratio = 1.0
+
+
+func set_cancel_visible(show_cancel: bool) -> void:
+	if _cancel_btn != null:
+		_cancel_btn.visible = show_cancel
 
 
 func _build_ui() -> void:
@@ -252,6 +269,12 @@ func _process(delta: float) -> void:
 		_tip_lbl.text = TIPS[_tip_idx]
 
 	if _done:
+		return
+	if external_progress_mode:
+		var target_pct: float = _external_ratio * 100.0
+		_display_pct = move_toward(_display_pct, maxf(_display_pct, target_pct), maxf(90.0, (target_pct - _display_pct) * 8.0) * delta)
+		if _bar_draw != null:
+			_bar_draw.ratio = _display_pct / 100.0
 		return
 	var status: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(_target_path, _progress_arr)
 	var loaded_now: bool = (status == ResourceLoader.THREAD_LOAD_LOADED)

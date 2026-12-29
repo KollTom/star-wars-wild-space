@@ -71,8 +71,10 @@ var _shipyard_mode: String = "standard"
 var _glb_cache: Dictionary = {}
 var _world_built: bool = false
 var _boot_layer: CanvasLayer
-var _boot_step_lbl: Label
-var _boot_bar: ProgressBar
+var _boot_loading_ui: LoadingScreen
+var _interact_highlight_mat: ShaderMaterial
+var _highlighted_node: Node3D
+var _last_music_key: String = ""
 var _active_speeder: HoverVehicle
 var _orbital_planet_sphere: MeshInstance3D
 var _orbital_planet_atmo: MeshInstance3D
@@ -216,79 +218,34 @@ func _mount_boot_overlay() -> void:
 	_boot_layer = CanvasLayer.new()
 	_boot_layer.name = "WorldBootOverlay"
 	_boot_layer.layer = 100
-	var bg := ColorRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.055, 0.060, 0.072, 1.0)
-	_boot_layer.add_child(bg)
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_boot_layer.add_child(center)
-
-	var vb := VBoxContainer.new()
-	vb.custom_minimum_size = Vector2(440, 0)
-	vb.add_theme_constant_override("separation", 10)
-	center.add_child(vb)
-
-	var title := Label.new()
-	title.text = "STAR WARS: WILD SPACE"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color(0.95, 0.94, 0.91))
-	vb.add_child(title)
-
-	var sub := Label.new()
-	sub.text = "Kessara Sector · Mos Vespera"
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", Color(0.85, 0.59, 0.24))
-	vb.add_child(sub)
-
-	_boot_bar = ProgressBar.new()
-	_boot_bar.min_value = 0.0
-	_boot_bar.max_value = float(BUILD_STEPS.size())
-	_boot_bar.value = 0.0
-	_boot_bar.show_percentage = false
-	_boot_bar.custom_minimum_size = Vector2(420, 8)
-	var bg_sb := StyleBoxFlat.new()
-	bg_sb.bg_color = Color(1.0, 1.0, 1.0, 0.08)
-	bg_sb.set_corner_radius_all(4)
-	var fill_sb := StyleBoxFlat.new()
-	fill_sb.bg_color = Color(0.85, 0.59, 0.24, 1.0)
-	fill_sb.set_corner_radius_all(4)
-	_boot_bar.add_theme_stylebox_override("background", bg_sb)
-	_boot_bar.add_theme_stylebox_override("fill", fill_sb)
-	vb.add_child(_boot_bar)
-
-	_boot_step_lbl = Label.new()
-	_boot_step_lbl.text = BUILD_STEPS[0]
-	_boot_step_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_boot_step_lbl.add_theme_font_size_override("font_size", 12)
-	_boot_step_lbl.add_theme_color_override("font_color", Color(0.68, 0.70, 0.74))
-	vb.add_child(_boot_step_lbl)
+	_boot_loading_ui = LoadingScreen.new()
+	_boot_loading_ui.external_progress_mode = true
+	_boot_layer.add_child(_boot_loading_ui)
+	_boot_loading_ui.set_cancel_visible(false)
+	_boot_loading_ui.set_external_progress(0.0, "%s (1/%d)" % [BUILD_STEPS[0], BUILD_STEPS.size()])
 	add_child(_boot_layer)
 
 
 func _build_world_async() -> void:
 	for i in BUILD_STEPS.size():
-		if _boot_step_lbl != null:
-			_boot_step_lbl.text = "%s (%d/%d)" % [BUILD_STEPS[i], i + 1, BUILD_STEPS.size()]
-		if _boot_bar != null:
-			_boot_bar.value = float(i)
+		if _boot_loading_ui != null:
+			_boot_loading_ui.set_external_progress(float(i) / float(BUILD_STEPS.size()), "%s (%d/%d)" % [BUILD_STEPS[i], i + 1, BUILD_STEPS.size()])
 		await get_tree().process_frame
 		_run_build_step(i)
-		if _boot_bar != null:
-			_boot_bar.value = float(i + 1)
+		if _boot_loading_ui != null:
+			_boot_loading_ui.set_external_progress(float(i + 1) / float(BUILD_STEPS.size()), "%s (%d/%d)" % [BUILD_STEPS[i], i + 1, BUILD_STEPS.size()])
 	_world_built = true
 	if _boot_layer != null:
 		var tw := create_tween()
 		for ch in _boot_layer.get_children():
 			if ch is CanvasItem:
-				tw.parallel().tween_property(ch, "modulate:a", 0.0, 0.22)
+				tw.parallel().tween_property(ch, "modulate:a", 0.0, 0.25)
 		await tw.finished
 		if is_instance_valid(_boot_layer):
 			_boot_layer.queue_free()
 			_boot_layer = null
+			_boot_loading_ui = null
+	_sync_active_music()
 
 
 func _run_build_step(step_idx: int) -> void:
@@ -757,13 +714,13 @@ func _build_ground_and_outposts() -> void:
 	_add_solid_box(Vector3(2.4, 5.5, 2.4), Vector3(-11.5, 2.75, -30.0), mesa_mat, Vector3.ZERO, true)
 	_add_solid_box(Vector3(2.4, 5.5, 2.4), Vector3(11.5, 2.75, -30.0), mesa_mat, Vector3.ZERO, true)
 
-	# Sculpted organic Canyon Mesas framing WEST/NORTH & sweeping OPEN EASTERN GORGE (ZERO blocky cliff boxes!)
+	# Sculpted organic Canyon Mesas framing WEST/NORTH & sweeping OPEN EASTERN GORGE (ALL solid!)
 	var canyon_glb := "res://assets/models/worlds/mos_vespera/canyon_arch_and_mesas.glb"
 	_place_glb(canyon_glb, Vector3(-52.0, -4.0, -24.0),  68.0, Vector3(1.55, 1.35, 1.55), true, false)
 	_place_glb(canyon_glb, Vector3(-58.0, -6.0, 28.0),  118.0, Vector3(1.45, 1.15, 1.45), true, false)
-	_place_glb(canyon_glb, Vector3(135.0, -14.0, -125.0), -35.0, Vector3(2.8, 2.2, 2.4), false, false)
-	_place_glb(canyon_glb, Vector3(285.0, -18.0, -115.0), -72.0, Vector3(3.0, 2.9, 2.8), false, false)
-	_place_glb(canyon_glb, Vector3(310.0, -24.0, 165.0),  -112.0, Vector3(2.6, 2.1, 2.4), false, false)
+	_place_glb(canyon_glb, Vector3(135.0, -14.0, -125.0), -35.0, Vector3(2.8, 2.2, 2.4), true, false)
+	_place_glb(canyon_glb, Vector3(285.0, -18.0, -115.0), -72.0, Vector3(3.0, 2.9, 2.8), true, false)
+	_place_glb(canyon_glb, Vector3(310.0, -24.0, 165.0),  -112.0, Vector3(2.6, 2.1, 2.4), true, false)
 
 	# Dedicated Cantilevered Cliffside Octagonal Shipyard Pad + Lattice Gantry Crane (concept_05!)
 	_place_glb("res://assets/models/worlds/mos_vespera/cantilever_pad.glb", Vector3(26.0, 0.0, 10.5), -18.0, Vector3.ONE, true, false)
@@ -2871,7 +2828,7 @@ func _process(delta: float) -> void:
 
 	# Seamless atmosphere <-> space sky & fog blending with hysteresis so players never flicker between orbit & surface!
 	var fly_ship: SixDofShip = _controlled_ship if (_controlled_ship != null and is_instance_valid(_controlled_ship)) else _active_ship
-	var obs_pos: Vector3 = fly_ship.global_position if _player_mode != "foot" else _hero.global_position
+	var obs_pos: Vector3 = _active_speeder.global_position if (_player_mode == "vehicle" and _active_speeder != null and is_instance_valid(_active_speeder)) else (fly_ship.global_position if _player_mode != "foot" else _hero.global_position)
 	var alt: float = maxf(0.0, obs_pos.y)
 	if not _in_orbit_view and alt >= ATMO_SWAP_UP_Y:
 		_in_orbit_view = true
@@ -2879,6 +2836,7 @@ func _process(delta: float) -> void:
 		_in_orbit_view = false
 	var space_blend: float = smoothstep(ORBIT_ALT_START, ORBIT_ALT_FULL, alt)
 	var show_orbit_sphere: bool = _in_orbit_view
+	_sync_active_music()
 	_sync_waypoint_visuals()
 	if _wp_active and _wp_planet == _current_system_planet and not _in_orbit_view:
 		if Vector2(obs_pos.x, obs_pos.z).distance_to(Vector2(_wp_world_pos.x, _wp_world_pos.z)) <= 14.0:
@@ -3069,6 +3027,7 @@ func _process(delta: float) -> void:
 		if _ship_station_near != "":
 			_ship_station_near = ""
 			GameEvents.interact_prompt_changed.emit(false, "")
+		_set_interact_highlight(null)
 		return
 	_interact_scan_accum += delta
 	if _hero.global_position.distance_squared_to(_last_interact_pos) < 0.01 and _interact_scan_accum < 0.12:
@@ -3185,6 +3144,130 @@ func _process(delta: float) -> void:
 	if next_near != _ship_station_near:
 		_ship_station_near = next_near
 		GameEvents.interact_prompt_changed.emit(next_near != "", prompt)
+	_set_interact_highlight(_resolve_highlight_node(next_near, hpos))
+
+
+func _sync_active_music() -> void:
+	if AudioDirector == null:
+		return
+	var desired: String = "music_space" if _in_orbit_view else ("music_ignis" if _current_system_planet == "ignis" else ("music_virelia" if _current_system_planet == "virelia" else "music_kessara"))
+	if desired != _last_music_key:
+		_last_music_key = desired
+		AudioDirector.play_music(desired, 1.5, -8.5)
+
+
+func _ensure_highlight_mat() -> ShaderMaterial:
+	if _interact_highlight_mat != null:
+		return _interact_highlight_mat
+	var sh := load("res://assets/shaders/interact_highlight.gdshader") as Shader
+	if sh == null:
+		return null
+	_interact_highlight_mat = ShaderMaterial.new()
+	_interact_highlight_mat.shader = sh
+	return _interact_highlight_mat
+
+
+func _set_interact_highlight(target: Node3D) -> void:
+	if target == _highlighted_node:
+		return
+	if _highlighted_node != null and is_instance_valid(_highlighted_node):
+		if _highlighted_node is MeshInstance3D:
+			(_highlighted_node as MeshInstance3D).material_overlay = null
+		for ch in _highlighted_node.find_children("*", "MeshInstance3D", true, false):
+			var mi := ch as MeshInstance3D
+			if mi != null and mi.material_overlay == _interact_highlight_mat:
+				mi.material_overlay = null
+	_highlighted_node = target
+	if target == null or not is_instance_valid(target):
+		return
+	var hmat: ShaderMaterial = _ensure_highlight_mat()
+	if hmat == null:
+		return
+	if target is MeshInstance3D:
+		(target as MeshInstance3D).material_overlay = hmat
+	var applied: int = 0
+	for ch in target.find_children("*", "MeshInstance3D", true, false):
+		var mi := ch as MeshInstance3D
+		if mi != null and mi.visible and applied < 24:
+			mi.material_overlay = hmat
+			applied += 1
+
+
+func _resolve_highlight_node(near_id: String, hpos: Vector3) -> Node3D:
+	match near_id:
+		"":
+			return null
+		"pickup":
+			return _near_pickup_node
+		"salvage_crate":
+			return _near_crate
+		"workbench":
+			return _near_workbench
+		"resource":
+			return _near_resource
+		"shrine":
+			return _near_shrine
+		"house_locker":
+			return _near_house_node
+		"speeder":
+			return _active_speeder
+		"hangar_pilot":
+			return _hangar_ship
+		"pilot", "turret", "bacta", "bench":
+			return _active_ship
+	var search_pos: Vector3 = hpos
+	match near_id:
+		"sabacc":
+			search_pos = Vector3(-12.3, 0.0, 5.1)
+		"bounties":
+			search_pos = Vector3(-10.7, 0.0, -2.7)
+		"vendor":
+			search_pos = Vector3(5.2, 0.0, 6.2)
+		"food_stall":
+			search_pos = Vector3(7.4, 0.0, 1.4)
+		"black_market":
+			search_pos = Vector3(-10.2, 0.0, 12.2)
+		"curio_stall":
+			search_pos = Vector3(-11.4, 2.48, -17.6)
+		"barkeep":
+			search_pos = Vector3(-17.4, 0.08, 1.5)
+		"wardrobe_plaza":
+			search_pos = Vector3(-7.6, 0.0, 2.2)
+		"relay":
+			search_pos = Vector3(11.5, 0.0, -18.5)
+		"terminal":
+			search_pos = PAD_TERMINAL_POS
+		"vaporator":
+			if _near_vap_idx >= 0 and _near_vap_idx < _vaporator_positions.size():
+				search_pos = _vaporator_positions[_near_vap_idx]
+	return _find_nearest_prop_node(search_pos, 3.8)
+
+
+func _find_nearest_prop_node(pos: Vector3, max_r: float) -> Node3D:
+	var best_n: Node3D = null
+	var best_d: float = max_r
+	var active_hub: Node3D = _mos_vespera_hub if _current_system_planet == "kessara" else (_ignis_group if _current_system_planet == "ignis" else _virelia_group)
+	if active_hub != null:
+		for ch in active_hub.get_children():
+			var n3 := ch as Node3D
+			if n3 == null or not n3.visible:
+				continue
+			if n3 is MeshInstance3D or n3 is StaticBody3D or n3 is CharacterBody3D or n3.get_child_count() <= 12:
+				var d: float = n3.global_position.distance_to(pos)
+				if d < best_d:
+					# Skip huge floor slabs
+					if n3.name.contains("Floor") or n3.name.contains("Ground") or n3.name.contains("Slab"):
+						continue
+					best_d = d
+					best_n = n3
+	for dnode in get_tree().get_nodes_in_group("force_pushable"):
+		var fn := dnode as Node3D
+		if fn != null and fn.is_visible_in_tree():
+			var df: float = fn.global_position.distance_to(pos)
+			if df < best_d:
+				best_d = df
+				best_n = fn
+	return best_n
 
 
 func _input(event: InputEvent) -> void:
@@ -3583,9 +3666,7 @@ func _setup_m5_systems_and_modals() -> void:
 	_modal_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_modal_layer)
 
-	_modal_backdrop = ColorRect.new()
-	_modal_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_modal_backdrop.color = Color(0.03, 0.03, 0.035, 0.64)
+	_modal_backdrop = FrontierTheme.make_blur_backdrop(Color(0.015, 0.024, 0.044, 0.80), 3.2)
 	_modal_backdrop.visible = false
 	_modal_layer.add_child(_modal_backdrop)
 
@@ -3811,14 +3892,33 @@ func _enter_speeder_mode() -> void:
 
 
 func _exit_speeder_mode() -> void:
-	if _active_speeder != null:
-		_active_speeder.detach_rider(self)
-		_hero.global_position = _active_speeder.exit_vehicle()
+	var speeder_exit: Vector3 = _hero.global_position
+	var speeder_yaw: float = _hero.rotation.y
+	if _active_speeder != null and is_instance_valid(_active_speeder):
+		speeder_exit = _active_speeder.get_exit_world_position()
+		speeder_yaw = _active_speeder.rotation.y
+		if get_world_3d() != null and get_world_3d().direct_space_state != null:
+			var q := PhysicsRayQueryParameters3D.create(speeder_exit + Vector3(0.0, 4.0, 0.0), speeder_exit + Vector3(0.0, -10.0, 0.0))
+			q.collision_mask = 1 << 0
+			q.exclude = [_active_speeder.get_rid(), _hero.get_rid()]
+			var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+			if not hit.is_empty():
+				speeder_exit = (hit["position"] as Vector3) + Vector3(0.0, 0.12, 0.0)
+			else:
+				speeder_exit = _clamp_above_surface(speeder_exit)
+		else:
+			speeder_exit = _clamp_above_surface(speeder_exit)
+		_active_speeder.detach_rider(self, speeder_exit)
 	_player_mode = "foot"
 	_hero.set_mounted_vehicle_pose(false)
 	_hero.visible = true
 	_hero.set_physics_process(true)
 	_hero.studio_open = false
+	_hero.global_transform = Transform3D(Basis(Vector3.UP, speeder_yaw), speeder_exit)
+	_hero.velocity = Vector3.ZERO
+	if _hero.is_inside_tree():
+		PhysicsServer3D.body_set_state(_hero.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, _hero.global_transform)
+	_hero.reset_physics_interpolation()
 	_hero.sync_camera_preference()
 	_hud.visible = true
 	if not DisplayServer.get_name().begins_with("headless"):

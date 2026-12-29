@@ -1030,7 +1030,7 @@ func _handle_primary_attack() -> void:
 	if weapon_mode == WeaponMode.UNARMED:
 		return
 	if weapon_mode == WeaponMode.LIGHTSABER:
-		if not is_on_floor() and not is_rolling and not is_mantling and not is_plunging and _ground_clearance() >= 1.1:
+		if not _mounted_vehicle and not is_on_floor() and not is_rolling and not is_mantling and not is_plunging and _ground_clearance() >= 1.1:
 			trigger_aerial_plunge()
 		else:
 			queue_saber_attack()
@@ -1337,19 +1337,23 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 
 
 func fire_blaster() -> void:
-	if weapon_mode != WeaponMode.BLASTER or _blaster_cooldown > 0.0 or _mounted_vehicle:
+	if weapon_mode != WeaponMode.BLASTER or _blaster_cooldown > 0.0:
 		return
 	var scene_root: Node = get_tree().current_scene if get_tree() != null else null
 	if scene_root == null:
 		return
 	_blaster_cooldown = (0.20 * _blaster_cd_mult) / maxf(0.4, _custom_fire_rate_mult)
-	var cam: Camera3D = get_active_camera()
-	var origin: Vector3
-	if is_first_person and cam != null:
-		origin = cam.global_position + (-cam.global_basis.z) * 0.65
+	var cam: Camera3D = (get_viewport().get_camera_3d() if (_mounted_vehicle and get_viewport() != null) else get_active_camera())
+	var aim_p: Vector3 = get_aim_point(100.0)
+	var base_orig: Vector3
+	if _mounted_vehicle:
+		base_orig = cam.global_position if cam != null else (global_position + Vector3(0.0, 1.45, 0.0))
+	elif is_first_person and cam != null:
+		base_orig = cam.global_position + (-cam.global_basis.z) * 0.65
 	else:
-		origin = global_position + Vector3(0.0, 1.38, 0.0) + (-global_basis.z) * 0.78
-	var dir: Vector3 = (get_aim_point(100.0) - origin).normalized()
+		base_orig = global_position + Vector3(0.0, 1.38, 0.0) + (-global_basis.z) * 0.78
+	var dir: Vector3 = (aim_p - base_orig).normalized()
+	var origin: Vector3 = base_orig + dir * (1.35 if _mounted_vehicle else 0.0)
 	var bolt := BlasterBolt.new()
 	var slide_crit: bool = (_slide_strike_timer > 0.0)
 	if slide_crit:
@@ -1359,10 +1363,11 @@ func fire_blaster() -> void:
 	bolt.is_stun = _custom_stun_bolts
 	bolt.is_crit_bolt = slide_crit or _custom_overcharge
 	scene_root.add_child(bolt)
-	bolt.setup(origin, dir, false, 24.0 * dmg_mult, self, maxf(38.0, _custom_bolt_speed))
+	var shooter_excl: Node = get_parent() if (_mounted_vehicle and get_parent() != null and get_parent().has_method("get_rid")) else self
+	bolt.setup(origin, dir, false, 24.0 * dmg_mult, shooter_excl, maxf(38.0, _custom_bolt_speed))
 	if animator != null:
 		animator.play_action_oneshot(&"blaster_fire_recoil", false, 0.02, 0.10)
-	if fp_rig != null:
+	if fp_rig != null and not _mounted_vehicle:
 		fp_rig.play_blaster_recoil()
 	AudioDirector.play_sfx("blaster_fire", -2.5, 0.05)
 	add_trauma(0.14)
@@ -1446,7 +1451,7 @@ func get_eye_position() -> Vector3:
 
 
 func try_throw_grenade() -> bool:
-	if is_downed or _mounted_vehicle or studio_open or _grenade_cd > 0.0:
+	if is_downed or studio_open or _grenade_cd > 0.0:
 		return false
 	if grenade_count <= 0:
 		GameEvents.toast_message.emit("No grenades — recharging or craft in Studio [B]")
@@ -2492,10 +2497,15 @@ func _process(delta: float) -> void:
 	if _mounted_vehicle:
 		if _blaster_cooldown > 0.0:
 			_blaster_cooldown = maxf(0.0, _blaster_cooldown - delta)
+		if _grenade_cd > 0.0:
+			_grenade_cd = maxf(0.0, _grenade_cd - delta)
 		if _attack_timer > 0.0:
 			_attack_timer = maxf(0.0, _attack_timer - delta)
 			if _attack_timer <= _attack_active_end and saber_3p != null:
 				saber_3p.end_swing()
+		if weapon_mode == WeaponMode.BLASTER and not studio_open and not is_downed and not get_tree().paused:
+			if Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _blaster_cooldown <= 0.0:
+				fire_blaster()
 	var h_speed: float = Vector2(velocity.x, velocity.z).length()
 	if fp_rig != null:
 		fp_rig.update_motion(delta, h_speed, is_on_floor())

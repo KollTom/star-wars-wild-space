@@ -38,9 +38,17 @@ func _check_hud() -> int:
 		await process_frame
 
 		var drawer := hud.find_child("ControlsDrawer", true, false) as Control
-		if drawer == null or drawer.visible:
+		if drawer != null:
 			fails += 1
-			push_error("FAIL HUD ControlsDrawer should be hidden by default at %s" % sz)
+			push_error("FAIL HUD ControlsDrawer should be removed at %s" % sz)
+		var vp_plaque := hud.find_child("HeroVitalsPlaque", true, false) as Control
+		var wl_plaque := hud.find_child("WeaponLoadoutPlaque", true, false) as Control
+		if vp_plaque == null or not vp_plaque.is_visible_in_tree():
+			fails += 1
+			push_error("FAIL HUD HeroVitalsPlaque missing or hidden at %s" % sz)
+		if wl_plaque == null or not wl_plaque.is_visible_in_tree():
+			fails += 1
+			push_error("FAIL HUD WeaponLoadoutPlaque missing or hidden at %s" % sz)
 
 		var screen := Rect2(Vector2.ZERO, Vector2(sz)).grow(1.0)
 		for node in hud.find_children("*", "Control", true, false):

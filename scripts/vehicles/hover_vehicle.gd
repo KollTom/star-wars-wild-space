@@ -249,13 +249,17 @@ func attach_rider(hero: Node3D) -> void:
 	hero.reset_physics_interpolation()
 
 
-func detach_rider(world_parent: Node) -> Vector3:
-	var exit_pos: Vector3 = exit_vehicle()
+func get_exit_world_position() -> Vector3:
+	return global_transform * Vector3(-float(vehicle_spec.get("half_w", 0.55)) - 1.35, 0.45, 0.0)
+
+
+func detach_rider(world_parent: Node, override_pos: Vector3 = Vector3.INF) -> Vector3:
+	var exit_pos: Vector3 = override_pos if override_pos.is_finite() else get_exit_world_position()
+	exit_vehicle()
 	if _rider != null and is_instance_valid(_rider):
 		if world_parent != null and _rider.get_parent() != world_parent:
 			_rider.reparent(world_parent, true)
-		_rider.global_position = exit_pos
-		_rider.rotation = Vector3(0.0, rotation.y, 0.0)
+		_rider.global_transform = Transform3D(Basis(Vector3.UP, rotation.y), exit_pos)
 		_rider.reset_physics_interpolation()
 		_rider = null
 	return exit_pos
@@ -290,7 +294,7 @@ func exit_vehicle() -> Vector3:
 		_cockpit_cam.current = false
 	if _chase_cam != null:
 		_chase_cam.current = false
-	return global_transform * Vector3(-float(vehicle_spec.get("half_w", 0.55)) - 1.25, 0.35, 0.0)
+	return get_exit_world_position()
 
 
 func sync_camera_preference() -> void:

@@ -35,6 +35,43 @@ const COL_ERR := Color(0.90, 0.34, 0.28, 1.0)
 
 static var _tex_cache: Dictionary = {}
 static var _global_theme: Theme = null
+static var _book_font: SystemFont = null
+static var _title_font: SystemFont = null
+static var _blur_shader: Shader = null
+
+
+static func make_book_font() -> SystemFont:
+	if _book_font != null:
+		return _book_font
+	_book_font = SystemFont.new()
+	_book_font.font_names = PackedStringArray(["Georgia", "Palatino Linotype", "Book Antiqua", "Times New Roman", "serif"])
+	_book_font.font_weight = 400
+	return _book_font
+
+
+static func make_title_font() -> SystemFont:
+	if _title_font != null:
+		return _title_font
+	_title_font = SystemFont.new()
+	_title_font.font_names = PackedStringArray(["Palatino Linotype", "Georgia", "Cambria", "Times New Roman", "serif"])
+	_title_font.font_weight = 600
+	return _title_font
+
+
+static func make_blur_backdrop(tint: Color = Color(0.015, 0.024, 0.044, 0.80), blur_lod: float = 2.6) -> ColorRect:
+	var cr := ColorRect.new()
+	cr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cr.color = tint
+	if not DisplayServer.get_name().begins_with("headless"):
+		if _blur_shader == null and ResourceLoader.exists("res://assets/shaders/ui_backdrop_blur.gdshader"):
+			_blur_shader = load("res://assets/shaders/ui_backdrop_blur.gdshader") as Shader
+		if _blur_shader != null:
+			var sm := ShaderMaterial.new()
+			sm.shader = _blur_shader
+			sm.set_shader_parameter("blur_lod", blur_lod)
+			sm.set_shader_parameter("tint_color", tint)
+			cr.material = sm
+	return cr
 
 
 static func _make_panel_9patch(bg: Color, outer_border: Color, inner_border: Color, pin_col: Color, size_px: int = 48, chamfer: int = 5, with_pins: bool = true) -> ImageTexture:
@@ -62,12 +99,15 @@ static func _make_panel_9patch(bg: Color, outer_border: Color, inner_border: Col
 				clampf(bg.b * (1.06 - 0.12 * v_t) + grain, 0.0, 1.0),
 				bg.a
 			)
-			# Engraved outer border + chamfer bevel
+			# Subtle hand-drawn dark ink outer outline + engraved bevel
 			if manh == chamfer - 1 or dx == 0 or dy == 0:
-				img.set_pixel(x, y, outer_border)
+				img.set_pixel(x, y, Color(0.03, 0.035, 0.048, outer_border.a))
 				continue
 			if manh == chamfer or dx == 1 or dy == 1:
-				img.set_pixel(x, y, outer_border.darkened(0.28))
+				img.set_pixel(x, y, outer_border)
+				continue
+			if manh == chamfer + 1 or dx == 2 or dy == 2:
+				img.set_pixel(x, y, outer_border.darkened(0.32))
 				continue
 			# Subtle inner double-rule filigree line (signature Hytale hand-drawn look!)
 			if dx == 4 or dy == 4:

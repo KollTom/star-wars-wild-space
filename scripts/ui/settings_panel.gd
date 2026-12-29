@@ -50,10 +50,15 @@ var _audio_labels: Dictionary = {}   # key -> Label
 
 var _back_btn: Button
 var _syncing: bool = false
+var _confirm_overlay: ColorRect
+var _confirm_lbl: Label
+var _confirm_pending_kind: String = ""
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(600, 480)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui()
 	sync_from_settings()
@@ -194,12 +199,10 @@ func _build_ui() -> void:
 	root_v.add_child(btns)
 
 	var reset_btn := _make_btn("Reset all defaults", false)
-	reset_btn.custom_minimum_size = Vector2(160, 36)
+	reset_btn.custom_minimum_size = Vector2(180, 38)
 	reset_btn.pressed.connect(func() -> void:
 		_listening_action = &""
-		if GameSettings != null:
-			GameSettings.reset_defaults()
-		sync_from_settings())
+		_prompt_reset_confirm("all", "Reset all controls, keybindings, graphics, and audio to default settings?"))
 	btns.add_child(reset_btn)
 
 	var spacer := Control.new()
@@ -207,11 +210,84 @@ func _build_ui() -> void:
 	btns.add_child(spacer)
 
 	_back_btn = _make_btn("Done", true)
-	_back_btn.custom_minimum_size = Vector2(128, 36)
+	_back_btn.custom_minimum_size = Vector2(140, 38)
 	_back_btn.pressed.connect(func() -> void:
 		_listening_action = &""
+		if _confirm_overlay != null:
+			_confirm_overlay.visible = false
 		closed.emit())
 	btns.add_child(_back_btn)
+
+	# In-panel Reset Confirmation Modal (never silently wipes user preferences!)
+	_confirm_overlay = ColorRect.new()
+	_confirm_overlay.name = "ResetConfirmOverlay"
+	_confirm_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_overlay.color = Color(0.02, 0.03, 0.05, 0.80)
+	_confirm_overlay.visible = false
+	add_child(_confirm_overlay)
+	var cc := CenterContainer.new()
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_overlay.add_child(cc)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(420, 0)
+	FrontierTheme.apply_panel(card, true, 26, 22)
+	cc.add_child(card)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 12)
+	card.add_child(cv)
+	var ctitle := Label.new()
+	ctitle.text = "Confirm reset"
+	ctitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ctitle.add_theme_font_size_override("font_size", 18)
+	ctitle.add_theme_color_override("font_color", COL_ACCENT)
+	cv.add_child(ctitle)
+	cv.add_child(FrontierTheme.make_ornate_divider())
+	_confirm_lbl = Label.new()
+	_confirm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_confirm_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_confirm_lbl.add_theme_font_size_override("font_size", 13)
+	_confirm_lbl.add_theme_color_override("font_color", COL_INK)
+	cv.add_child(_confirm_lbl)
+	var c_btns := HBoxContainer.new()
+	c_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	c_btns.add_theme_constant_override("separation", 12)
+	cv.add_child(c_btns)
+	var c_cancel := _make_btn("Cancel", false)
+	c_cancel.custom_minimum_size = Vector2(130, 36)
+	c_cancel.pressed.connect(func() -> void:
+		_confirm_pending_kind = ""
+		_confirm_overlay.visible = false)
+	c_btns.add_child(c_cancel)
+	var c_ok := _make_btn("Confirm reset", true)
+	c_ok.name = "ConfirmResetButton"
+	c_ok.custom_minimum_size = Vector2(150, 36)
+	c_ok.pressed.connect(_execute_confirmed_reset)
+	c_btns.add_child(c_ok)
+
+
+func _prompt_reset_confirm(kind: String, message: String) -> void:
+	_confirm_pending_kind = kind
+	if _confirm_lbl != null:
+		_confirm_lbl.text = message
+	if _confirm_overlay != null:
+		_confirm_overlay.visible = true
+
+
+func _execute_confirmed_reset() -> void:
+	var kind: String = _confirm_pending_kind
+	_confirm_pending_kind = ""
+	if _confirm_overlay != null:
+		_confirm_overlay.visible = false
+	if GameSettings == null:
+		return
+	if kind == "keys":
+		GameSettings.reset_keybindings(true)
+		_refresh_binding_labels()
+		if _bind_status_lbl != null:
+			_bind_status_lbl.text = "Keybindings reset to defaults"
+	elif kind == "all":
+		GameSettings.reset_defaults()
+		sync_from_settings()
 
 
 func _make_scroll_tab(tab_name: String) -> VBoxContainer:
@@ -274,10 +350,7 @@ func _build_keybindings_tab() -> void:
 	reset_keys.custom_minimum_size = Vector2(148, 28)
 	reset_keys.pressed.connect(func() -> void:
 		_listening_action = &""
-		if GameSettings != null:
-			GameSettings.reset_keybindings(true)
-		_refresh_binding_labels()
-		_bind_status_lbl.text = "Keybindings reset to defaults")
+		_prompt_reset_confirm("keys", "Reset all keybindings back to default keys?"))
 	top_row.add_child(reset_keys)
 
 	_bind_buttons.clear()
