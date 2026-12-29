@@ -6,9 +6,10 @@ extends RefCounted
 # Each unlockable base template exposes 3D hardpoints with socket positions,
 # snap approach normals, and upgradeable 3D part options with live stat & ability diffs.
 
-const CATEGORY_ORDER: PackedStringArray = ["weapon", "ship", "vehicle", "armor", "helmet", "droid"]
+const CATEGORY_ORDER: PackedStringArray = ["weapon", "grenade", "ship", "vehicle", "armor", "helmet", "droid"]
 const CATEGORY_LABELS: Dictionary = {
 	"weapon": "Weapon",
+	"grenade": "Grenade",
 	"ship": "Ship",
 	"vehicle": "Vehicle",
 	"armor": "Armor",
@@ -25,17 +26,19 @@ const TEMPLATES: Dictionary = {
 			"kind": "blaster",
 			"base_dps": 28.0,
 			"base_crit": 0.06,
+			"base_bolt_speed": 44.0,
 			"base_cost": {"durasteel": 4, "circuits": 2},
 			"hardpoints": [
 				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.068, -0.07), "normal": Vector3(0, 1, 0), "options": [
-					{"id": "std", "label": "Iron sights", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0},
-					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0},
-					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.22, "dps": 6.0},
+					{"id": "std", "label": "Iron sights", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0, "bolt_speed_bonus": 0.0},
+					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0, "bolt_speed_bonus": 8.0},
+					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.22, "dps": 6.0, "bolt_speed_bonus": 16.0},
 				]},
 				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.034, -0.33), "normal": Vector3(0, 0, -1), "options": [
-					{"id": "std", "label": "Standard muzzle", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0},
-					{"id": "ext_barrel", "label": "Precision barrel", "req_level": 3, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 9.0, "crit": 0.06},
-					{"id": "plasma_stab", "label": "Plasma stabilizer", "req_level": 6, "style": "plasma_tip", "cost": {"tibanna": 2, "circuits": 1}, "dps": 16.0, "crit": 0.08},
+					{"id": "std", "label": "Standard muzzle", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0, "bolt_speed_bonus": 0.0},
+					{"id": "ext_barrel", "label": "Precision barrel", "req_level": 3, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 9.0, "crit": 0.06, "bolt_speed_bonus": 32.0},
+					{"id": "plasma_stab", "label": "Plasma stabilizer", "req_level": 6, "style": "plasma_tip", "cost": {"tibanna": 2, "circuits": 1}, "dps": 16.0, "crit": 0.08, "bolt_speed_bonus": 22.0},
+					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 12.0, "crit": 0.10, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
 				]},
 				{"slot": "core", "label": "Power core", "pos": Vector3(0.030, 0.026, -0.06), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Standard cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
@@ -51,20 +54,46 @@ const TEMPLATES: Dictionary = {
 			"kind": "blaster",
 			"base_dps": 36.0,
 			"base_crit": 0.10,
+			"base_bolt_speed": 82.0,
 			"base_cost": {"durasteel": 6, "circuits": 3, "tibanna": 1},
 			"hardpoints": [
 				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.072, -0.11), "normal": Vector3(0, 1, 0), "options": [
-					{"id": "std", "label": "Rail mount", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0},
-					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0},
-					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.24, "dps": 8.0},
+					{"id": "std", "label": "Rail mount", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0, "bolt_speed_bonus": 0.0},
+					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0, "bolt_speed_bonus": 10.0},
+					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.24, "dps": 8.0, "bolt_speed_bonus": 20.0},
 				]},
 				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.036, -0.49), "normal": Vector3(0, 0, -1), "options": [
-					{"id": "std", "label": "Carbine shroud", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0},
-					{"id": "ext_barrel", "label": "Heavy sniper barrel", "req_level": 4, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 14.0, "crit": 0.08},
+					{"id": "std", "label": "Carbine shroud", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0, "bolt_speed_bonus": 0.0},
+					{"id": "ext_barrel", "label": "Heavy sniper barrel", "req_level": 4, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 14.0, "crit": 0.08, "bolt_speed_bonus": 38.0},
+					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 12.0, "crit": 0.12, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
 				]},
 				{"slot": "core", "label": "Core", "pos": Vector3(0.032, 0.028, -0.09), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Standard gas cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
 					{"id": "overcharge", "label": "Overcharge module", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 16.0, "mod": "overcharge"},
+				]},
+			],
+		},
+		{
+			"id": "dlt19x_sniper",
+			"name": "DLT-19X Long-Range Rifle",
+			"req_level": 5,
+			"kind": "blaster",
+			"base_dps": 46.0,
+			"base_crit": 0.20,
+			"base_bolt_speed": 138.0,
+			"base_cost": {"durasteel": 7, "circuits": 4, "tibanna": 2},
+			"hardpoints": [
+				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.075, -0.14), "normal": Vector3(0, 1, 0), "options": [
+					{"id": "long_scope", "label": "Long-range scope", "req_level": 1, "style": "scope", "cost": {}, "crit": 0.12, "dps": 4.0, "bolt_speed_bonus": 16.0},
+					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.06, "dps": 2.0, "bolt_speed_bonus": 0.0},
+				]},
+				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.036, -0.62), "normal": Vector3(0, 0, -1), "options": [
+					{"id": "std", "label": "Long sniper barrel", "req_level": 1, "style": "barrel_ext", "cost": {}, "dps": 0.0, "bolt_speed_bonus": 0.0},
+					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 18.0, "crit": 0.12, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
+				]},
+				{"slot": "core", "label": "Power core", "pos": Vector3(0.032, 0.028, -0.10), "normal": Vector3(1, 0, 0), "options": [
+					{"id": "std", "label": "High-draw cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
+					{"id": "overcharge", "label": "Overcharge module", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 20.0, "mod": "overcharge"},
 				]},
 			],
 		},
@@ -85,6 +114,68 @@ const TEMPLATES: Dictionary = {
 				{"slot": "core", "label": "Kyber matrix", "pos": Vector3(0.0, 0.028, 0.032), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Balanced kyber", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
 					{"id": "overcharge", "label": "Unstable crystal", "req_level": 8, "style": "core_amber", "cost": {"kyber": 1}, "dps": 18.0, "mod": "overcharge"},
+				]},
+			],
+		},
+	],
+	"grenade": [
+		{
+			"id": "thermal_detonator",
+			"name": "Thermal Detonator",
+			"req_level": 1,
+			"kind": "thermal",
+			"base_dps": 76.0,
+			"base_radius": 8.5,
+			"base_fuse": 1.8,
+			"base_cost": {"durasteel": 2, "tibanna": 1},
+			"hardpoints": [
+				{"slot": "payload", "label": "Payload core", "pos": Vector3(0.0, 0.14, 0.0), "normal": Vector3(0, 1, 0), "options": [
+					{"id": "std", "label": "Baradium charge", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
+					{"id": "high_yield", "label": "High-yield plasma", "req_level": 3, "style": "core_amber", "cost": {"tibanna": 2}, "dps": 34.0, "radius_bonus": 2.5},
+				]},
+				{"slot": "fuse", "label": "Trigger fuse", "pos": Vector3(0.14, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
+					{"id": "timed", "label": "Timed (1.8s)", "req_level": 1, "style": "none", "cost": {}, "impact_fuse": false},
+					{"id": "impact", "label": "Impact trigger", "req_level": 2, "style": "core_blue", "cost": {"circuits": 1}, "impact_fuse": true},
+				]},
+			],
+		},
+		{
+			"id": "ion_emp_grenade",
+			"name": "Ion EMP Grenade",
+			"req_level": 2,
+			"kind": "ion_emp",
+			"base_dps": 58.0,
+			"base_radius": 9.5,
+			"base_fuse": 1.6,
+			"base_cost": {"durasteel": 2, "circuits": 2},
+			"hardpoints": [
+				{"slot": "payload", "label": "EMP coil", "pos": Vector3(0.0, 0.14, 0.0), "normal": Vector3(0, 1, 0), "options": [
+					{"id": "std", "label": "Arc capacitor", "req_level": 1, "style": "core_blue", "cost": {}, "dps": 0.0},
+					{"id": "overdrive", "label": "Overdrive surge", "req_level": 4, "style": "plasma_tip", "cost": {"circuits": 2, "kyber": 1}, "dps": 28.0, "radius_bonus": 3.0},
+				]},
+				{"slot": "fuse", "label": "Trigger fuse", "pos": Vector3(0.14, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
+					{"id": "timed", "label": "Timed (1.6s)", "req_level": 1, "style": "none", "cost": {}, "impact_fuse": false},
+					{"id": "impact", "label": "Impact trigger", "req_level": 2, "style": "core_amber", "cost": {"circuits": 1}, "impact_fuse": true},
+				]},
+			],
+		},
+		{
+			"id": "cryo_concussion",
+			"name": "Cryo Concussion Charge",
+			"req_level": 3,
+			"kind": "cryo",
+			"base_dps": 50.0,
+			"base_radius": 10.0,
+			"base_fuse": 1.7,
+			"base_cost": {"durasteel": 2, "circuits": 1, "tibanna": 1},
+			"hardpoints": [
+				{"slot": "payload", "label": "Cryo core", "pos": Vector3(0.0, 0.14, 0.0), "normal": Vector3(0, 1, 0), "options": [
+					{"id": "std", "label": "Liquid carbonite", "req_level": 1, "style": "core_blue", "cost": {}, "dps": 0.0},
+					{"id": "flash_freeze", "label": "Wide burst valve", "req_level": 4, "style": "core_green", "cost": {"tibanna": 2}, "dps": 18.0, "radius_bonus": 3.5},
+				]},
+				{"slot": "fuse", "label": "Trigger fuse", "pos": Vector3(0.14, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
+					{"id": "timed", "label": "Timed (1.7s)", "req_level": 1, "style": "none", "cost": {}, "impact_fuse": false},
+					{"id": "impact", "label": "Impact trigger", "req_level": 2, "style": "core_amber", "cost": {"circuits": 1}, "impact_fuse": true},
 				]},
 			],
 		},
@@ -360,7 +451,7 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.02, -0.16), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Tinted glasteel", "req_level": 1, "style": "none", "cost": {}, "chip": ""},
-					{"id": "threat_tracker", "label": "Threat tracker (LOS)", "req_level": 3, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
+					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 3, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
 					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 6, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
 				]},
 				{"slot": "side", "label": "Side mount", "pos": Vector3(0.18, 0.14, 0.0), "normal": Vector3(1, 0, 0), "options": [
@@ -377,7 +468,7 @@ const TEMPLATES: Dictionary = {
 			"base_cost": {"beskar": 2, "circuits": 2},
 			"hardpoints": [
 				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.02, -0.16), "normal": Vector3(0, 0, -1), "options": [
-					{"id": "threat_tracker", "label": "Threat tracker (LOS)", "req_level": 3, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
+					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 3, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
 					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 6, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
 				]},
 				{"slot": "side", "label": "Side mount", "pos": Vector3(0.18, 0.16, 0.0), "normal": Vector3(1, 0, 0), "options": [
@@ -438,6 +529,10 @@ static func compute_loadout_stats(category: String, template_id: String, equippe
 	var tpl: Dictionary = get_template(category, template_id)
 	var dps: float = float(tpl.get("base_dps", 0.0))
 	var crit: float = float(tpl.get("base_crit", 0.0))
+	var bolt_spd: float = float(tpl.get("base_bolt_speed", 46.0))
+	var blast_rad: float = float(tpl.get("base_radius", 8.0))
+	var fuse_t: float = float(tpl.get("base_fuse", 1.8))
+	var impact_f: bool = false
 	var hull_b: float = float(tpl.get("base_hull", 0.0))
 	var shd_b: float = float(tpl.get("base_shields", 0.0))
 	var spd_b: float = float(tpl.get("base_speed", 0.0))
@@ -456,6 +551,10 @@ static func compute_loadout_stats(category: String, template_id: String, equippe
 			if str(opt["id"]) == chosen_id or (chosen_id == "" and opt == (hp["options"] as Array)[0]):
 				dps += float(opt.get("dps", 0.0))
 				crit += float(opt.get("crit", 0.0))
+				bolt_spd += float(opt.get("bolt_speed_bonus", 0.0))
+				blast_rad += float(opt.get("radius_bonus", 0.0))
+				if opt.has("impact_fuse"):
+					impact_f = bool(opt["impact_fuse"])
 				hull_b += float(opt.get("hull_bonus", 0.0))
 				shd_b += float(opt.get("shields_bonus", 0.0))
 				spd_b += float(opt.get("speed_bonus", 0.0))
@@ -485,6 +584,10 @@ static func compute_loadout_stats(category: String, template_id: String, equippe
 		"kind": str(tpl.get("kind", category)),
 		"dps": snappedf(dps * q_mult, 1.0),
 		"crit_bonus": snappedf(crit, 0.01),
+		"bolt_speed": snappedf(bolt_spd, 1.0),
+		"blast_radius": snappedf(blast_rad, 0.5),
+		"fuse": fuse_t,
+		"impact_fuse": impact_f,
 		"hull": snappedf(hull_b * q_mult, 1.0),
 		"shields": snappedf(shd_b * q_mult, 1.0),
 		"speed": snappedf(spd_b, 1.0),
@@ -547,8 +650,32 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 					# blaster_frontier.glb exported from Blender +Y forward -> ALREADY -Z forward in Godot!
 					if template_id == "e11s_carbine":
 						b_inst.scale = Vector3(1.04, 1.04, 1.48)
+					elif template_id == "dlt19x_sniper":
+						b_inst.scale = Vector3(1.06, 1.06, 1.88)
 					root.add_child(b_inst)
 					return root
+	elif category == "grenade":
+		var sm := SphereMesh.new()
+		sm.radius = 0.14; sm.height = 0.28; sm.radial_segments = 18; sm.rings = 10
+		var smi := MeshInstance3D.new()
+		smi.mesh = sm
+		smi.material_override = metal if template_id != "ion_emp_grenade" else dark
+		root.add_child(smi)
+		var band := TorusMesh.new()
+		band.inner_radius = 0.11; band.outer_radius = 0.15
+		var bmi := MeshInstance3D.new()
+		bmi.mesh = band; bmi.material_override = dark
+		root.add_child(bmi)
+		var gcol := Color(1.0, 0.36, 0.14) if template_id == "thermal_detonator" else (Color(0.22, 0.86, 1.0) if template_id == "ion_emp_grenade" else Color(0.60, 0.90, 1.0))
+		var gmat := StandardMaterial3D.new()
+		gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gmat.albedo_color = gcol
+		var lm := SphereMesh.new()
+		lm.radius = 0.045; lm.height = 0.09; lm.material = gmat
+		var lmi := MeshInstance3D.new()
+		lmi.mesh = lm; lmi.position = Vector3(0.0, 0.135, 0.0)
+		root.add_child(lmi)
+		return root
 	elif category == "vehicle":
 		var vspec: Dictionary = VehicleCatalog.get_spec(template_id)
 		var vpath: String = str(vspec.get("model_path", ""))
@@ -586,6 +713,25 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 				d_inst.name = "GLB_Droid_" + template_id
 				root.add_child(d_inst)
 				return root
+	return root
+
+
+static func build_assembled_mesh(category: String, template_id: String, equipped_parts: Dictionary) -> Node3D:
+	var root: Node3D = build_base_preview_mesh(category, template_id)
+	var tpl: Dictionary = get_template(category, template_id)
+	for hp in (tpl.get("hardpoints", []) as Array):
+		var slot: String = str(hp["slot"])
+		var chosen_id: String = str(equipped_parts.get(slot, ""))
+		if chosen_id == "":
+			continue
+		for opt in (hp["options"] as Array):
+			if str(opt["id"]) == chosen_id:
+				var st: String = str(opt.get("style", "none"))
+				if st != "none" and st != "":
+					var pn: Node3D = build_part_mesh(st)
+					pn.position = hp["pos"]
+					root.add_child(pn)
+				break
 	return root
 
 

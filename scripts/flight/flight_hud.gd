@@ -61,6 +61,7 @@ var _radar_stalk_mesh: CylinderMesh
 var _radar_foot_mesh: SphereMesh
 var _ship_ref: SixDofShip
 var _active_cam_override: Camera3D
+var _active_turret_ref: ShipTurretStation
 var _telemetry: Dictionary = {}
 var _orbital_waypoints: Array[Dictionary] = []
 var _surface_wp_active: bool = false
@@ -96,6 +97,10 @@ func set_camera_override(cam: Camera3D) -> void:
 	_active_cam_override = cam
 
 
+func set_turret_ref(turret: ShipTurretStation) -> void:
+	_active_turret_ref = turret
+
+
 func set_flight_phase(phase_label: String, is_landed: bool) -> void:
 	_flight_phase_label = phase_label
 	_is_landed_state = is_landed
@@ -116,7 +121,7 @@ func _refresh_hint_label() -> void:
 	if _hint_lbl == null:
 		return
 	if _is_turret_mode:
-		_hint_lbl.text = "Mouse Aim · LMB Fire · F Exit Turret · Esc Menu"
+		_hint_lbl.text = "Mouse Aim · RMB Hold Zoom (Scroll) · LMB Fire · F Exit Turret · Esc Menu"
 	elif _is_landed_state:
 		_hint_lbl.text = "Hold W Accelerate & Lift Off · G Gear · V 1P/3P · F Exit · M Map · Esc Menu"
 	else:
@@ -723,6 +728,8 @@ func _on_telemetry(data: Dictionary) -> void:
 		_atmo_veil_rect.visible = (veil > 0.02 or heat > 0.02)
 		_atmo_veil_mat.set_shader_parameter("veil_intensity", veil)
 		_atmo_veil_mat.set_shader_parameter("reentry_heat", heat)
+		_atmo_veil_mat.set_shader_parameter("pitch_norm", clampf(float(data.get("pitch_deg", 0.0)) / 85.0, -1.0, 1.0))
+		_atmo_veil_mat.set_shader_parameter("roll_rad", float(data.get("roll_rad", 0.0)))
 	if _warning_lbl != null:
 		var fcnt: int = int(data.get("fire_count", 0))
 		if fcnt > 0:
@@ -748,20 +755,82 @@ func _on_telemetry(data: Dictionary) -> void:
 	_torp_lbl.text = "TORP: %d" % int(data.get("torpedoes", 0))
 
 
+static func project_waypoint_to_edge(cam: Camera3D, wpos: Vector3, sz: Vector2, pad_x: float = 48.0, pad_top: float = 48.0, pad_bot: float = 96.0) -> Dictionary:
+	# Exact camera-space bearing projection: never flips or glitches behind camera or near z=0!
+	var loc: Vector3 = cam.global_transform.affine_inverse() * wpos
+	var min_x: float = pad_x
+	var max_x: float = maxf(pad_x + 4.0, sz.x - pad_x)
+	var min_y: float = pad_top
+	var max_y: float = maxf(pad_top + 4.0, sz.y - pad_bot)
+	if loc.z < -0.25:
+		var sp: Vector2 = cam.unproject_position(wpos)
+		if sp.x >= min_x and sp.x <= max_x and sp.y >= min_y and sp.y <= max_y:
+			return {"pos": sp, "on_screen": true, "dir": Vector2.ZERO}
+	var d2 := Vector2(loc.x, -loc.y)
+	if d2.length_squared() < 1e-6:
+		d2 = Vector2(0.0, 1.0)
+	d2 = d2.normalized()
+	var rect_ctr := Vector2((min_x + max_x) * 0.5, (min_y + max_y) * 0.5)
+	var half_w: float = maxf(2.0, (max_x - min_x) * 0.5)
+	var half_h: float = maxf(2.0, (max_y - min_y) * 0.5)
+	var tx: float = half_w / maxf(absf(d2.x), 1e-5)
+	var ty: float = half_h / maxf(absf(d2.y), 1e-5)
+	var t: float = minf(tx, ty)
+	return {"pos": rect_ctr + d2 * t, "on_screen": false, "dir": d2}
+
+
+func _draw_waypoint_badge(pos: Vector2, on_screen: bool, dir: Vector2, label_txt: String, col: Color, sz: Vector2) -> void:
+	if on_screen:
+		var dr: float = 10.0
+		_vector_layer.draw_polyline(PackedVector2Array([
+			pos + Vector2(0, -dr), pos + Vector2(dr, 0), pos + Vector2(0, dr), pos + Vector2(-dr, 0), pos + Vector2(0, -dr)
+		]), Color(col.r, col.g, col.b, 0.90), 1.7)
+	else:
+		# Crisp outward directional chevron pinned right on viewport edge
+		var n := dir.normalized() if dir.length_squared() > 0.001 else Vector2.UP
+		var perp := Vector2(-n.y, n.x)
+		var tip: Vector2 = pos + n * 10.0
+		var b1: Vector2 = pos - n * 6.0 + perp * 7.0
+		var b2: Vector2 = pos - n * 6.0 - perp * 7.0
+		_vector_layer.draw_colored_polygon(PackedVector2Array([tip, b1, b2]), Color(col.r, col.g, col.b, 0.95))
+	var font: Font = ThemeDB.fallback_font
+	if font != null:
+		var tsz: Vector2 = font.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+		var lx: float = clampf(pos.x - tsz.x * 0.5, 10.0, maxf(10.0, sz.x - tsz.x - 10.0))
+		var ly: float = pos.y - 18.0 if pos.y > 46.0 else pos.y + 24.0
+		ly = clampf(ly, 18.0, maxf(18.0, sz.y - 14.0))
+		_vector_layer.draw_rect(Rect2(lx - 5.0, ly - 11.0, tsz.x + 10.0, 15.0), Color(0.04, 0.04, 0.05, 0.82), true)
+		_vector_layer.draw_string(font, Vector2(lx, ly), label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col.lightened(0.26))
+
+
 func _draw_vectors() -> void:
 	var sz: Vector2 = _vector_layer.size
 	var ctr: Vector2 = sz * 0.5
-	var c_vec := Color(0.93, 0.90, 0.85, 0.55)
+	var font_hud: Font = ThemeDB.fallback_font
 	if _is_turret_mode:
-		# Crisp gunner turret crosshair ring
-		_vector_layer.draw_arc(ctr, 22.0, 0.0, TAU, 32, Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.72), 1.6)
+		# Crisp gunner turret crosshair ring + sniper magnification scope readout
+		var zoom_x: float = _active_turret_ref.get_zoom_factor() if (_active_turret_ref != null and is_instance_valid(_active_turret_ref)) else 1.0
+		var is_zoomed: bool = zoom_x > 1.35
+		if is_zoomed:
+			_vector_layer.draw_arc(ctr, 148.0, 0.0, TAU, 56, Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.38), 1.5)
+			_vector_layer.draw_arc(ctr, 76.0, 0.0, TAU, 40, Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.52), 1.2)
+			for sgn in [-1.0, 1.0]:
+				_vector_layer.draw_line(ctr + Vector2(sgn * 16.0, 0.0), ctr + Vector2(sgn * 140.0, 0.0), Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.60), 1.1)
+				for tick in [40.0, 72.0, 104.0]:
+					_vector_layer.draw_line(ctr + Vector2(sgn * tick, -5.0), ctr + Vector2(sgn * tick, 5.0), COL_ACCENT, 1.2)
+			_vector_layer.draw_line(ctr + Vector2(0.0, 16.0), ctr + Vector2(0.0, 128.0), Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.55), 1.1)
+		_vector_layer.draw_arc(ctr, 22.0, 0.0, TAU, 32, Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.78), 1.6)
 		_vector_layer.draw_line(ctr + Vector2(-36, 0), ctr + Vector2(-12, 0), COL_ACCENT, 1.5)
 		_vector_layer.draw_line(ctr + Vector2(12, 0), ctr + Vector2(36, 0), COL_ACCENT, 1.5)
 		_vector_layer.draw_line(ctr + Vector2(0, -36), ctr + Vector2(0, -12), COL_ACCENT, 1.5)
 		_vector_layer.draw_line(ctr + Vector2(0, 12), ctr + Vector2(0, 36), COL_ACCENT, 1.5)
 		_vector_layer.draw_circle(ctr, 2.0, COL_ACCENT)
+		if font_hud != null:
+			var ztxt: String = "ZOOM %.1fx  [RMB · Scroll]" % zoom_x if is_zoomed else "OPTICS 1.0x  [Hold RMB Zoom]"
+			var zsz: Vector2 = font_hud.get_string_size(ztxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			_vector_layer.draw_string(font_hud, ctr + Vector2(-zsz.x * 0.5, 56.0 if not is_zoomed else 166.0), ztxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
 	else:
-		# ONE SINGLE unified lagging flight reticle (replaces duplicate white crosshair + blue prograde marker!)
+		# ONE SINGLE unified lagging flight reticle
 		var roff: Vector2 = _telemetry.get("aim_reticle_offset", Vector2.ZERO)
 		var rc: Vector2 = ctr + roff
 		var rcol := Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.90)
@@ -771,14 +840,41 @@ func _draw_vectors() -> void:
 		_vector_layer.draw_line(rc + Vector2(0, -18), rc + Vector2(0, -11), rcol, 1.6)
 		_vector_layer.draw_circle(rc, 2.2, rcol)
 
+		# Full ±90° pitch ladder with bold 0° HORIZON bar so SPACE vs PLANET is always clear
 		var pitch_deg: float = float(_telemetry.get("pitch_deg", 0.0))
-		for step_deg in [-20, -10, 0, 10, 20]:
-			var dy: float = (pitch_deg - float(step_deg)) * 3.2
-			if absf(dy) > 110.0:
+		for step_deg in [-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90]:
+			var dy: float = (pitch_deg - float(step_deg)) * 3.1
+			if absf(dy) > 135.0:
 				continue
-			var w: float = 48.0 if step_deg == 0 else 28.0
-			_vector_layer.draw_line(ctr + Vector2(-w - 28, dy), ctr + Vector2(-28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.25), 1.1)
-			_vector_layer.draw_line(ctr + Vector2(28, dy), ctr + Vector2(w + 28, dy), Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.25), 1.1)
+			var is_zero: bool = (step_deg == 0)
+			var w: float = 68.0 if is_zero else 30.0
+			var lcol: Color = Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.58) if is_zero else (Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.36) if step_deg > 0 else Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.32))
+			_vector_layer.draw_line(ctr + Vector2(-w - 30, dy), ctr + Vector2(-30, dy), lcol, 1.8 if is_zero else 1.1)
+			_vector_layer.draw_line(ctr + Vector2(30, dy), ctr + Vector2(w + 30, dy), lcol, 1.8 if is_zero else 1.1)
+			if font_hud != null and (is_zero or abs(step_deg) == 45 or abs(step_deg) == 90):
+				var plbl: String = "HORIZON" if is_zero else ("%+d°" % step_deg)
+				_vector_layer.draw_string(font_hud, ctr + Vector2(w + 36, dy + 4), plbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, lcol.lightened(0.25))
+
+		# Clear Atmosphere ↔ Orbit orientation banner & zenith/nadir cues
+		var alt_m: float = float(_telemetry.get("altitude", 0.0))
+		var vsi_m: float = float(_telemetry.get("vsi", 0.0))
+		if alt_m >= 360.0 and alt_m <= 1250.0 and font_hud != null:
+			var up_txt: String = "▲ ORBIT / SPACE (+90°)"
+			var up_sz: Vector2 = font_hud.get_string_size(up_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+			_vector_layer.draw_rect(Rect2(ctr.x - up_sz.x * 0.5 - 8.0, 92.0, up_sz.x + 16.0, 20.0), Color(0.03, 0.06, 0.12, 0.78), true)
+			_vector_layer.draw_string(font_hud, Vector2(ctr.x - up_sz.x * 0.5, 106.0), up_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_CYAN)
+
+			var dn_txt: String = "▼ PLANET SURFACE (-90°)"
+			var dn_sz: Vector2 = font_hud.get_string_size(dn_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
+			var dn_y: float = sz.y - 166.0
+			_vector_layer.draw_rect(Rect2(ctr.x - dn_sz.x * 0.5 - 8.0, dn_y - 14.0, dn_sz.x + 16.0, 20.0), Color(0.12, 0.07, 0.03, 0.78), true)
+			_vector_layer.draw_string(font_hud, Vector2(ctr.x - dn_sz.x * 0.5, dn_y), dn_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COL_ACCENT)
+
+			var p_txt: String = ("CLIMBING TO ORBIT · %.0fm / 980m" % alt_m) if vsi_m >= -2.0 else ("DESCENDING TO SURFACE · %.0fm" % alt_m)
+			var p_col: Color = COL_CYAN if vsi_m >= -2.0 else COL_ACCENT
+			var p_sz: Vector2 = font_hud.get_string_size(p_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
+			_vector_layer.draw_rect(Rect2(ctr.x - p_sz.x * 0.5 - 8.0, 118.0, p_sz.x + 16.0, 18.0), Color(0.04, 0.04, 0.06, 0.76), true)
+			_vector_layer.draw_string(font_hud, Vector2(ctr.x - p_sz.x * 0.5, 131.0), p_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, p_col)
 
 	var cam: Camera3D = _active_cam_override if _active_cam_override != null else get_viewport().get_camera_3d()
 
@@ -797,52 +893,22 @@ func _draw_vectors() -> void:
 				_vector_layer.draw_arc(lp, 9.0, 0.0, TAU, 18, COL_RED, 1.8)
 				_vector_layer.draw_line(sp, lp, Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.45), 1.1)
 
-	# Diegetic Interplanetary Corridor Waypoint Diamonds in High Orbit
+	# Diegetic Interplanetary Corridor Waypoint Diamonds / Edge Chevrons in High Orbit
 	if cam != null and not _orbital_waypoints.is_empty():
-		var font: Font = ThemeDB.fallback_font
-		var pad_b := 48.0
 		for wp in _orbital_waypoints:
 			var wpos: Vector3 = wp["pos"]
 			var pname: String = str(wp["name"]).to_upper()
 			var dist_m: float = float(wp["dist"])
 			var wcol: Color = wp["color"]
-			var behind: bool = cam.is_position_behind(wpos)
-			var sp: Vector2 = cam.unproject_position(wpos)
-			if behind:
-				sp = sz - sp
-			sp.x = clampf(sp.x, pad_b, sz.x - pad_b)
-			sp.y = clampf(sp.y, pad_b, sz.y - pad_b - 68.0)
-			var dr: float = 10.0
-			_vector_layer.draw_polyline(PackedVector2Array([
-				sp + Vector2(0, -dr), sp + Vector2(dr, 0), sp + Vector2(0, dr), sp + Vector2(-dr, 0), sp + Vector2(0, -dr)
-			]), Color(wcol.r, wcol.g, wcol.b, 0.88), 1.6)
-			if font != null:
-				var dist_txt: String = "%.1fkm" % (dist_m / 1000.0) if dist_m >= 1000.0 else "%.0fm" % dist_m
-				var label_txt: String = "%s · %s" % [pname, dist_txt]
-				var tsz: Vector2 = font.get_string_size(label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-				var tpos: Vector2 = sp + Vector2(-tsz.x * 0.5, -18.0)
-				_vector_layer.draw_rect(Rect2(tpos.x - 5.0, tpos.y - 11.0, tsz.x + 10.0, 15.0), Color(0.04, 0.04, 0.05, 0.78), true)
-				_vector_layer.draw_string(font, tpos, label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(wcol.r, wcol.g, wcol.b, 1.0).lightened(0.28))
+			var proj: Dictionary = FlightHUD.project_waypoint_to_edge(cam, wpos, sz, 48.0, 48.0, 112.0)
+			var dist_txt: String = "%.1fkm" % (dist_m / 1000.0) if dist_m >= 1000.0 else "%.0fm" % dist_m
+			_draw_waypoint_badge(proj["pos"], bool(proj["on_screen"]), proj["dir"], "%s · %s" % [pname, dist_txt], wcol, sz)
 
 	# Temporary Surface Map Waypoint Pin (visible in-flight on same planet!)
 	if cam != null and _surface_wp_active:
-		var font_w: Font = ThemeDB.fallback_font
-		var behind_w: bool = cam.is_position_behind(_surface_wp_pos)
-		var spw: Vector2 = cam.unproject_position(_surface_wp_pos)
-		if behind_w:
-			spw = sz - spw
-		spw.x = clampf(spw.x, 42.0, sz.x - 42.0)
-		spw.y = clampf(spw.y, 42.0, sz.y - 96.0)
-		_vector_layer.draw_polyline(PackedVector2Array([
-			spw + Vector2(0, -10), spw + Vector2(10, 0), spw + Vector2(0, 10), spw + Vector2(-10, 0), spw + Vector2(0, -10)
-		]), COL_ACCENT, 2.0)
-		if font_w != null:
-			var dm_w: float = cam.global_position.distance_to(_surface_wp_pos)
-			var wtxt: String = "%s · %.0fm" % [_surface_wp_label, dm_w]
-			var wsz: Vector2 = font_w.get_string_size(wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-			var wtpos: Vector2 = spw + Vector2(-wsz.x * 0.5, -16.0)
-			_vector_layer.draw_rect(Rect2(wtpos.x - 4.0, wtpos.y - 11.0, wsz.x + 8.0, 15.0), Color(0.06, 0.05, 0.04, 0.84), true)
-			_vector_layer.draw_string(font_w, wtpos, wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
+		var proj_w: Dictionary = FlightHUD.project_waypoint_to_edge(cam, _surface_wp_pos, sz, 42.0, 42.0, 108.0)
+		var dm_w: float = cam.global_position.distance_to(_surface_wp_pos)
+		_draw_waypoint_badge(proj_w["pos"], bool(proj_w["on_screen"]), proj_w["dir"], "%s · %.0fm" % [_surface_wp_label, dm_w], COL_ACCENT, sz)
 
 
 func _sync_radar_vp_active() -> void:

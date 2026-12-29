@@ -4,6 +4,11 @@ extends RefCounted
 # Shared explosive crash, fire plume, shockwave & pilot impact-damage helper
 # for both SixDofShip starfighters/freighters and HoverVehicle repulsor speeders.
 
+const MAX_ACTIVE_CHUNKS: int = 10
+static var _active_wreck_chunks: Array[RigidBody3D] = []
+static var _cached_ember_mat: StandardMaterial3D
+static var _cached_outer_mats: Dictionary = {}
+
 
 static func compute_severity(impact_speed: float, is_ship: bool, hull_after: float) -> String:
 	var cat_spd: float = 58.0 if is_ship else 30.0
@@ -66,9 +71,11 @@ static func spawn_impact_vfx(parent_node: Node, hit_pos: Vector3, severity: Stri
 
 	var tree: SceneTree = parent_node.get_tree()
 	if tree != null:
+		var burst_id: int = burst.get_instance_id()
 		tree.create_timer(1.3 if is_cat else 0.85).timeout.connect(func() -> void:
-			if is_instance_valid(burst):
-				burst.queue_free())
+			var b_obj: Object = instance_from_id(burst_id)
+			if b_obj != null and is_instance_valid(b_obj):
+				(b_obj as Node).queue_free())
 
 	# Multi-stage fireball shockwave sphere for hard & catastrophic crashes
 	if is_hard or is_cat:
@@ -133,9 +140,11 @@ static func spawn_impact_vfx(parent_node: Node, hit_pos: Vector3, severity: Stri
 			smoke.global_position = hit_pos
 			smoke.emitting = true
 			if tree != null:
+				var smoke_id: int = smoke.get_instance_id()
 				tree.create_timer(2.1).timeout.connect(func() -> void:
-					if is_instance_valid(smoke):
-						smoke.queue_free())
+					var s_obj: Object = instance_from_id(smoke_id)
+					if s_obj != null and is_instance_valid(s_obj):
+						(s_obj as Node).queue_free())
 
 
 static func attach_fire_plume(target: Node3D, local_offset: Vector3 = Vector3(0.0, 0.65, 0.0)) -> Node3D:
@@ -256,40 +265,58 @@ static func spawn_local_fire_node(target: Node3D, local_offset: Vector3, scale_m
 	return root
 
 
+static func _prune_wreck_pool() -> void:
+	for i in range(_active_wreck_chunks.size() - 1, -1, -1):
+		if not is_instance_valid(_active_wreck_chunks[i]):
+			_active_wreck_chunks.remove_at(i)
+	while _active_wreck_chunks.size() >= MAX_ACTIVE_CHUNKS:
+		var old_rb: RigidBody3D = _active_wreck_chunks.pop_front()
+		if is_instance_valid(old_rb):
+			old_rb.queue_free()
+
+
 static func spawn_wreckage_breakup(parent_node: Node, origin_xform: Transform3D, lin_vel: Vector3, hull_col: Color = Color(0.36, 0.34, 0.32), scale_mult: float = 1.0) -> Array[RigidBody3D]:
-	# Spawns 8 physical tumbling wreckage chunks (hull plates, wings, engine nacelles)
-	# with charred metallic outer faces + glowing ember undersides & attached fire/smoke plumes!
+	# Spawns 5 lightweight physical tumbling wreckage chunks with cached materials,
+	# zero per-chunk OmniLight3Ds, and VisibleOnScreenNotifier3D auto-cleanup once off-screen!
 	var spawned: Array[RigidBody3D] = []
 	if parent_node == null:
 		return spawned
 
-	var outer_mat := StandardMaterial3D.new()
-	outer_mat.albedo_color = hull_col.darkened(0.45)
-	outer_mat.metallic = 0.62
-	outer_mat.roughness = 0.68
+	_prune_wreck_pool()
+	var ckey: String = hull_col.to_html(false)
+	var outer_mat: StandardMaterial3D = _cached_outer_mats.get(ckey, null)
+	if outer_mat == null:
+		outer_mat = StandardMaterial3D.new()
+		outer_mat.albedo_color = hull_col.darkened(0.45)
+		outer_mat.metallic = 0.62
+		outer_mat.roughness = 0.68
+		_cached_outer_mats[ckey] = outer_mat
 
-	var ember_mat := StandardMaterial3D.new()
-	ember_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ember_mat.albedo_color = Color(1.0, 0.48, 0.10)
-	ember_mat.emission_enabled = true
-	ember_mat.emission = Color(1.0, 0.36, 0.06)
-	ember_mat.emission_energy_multiplier = 4.2
+	if _cached_ember_mat == null:
+		_cached_ember_mat = StandardMaterial3D.new()
+		_cached_ember_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_cached_ember_mat.albedo_color = Color(1.0, 0.48, 0.10)
+		_cached_ember_mat.emission_enabled = true
+		_cached_ember_mat.emission = Color(1.0, 0.36, 0.06)
+		_cached_ember_mat.emission_energy_multiplier = 3.8
 
 	var chunk_specs: Array[Dictionary] = [
 		{"sz": Vector3(1.8, 0.32, 2.4), "off": Vector3(-1.4, 0.4, 0.0), "kind": "box"},
 		{"sz": Vector3(1.8, 0.32, 2.4), "off": Vector3(1.4, 0.4, 0.0),  "kind": "box"},
 		{"sz": Vector3(1.2, 0.55, 2.2), "off": Vector3(0.0, 0.5, -1.6), "kind": "box"},
 		{"sz": Vector3(0.65, 0.65, 1.8),"off": Vector3(-0.9, 0.2, 1.8), "kind": "cyl"},
-		{"sz": Vector3(0.65, 0.65, 1.8),"off": Vector3(0.9, 0.2, 1.8),  "kind": "cyl"},
-		{"sz": Vector3(1.1, 0.26, 1.3), "off": Vector3(0.2, 0.9, 0.4),  "kind": "box"},
-		{"sz": Vector3(0.85, 0.22, 1.1),"off": Vector3(-0.8, 0.7, -0.8),"kind": "box"},
-		{"sz": Vector3(0.9, 0.40, 0.9), "off": Vector3(0.7, 0.6, 0.9),  "kind": "box"},
+		{"sz": Vector3(0.95, 0.36, 1.1),"off": Vector3(0.7, 0.6, 0.9),  "kind": "box"},
 	]
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(Time.get_ticks_usec()) & 0x7fffffff
+	var tree: SceneTree = parent_node.get_tree()
 
 	for i in chunk_specs.size():
+		if _active_wreck_chunks.size() >= MAX_ACTIVE_CHUNKS:
+			var oldest: RigidBody3D = _active_wreck_chunks.pop_front()
+			if is_instance_valid(oldest):
+				oldest.queue_free()
 		var spec: Dictionary = chunk_specs[i]
 		var sz: Vector3 = (spec["sz"] as Vector3) * scale_mult
 		var rb := RigidBody3D.new()
@@ -311,6 +338,7 @@ static func spawn_wreckage_breakup(parent_node: Node, origin_xform: Transform3D,
 			cm.top_radius = sz.x * 0.45
 			cm.bottom_radius = sz.x * 0.50
 			cm.height = sz.z
+			cm.radial_segments = 8
 			cm.material = outer_mat
 			mi.mesh = cm
 			mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
@@ -325,10 +353,15 @@ static func spawn_wreckage_breakup(parent_node: Node, origin_xform: Transform3D,
 		var seam := MeshInstance3D.new()
 		var sbm := BoxMesh.new()
 		sbm.size = Vector3(sz.x * 0.72, maxf(0.06, sz.y * 0.25), sz.z * 0.72)
-		sbm.material = ember_mat
+		sbm.material = _cached_ember_mat
 		seam.mesh = sbm
 		seam.position = Vector3(0.0, -sz.y * 0.42, 0.0)
 		rb.add_child(seam)
+
+		var notifier := VisibleOnScreenNotifier3D.new()
+		notifier.name = "WreckScreenNotifier"
+		notifier.aabb = AABB(-sz, sz * 2.0)
+		rb.add_child(notifier)
 
 		parent_node.add_child(rb)
 		var local_off: Vector3 = (spec["off"] as Vector3) * scale_mult
@@ -339,14 +372,50 @@ static func spawn_wreckage_breakup(parent_node: Node, origin_xform: Transform3D,
 		rb.linear_velocity = lin_vel * 0.35 + burst_dir * rng.randf_range(7.0, 15.5) * maxf(0.65, scale_mult * 0.85)
 		rb.angular_velocity = Vector3(rng.randf_range(-5.5, 5.5), rng.randf_range(-5.5, 5.5), rng.randf_range(-5.5, 5.5))
 
-		if i < 3:
-			attach_fire_plume(rb, Vector3(0.0, sz.y * 0.45, 0.0))
+		# Only attach a single lightweight ember/flame emitter (NO OmniLight3D!) on chunk 0
+		if i == 0:
+			var flame := GPUParticles3D.new()
+			flame.amount = 10
+			flame.lifetime = 0.48
+			var fpm := ParticleProcessMaterial.new()
+			fpm.direction = Vector3(0.0, 1.0, 0.0)
+			fpm.spread = 28.0
+			fpm.initial_velocity_min = 1.6
+			fpm.initial_velocity_max = 3.2
+			fpm.gravity = Vector3(0.0, 1.4, 0.0)
+			flame.process_material = fpm
+			var fbm := BoxMesh.new()
+			fbm.size = Vector3(0.24, 0.24, 0.24) * clampf(scale_mult, 0.7, 1.5)
+			fbm.material = _cached_ember_mat
+			flame.draw_pass_1 = fbm
+			flame.position = Vector3(0.0, sz.y * 0.45, 0.0)
+			rb.add_child(flame)
 
+		CurvedWorldHelper.apply_recursive(rb)
+		_active_wreck_chunks.append(rb)
 		spawned.append(rb)
-		var tree: SceneTree = parent_node.get_tree()
 		if tree != null:
-			tree.create_timer(5.5).timeout.connect(func() -> void:
-				if is_instance_valid(rb):
-					rb.queue_free())
+			var rb_id: int = rb.get_instance_id()
+			var n_id: int = notifier.get_instance_id()
+			# After short initial blast grace, immediately cull chunks that leave the camera frustum!
+			tree.create_timer(0.75).timeout.connect(func() -> void:
+				var rb_obj: Object = instance_from_id(rb_id)
+				if rb_obj == null or not is_instance_valid(rb_obj):
+					return
+				var n_obj: Object = instance_from_id(n_id)
+				if n_obj != null and is_instance_valid(n_obj):
+					var vn := n_obj as VisibleOnScreenNotifier3D
+					if not vn.is_on_screen():
+						(rb_obj as Node).queue_free()
+					else:
+						vn.screen_exited.connect(func() -> void:
+							var rb_exit: Object = instance_from_id(rb_id)
+							if rb_exit != null and is_instance_valid(rb_exit):
+								(rb_exit as Node).queue_free()))
+			# Hard cap lifetime even if staring straight at debris
+			tree.create_timer(3.2).timeout.connect(func() -> void:
+				var rb_cap: Object = instance_from_id(rb_id)
+				if rb_cap != null and is_instance_valid(rb_cap):
+					(rb_cap as Node).queue_free())
 	return spawned
 

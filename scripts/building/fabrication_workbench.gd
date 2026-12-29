@@ -10,6 +10,8 @@ signal open_studio_requested()
 
 const INTERACT_RANGE: float = 3.6
 
+@export var managed_by_world: bool = false
+
 var _sparks: GPUParticles3D
 var _holo_mesh: MeshInstance3D
 var _build_preview: MeshInstance3D
@@ -18,6 +20,7 @@ var _last_prompt_state: bool = false
 
 
 func _ready() -> void:
+	add_to_group("workbenches")
 	collision_layer = (1 << 0) | (1 << 5)  # world + interactable
 	collision_mask = 0
 	_build_visual()
@@ -158,6 +161,8 @@ func _process(delta: float) -> void:
 	if _build_preview != null and _build_preview.visible:
 		_build_preview.rotation.y += delta * 1.4
 
+	if managed_by_world:
+		return
 	var player := get_tree().get_first_node_in_group("player") as Node3D
 	_player_near = (player != null and player.global_position.distance_to(global_position) <= INTERACT_RANGE)
 	if _player_near != _last_prompt_state:
@@ -166,5 +171,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if managed_by_world:
+		return
 	if _player_near and event.is_action_pressed("interact"):
 		open_studio_requested.emit()
+		get_viewport().set_input_as_handled()

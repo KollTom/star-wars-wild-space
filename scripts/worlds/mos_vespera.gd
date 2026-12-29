@@ -20,11 +20,11 @@ const CAPITAL_DOCK_POS := Vector3(175.0, 0.0, 48.0)
 const CAPITAL_TERM_POS := Vector3(95.0, 0.9, 10.0)
 const SPEEDER_TERM_POS := Vector3(-8.8, 0.0, 14.0)
 const SPEEDER_BAY_POS := Vector3(-6.0, 0.85, 16.4)
-const ORBIT_ALT_START: float = 700.0
-const ORBIT_ALT_FULL: float = 1800.0
+const ORBIT_ALT_START: float = 460.0
+const ORBIT_ALT_FULL: float = 1150.0
 const ORBIT_CENTER_Y: float = 2600.0
-const ATMO_SWAP_UP_Y: float = 1250.0
-const ATMO_SWAP_DOWN_Y: float = 1050.0
+const ATMO_SWAP_UP_Y: float = 980.0
+const ATMO_SWAP_DOWN_Y: float = 820.0
 const INTERPLANETARY_PLANET_DIST: float = 18500.0
 const INTERPLANETARY_JUMP_DIST: float = 9200.0
 const INTERPLANETARY_FALLBACK_DIST: float = 12500.0
@@ -158,6 +158,10 @@ var _active_vehicle_bay_label: String = "Mos Vespera"
 var _near_resource: ResourceNode
 var _near_shrine: ForceShrine
 var _near_house_node: Node3D
+var _near_crate: SalvageCrate
+var _near_workbench: FabricationWorkbench
+var _interact_debounce_t: float = 0.0
+var _sync_objects: Dictionary[String, Node3D] = {}
 var _vaporator_positions: Array[Vector3] = []
 var _vaporator_cds: Array[float] = []
 var _near_vap_idx: int = -1
@@ -334,15 +338,23 @@ func _run_build_step(step_idx: int) -> void:
 			GameEvents.item_drop_requested.connect(_on_local_item_drop_requested)
 			GameEvents.enemy_defeated.connect(_on_enemy_defeated)
 			GameEvents.modular_loadout_applied.connect(_on_modular_loadout_applied)
+			GameEvents.player_death_state_changed.connect(_on_hero_death_state_changed)
 		11:
 			_wrap_entries.append({"node": _mos_vespera_hub, "base_xz": Vector2.ZERO})
-			CurvedWorldHelper.apply_recursive(_mos_vespera_hub)
+			CurvedWorldHelper.apply_recursive(_surface_group)
 			if _terrain_root != null:
 				CurvedWorldHelper.apply_recursive(_terrain_root)
 			if _hero != null and _hero.get("model_root") != null:
 				CurvedWorldHelper.apply_recursive(_hero.get("model_root") as Node)
 			if _sky_traffic != null:
 				CurvedWorldHelper.apply_recursive(_sky_traffic)
+			if _companion_droid != null:
+				CurvedWorldHelper.apply_recursive(_companion_droid)
+			if _active_speeder != null:
+				CurvedWorldHelper.apply_recursive(_active_speeder)
+			for grp_c in ["salvage_crates", "force_telekinesis_props", "force_pushable", "world_pickups"]:
+				for gn in get_tree().get_nodes_in_group(grp_c):
+					CurvedWorldHelper.apply_recursive(gn)
 			AudioDirector.play_ambience("mos_vespera_ambience", -9.0)
 
 
@@ -813,6 +825,7 @@ func _spawn_force_tk_props() -> void:
 				rb.add_child(ps.instantiate())
 		rb.position = sd["pos"]
 		_mos_vespera_hub.add_child(rb)
+		_register_sync_object("kessara_tk_prop_%d" % i, rb)
 
 
 func _spawn_landing_beacon(parent: Node, pos: Vector3, col: Color) -> void:
@@ -1266,6 +1279,7 @@ func _spawn_salvage_crates() -> void:
 		sc.position = info[0]
 		sc.crate_label = info[1]
 		sc.loot_tier = int(info[2])
+		sc.managed_by_world = true
 		_mos_vespera_hub.add_child(sc)
 
 
@@ -1897,6 +1911,7 @@ func _spawn_player_and_hud() -> void:
 func _place_workbench_and_studio() -> void:
 	_workbench = WORKBENCH_SCENE.instantiate() as FabricationWorkbench
 	_workbench.name = "FabricationWorkbench"
+	_workbench.managed_by_world = true
 	_workbench.position = Vector3(3.6, 0.0, 2.2)
 	_workbench.rotation_degrees = Vector3(0.0, -52.0, 0.0)
 	_workbench.open_studio_requested.connect(func() -> void: _open_studio(true))
@@ -2042,12 +2057,14 @@ func _spawn_active_ship(ship_id: String) -> void:
 		target_ship.global_position = Vector3(CAPITAL_DOCK_POS.x, deck_y + target_ship.bottom_offset + 0.02, CAPITAL_DOCK_POS.z)
 		target_ship.sync_autopilot_hold_pos()
 		CurvedWorldHelper.apply_recursive(target_ship)
-		CurvedWorldHelper.set_curvature_enabled(target_ship, false)
+		CurvedWorldHelper.set_curvature_enabled(target_ship, not _hero_aboard_ship)
+		_register_sync_object("player_capital_ship", target_ship)
 	else:
 		target_ship.rotation_degrees = Vector3(0.0, -64.0, 0.0)
 		target_ship.global_position = Vector3(PAD_SHIP_POS.x, PAD_SHIP_POS.y + target_ship.bottom_offset + 0.02, PAD_SHIP_POS.z)
 		CurvedWorldHelper.apply_recursive(target_ship)
 		CurvedWorldHelper.set_curvature_enabled(target_ship, true)
+		_register_sync_object("player_pad_ship", target_ship)
 	target_ship.set_parked_collision_state()
 	if is_cap:
 		_populate_capital_default_fighters(target_ship)
@@ -2080,7 +2097,7 @@ func _populate_capital_default_fighters(cap_ship: SixDofShip) -> void:
 		hs.pilot_active = false
 		hs.load_ship_spec(ShipCatalog.get_spec(fid))
 		CurvedWorldHelper.apply_recursive(hs)
-		CurvedWorldHelper.set_curvature_enabled(hs, false)
+		CurvedWorldHelper.set_curvature_enabled(hs, not _hero_aboard_ship)
 		var x_off: float = 0.0 if default_list.size() == 1 else (-5.5 if i == 0 else 5.5)
 		var local_xf := Transform3D(Basis.from_euler(Vector3(0.0, PI, 0.0)), base_pad + Vector3(x_off, hs.bottom_offset + 0.02, 0.0))
 		hs.global_transform = cap_ship.global_transform * local_xf
@@ -2114,7 +2131,7 @@ func _place_hangar_ship_on_pad() -> void:
 	_hangar_ship.is_landed = true
 	_hangar_ship.pilot_active = false
 	_hangar_ship_docked = true
-	CurvedWorldHelper.set_curvature_enabled(_hangar_ship, false)
+	CurvedWorldHelper.set_curvature_enabled(_hangar_ship, not _hero_aboard_ship)
 	_hangar_ship.set_parked_collision_state()
 
 
@@ -2147,7 +2164,32 @@ func _spawn_hangar_ship(ship_id: String) -> void:
 	GameEvents.toast_message.emit("Hangar bay ready: %s parked on deck" % str(chosen_spec.get("name", ship_id)))
 
 
+func _on_hero_death_state_changed(is_dead: bool, _t: float, _c: bool) -> void:
+	if is_dead:
+		_force_release_all_ships()
+
+
+func _force_release_all_ships() -> void:
+	var ships: Array[SixDofShip] = []
+	for cand in [_controlled_ship, _active_ship, _pad_ship, _capital_ship, _hangar_ship]:
+		if cand != null and is_instance_valid(cand) and not ships.has(cand):
+			ships.append(cand)
+	for hs in _hangar_ships:
+		if hs != null and is_instance_valid(hs) and not ships.has(hs):
+			ships.append(hs)
+	for sh in ships:
+		sh.pilot_active = false
+		sh.controls_locked = true
+		for t in sh.turrets:
+			if is_instance_valid(t):
+				t.set_active(false)
+	_active_turret_idx = -1
+	if _flight_hud != null:
+		_flight_hud.set_turret_ref(null)
+
+
 func _on_hangar_ship_destroyed() -> void:
+	_force_release_all_ships()
 	GameEvents.toast_message.emit("Hangar fighter lost — respawning inside capital bay")
 	get_tree().create_timer(1.5).timeout.connect(func() -> void:
 		if not is_instance_valid(self):
@@ -2332,6 +2374,7 @@ func _close_surface_map() -> void:
 
 
 func _on_ship_destroyed() -> void:
+	_force_release_all_ships()
 	GameEvents.toast_message.emit("Ship destroyed — recovered at Mos Vespera Shipyard")
 	get_tree().create_timer(1.6).timeout.connect(func() -> void:
 		if not is_instance_valid(self):
@@ -2426,6 +2469,7 @@ func _enter_turret_mode(idx: int) -> void:
 	_flight_hud.visible = true
 	var ts: ShipTurretStation = _active_ship.turrets[idx]
 	ts.set_active(true)
+	_flight_hud.set_turret_ref(ts)
 	_flight_hud.set_camera_override(ts.get_camera())
 	_flight_hud.set_seat_mode(true, ts.seat_label)
 	if not DisplayServer.get_name().begins_with("headless"):
@@ -2479,6 +2523,7 @@ func _exit_seat_to_foot() -> void:
 	_hero.studio_open = false
 	_hero.sync_camera_preference()
 	_flight_hud.visible = false
+	_flight_hud.set_turret_ref(null)
 	_flight_hud.set_camera_override(null)
 	_hud.visible = true
 	if not DisplayServer.get_name().begins_with("headless"):
@@ -2828,7 +2873,9 @@ func _process(delta: float) -> void:
 			_last_loc_label = loc_txt
 			_hud.set_location_label(loc_txt)
 
-	# On-foot diegetic interaction prompts (shipyard terminal & inside-cabin stations!)
+	# On-foot diegetic interaction prompts (strictly single-target closest arbitration!)
+	if _interact_debounce_t > 0.0:
+		_interact_debounce_t = maxf(0.0, _interact_debounce_t - delta)
 	if _player_mode != "foot" or _hero.studio_open:
 		if _ship_station_near != "":
 			_ship_station_near = ""
@@ -2840,149 +2887,112 @@ func _process(delta: float) -> void:
 	_interact_scan_accum = 0.0
 	_last_interact_pos = _hero.global_position
 
-	var next_near: String = ""
-	var prompt: String = ""
-	var is_walkable: bool = bool(_active_ship.ship_spec.get("walkable", false))
-	var loc_h: Vector3 = _active_ship.to_local(_hero.global_position)
+	var hpos: Vector3 = _hero.global_position
+	var best := {"id": "", "prompt": "", "dist": 1e9}
 	_near_pickup_node = null
 	_near_resource = null
 	_near_shrine = null
+	_near_crate = null
+	_near_workbench = null
+	_near_house_node = null
+	_near_vap_idx = -1
+
+	var try_cand := func(cid: String, cprompt: String, d: float, max_r: float) -> bool:
+		if d <= max_r and d < float(best["dist"]):
+			best["dist"] = d
+			best["id"] = cid
+			best["prompt"] = cprompt
+			return true
+		return false
+
 	for pnode in get_tree().get_nodes_in_group("world_pickups"):
 		var wp := pnode as WorldItemPickup
-		if wp != null and _hero.global_position.distance_to(wp.global_position) <= 2.6:
+		if wp != null and try_cand.call("pickup", "Pick up %s" % str(wp.item_data.get("name", "Gear")), hpos.distance_to(wp.global_position), 2.6):
 			_near_pickup_node = wp
-			next_near = "pickup"
-			prompt = "Pick up %s" % str(wp.item_data.get("name", "Gear"))
-			break
 
-	if next_near == "":
-		for rn_node in get_tree().get_nodes_in_group("resource_nodes"):
-			var rn := rn_node as ResourceNode
-			if rn != null and rn.is_visible_in_tree() and rn.is_available() and _hero.global_position.distance_to(rn.global_position) <= 3.0:
-				_near_resource = rn
-				next_near = "resource"
-				prompt = rn.get_prompt_label()
-				break
+	for cnode in get_tree().get_nodes_in_group("salvage_crates"):
+		var sc := cnode as SalvageCrate
+		if sc != null and sc.is_visible_in_tree() and sc.is_available() and try_cand.call("salvage_crate", "Loot %s" % sc.crate_label, hpos.distance_to(sc.global_position), sc.interact_radius):
+			_near_crate = sc
 
-	if next_near == "":
-		for sn_node in get_tree().get_nodes_in_group("force_shrines"):
-			var sn := sn_node as ForceShrine
-			if sn != null and sn.is_visible_in_tree() and _hero.global_position.distance_to(sn.global_position) <= 4.2:
-				_near_shrine = sn
-				next_near = "shrine"
-				prompt = "Meditate at %s" % sn.shrine_name
-				break
+	for wb_node in get_tree().get_nodes_in_group("workbenches"):
+		var wb := wb_node as FabricationWorkbench
+		if wb != null and wb.is_visible_in_tree() and try_cand.call("workbench", "Fabrication workbench", hpos.distance_to(wb.global_position), FabricationWorkbench.INTERACT_RANGE):
+			_near_workbench = wb
 
-	if next_near != "":
-		pass
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-12.3, 0.0, 5.1)) <= 2.8:
-		next_near = "sabacc"
-		prompt = "Play Corellian Sabacc"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-10.7, 0.0, -2.7)) <= 2.8:
-		next_near = "bounties"
-		prompt = "Bounty Guild Board"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(5.2, 0.0, 6.2)) <= 3.1:
-		next_near = "vendor"
-		prompt = "Alloy & Parts Stall"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(7.4, 0.0, 1.4)) <= 3.1:
-		next_near = "food_stall"
-		prompt = "Spice & Rations Food Stall"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-10.2, 0.0, 12.2)) <= 3.1:
-		next_near = "black_market"
-		prompt = "Black-Market Slicer Booth"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-11.4, 2.48, -17.6)) <= 3.2:
-		next_near = "curio_stall"
-		prompt = "Relic & Curio Trader"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-17.4, 0.08, 1.5)) <= 3.1:
-		next_near = "barkeep"
-		prompt = "Order Frontier Drink (Cantina Barkeep)"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(-7.6, 0.0, 2.2)) <= 2.7:
-		next_near = "wardrobe_plaza"
-		prompt = "Customize Appearance (Wardrobe Mirror)"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(Vector3(11.5, 0.0, -18.5)) <= 3.0:
-		next_near = "relay"
-		prompt = "Slice Imperial Relay (clear Heat)"
-	elif _current_system_planet == "kessara" and _hero.global_position.distance_to(PAD_TERMINAL_POS) <= 3.4:
-		next_near = "terminal"
+	for rn_node in get_tree().get_nodes_in_group("resource_nodes"):
+		var rn := rn_node as ResourceNode
+		if rn != null and rn.is_visible_in_tree() and rn.is_available() and try_cand.call("resource", rn.get_prompt_label(), hpos.distance_to(rn.global_position), 3.0):
+			_near_resource = rn
+
+	for sn_node in get_tree().get_nodes_in_group("force_shrines"):
+		var sn := sn_node as ForceShrine
+		if sn != null and sn.is_visible_in_tree() and try_cand.call("shrine", "Meditate at %s" % sn.shrine_name, hpos.distance_to(sn.global_position), 4.2):
+			_near_shrine = sn
+
+	if _current_system_planet == "kessara":
+		try_cand.call("sabacc", "Play Corellian Sabacc", hpos.distance_to(Vector3(-12.3, 0.0, 5.1)), 2.8)
+		try_cand.call("bounties", "Bounty Guild Board", hpos.distance_to(Vector3(-10.7, 0.0, -2.7)), 2.8)
+		try_cand.call("vendor", "Alloy & Parts Stall", hpos.distance_to(Vector3(5.2, 0.0, 6.2)), 3.1)
+		try_cand.call("food_stall", "Spice & Rations Food Stall", hpos.distance_to(Vector3(7.4, 0.0, 1.4)), 3.1)
+		try_cand.call("black_market", "Black-Market Slicer Booth", hpos.distance_to(Vector3(-10.2, 0.0, 12.2)), 3.1)
+		try_cand.call("curio_stall", "Relic & Curio Trader", hpos.distance_to(Vector3(-11.4, 2.48, -17.6)), 3.2)
+		try_cand.call("barkeep", "Order Frontier Drink (Cantina Barkeep)", hpos.distance_to(Vector3(-17.4, 0.08, 1.5)), 3.1)
+		try_cand.call("wardrobe_plaza", "Customize Appearance (Wardrobe Mirror)", hpos.distance_to(Vector3(-7.6, 0.0, 2.2)), 2.7)
+		try_cand.call("relay", "Slice Imperial Relay (clear Heat)", hpos.distance_to(Vector3(11.5, 0.0, -18.5)), 3.0)
 		var cur_sname: String = str(_active_ship.ship_spec.get("name", "Ship")) if _active_ship != null else "None"
-		prompt = "Open Shipyard Terminal (%s)" % cur_sname
-	elif _current_system_planet == "kessara" and _is_near_capital_dock_terminal(_hero.global_position):
-		next_near = "capital_terminal"
-		prompt = "Open Capital Fleet Drydock Terminal"
-	elif _current_system_planet != "kessara" and _planet_stations.has(_current_system_planet):
+		try_cand.call("terminal", "Open Shipyard Terminal (%s)" % cur_sname, hpos.distance_to(PAD_TERMINAL_POS), 3.4)
+		if _is_near_capital_dock_terminal(hpos):
+			try_cand.call("capital_terminal", "Open Capital Fleet Drydock Terminal", 1.0, 4.0)
+	elif _planet_stations.has(_current_system_planet):
 		for st_d in (_planet_stations[_current_system_planet] as Array):
-			if _hero.global_position.distance_to(st_d["pos"]) <= float(st_d.get("radius", 3.1)):
-				next_near = str(st_d["id"])
-				prompt = str(st_d.get("prompt", "Interact"))
-				break
-	if next_near != "":
-		pass
-	elif _hangar_ship != null and is_instance_valid(_hangar_ship) and _hangar_ship.is_landed and _hero.global_position.distance_to(_hangar_ship.global_position) <= 5.2:
-		next_near = "hangar_pilot"
-		prompt = "Enter %s cockpit" % str(_hangar_ship.ship_spec.get("name", "Fighter"))
-	elif _active_speeder != null and not _active_speeder.is_destroyed and _hero.global_position.distance_to(_active_speeder.global_position) <= 3.2:
-		next_near = "speeder"
-		prompt = "Mount %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder"))
-	elif _find_near_vehicle_terminal(_hero.global_position) != null:
-		var vt: Dictionary = _find_near_vehicle_terminal(_hero.global_position)
-		_active_vehicle_bay_pos = vt["bay_pos"]
-		_active_vehicle_bay_label = str(vt["label"])
-		next_near = "speeder_terminal"
-		prompt = "Open Vehicle Spawner (%s)" % _active_vehicle_bay_label
-	else:
-		# Check Moisture Vaporators, Living Droids (R4-K7 / GNK-7), and Enterable House Interior Lockers!
-		_near_vap_idx = -1
-		for vi in _vaporator_positions.size():
-			if _vaporator_cds[vi] <= 0.0 and _hero.global_position.distance_to(_vaporator_positions[vi]) <= 2.8:
-				_near_vap_idx = vi
-				next_near = "vaporator"
-				prompt = "Harvest Moisture Vaporator"
-				break
-		if next_near == "":
-			_near_house_node = null
-			for hnode in get_tree().get_nodes_in_group("house_interactables"):
-				var hn := hnode as Node3D
-				if hn != null and hn.is_visible_in_tree() and _hero.global_position.distance_to(hn.global_position) <= 2.5:
-					_near_house_node = hn
-					next_near = "house_locker"
-					prompt = str(hn.get_meta("house_label", "Interior Supply Locker"))
-					break
-		if next_near == "":
-			for dnode in get_tree().get_nodes_in_group("force_pushable"):
-				var fn := dnode as FrontierNPC
-				if fn == null or not fn.is_visible_in_tree() or _hero.global_position.distance_to(fn.global_position) > 2.6:
-					continue
-				if fn.role == FrontierNPC.Role.ASTROMECH_DROID:
-					next_near = "r4_ping"
-					prompt = "Talk to R4-K7 (Ore & Enemy Ping)"
-					break
-				elif fn.role == FrontierNPC.Role.GONK_DROID:
-					next_near = "gonk_charge"
-					prompt = "Recharge at GNK-7 (Full Fuel & Stamina)"
-					break
-		if next_near == "":
-			for psh_c in _get_player_ships():
-				var p_walk: bool = bool(psh_c.ship_spec.get("walkable", false))
-				var p_loc: Vector3 = psh_c.to_local(_hero.global_position)
-				if p_walk and (_hero_aboard_ship or not bool(psh_c.ship_spec.get("capital_class", false))):
-					var st_list: Array = psh_c.ship_spec.get("interior_stations", [])
-					for st_d in st_list:
-						var st_id: String = str(st_d["id"])
-						if st_id == "turret" and psh_c.turrets.is_empty():
-							continue
-						if p_loc.distance_to(st_d["pos"]) <= float(st_d.get("radius", 2.2)):
-							_active_ship = psh_c
-							next_near = st_id
-							prompt = str(st_d.get("prompt", "Interact"))
-							break
-					if next_near != "":
-						break
-				elif psh_c.is_landed and _hero.global_position.distance_to(psh_c.global_position) <= 5.8:
-					_active_ship = psh_c
-					next_near = "pilot"
-					prompt = "Enter %s cockpit" % str(psh_c.ship_spec.get("name", "Fighter"))
-					break
+			try_cand.call(str(st_d["id"]), str(st_d.get("prompt", "Interact")), hpos.distance_to(st_d["pos"]), float(st_d.get("radius", 3.1)))
 
+	if _hangar_ship != null and is_instance_valid(_hangar_ship) and _hangar_ship.is_landed:
+		try_cand.call("hangar_pilot", "Enter %s cockpit" % str(_hangar_ship.ship_spec.get("name", "Fighter")), hpos.distance_to(_hangar_ship.global_position), 5.2)
+	if _active_speeder != null and not _active_speeder.is_destroyed:
+		try_cand.call("speeder", "Mount %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")), hpos.distance_to(_active_speeder.global_position), 3.2)
+	var vt_near: Variant = _find_near_vehicle_terminal(hpos)
+	if vt_near != null:
+		var vt: Dictionary = vt_near
+		if try_cand.call("speeder_terminal", "Open Vehicle Spawner (%s)" % str(vt["label"]), hpos.distance_to(vt["term_pos"]), 3.5):
+			_active_vehicle_bay_pos = vt["bay_pos"]
+			_active_vehicle_bay_label = str(vt["label"])
+
+	for vi in _vaporator_positions.size():
+		if _vaporator_cds[vi] <= 0.0 and try_cand.call("vaporator", "Harvest Moisture Vaporator", hpos.distance_to(_vaporator_positions[vi]), 2.8):
+			_near_vap_idx = vi
+
+	for hnode in get_tree().get_nodes_in_group("house_interactables"):
+		var hn := hnode as Node3D
+		if hn != null and hn.is_visible_in_tree() and try_cand.call("house_locker", str(hn.get_meta("house_label", "Interior Supply Locker")), hpos.distance_to(hn.global_position), 2.5):
+			_near_house_node = hn
+
+	for dnode in get_tree().get_nodes_in_group("force_pushable"):
+		var fn := dnode as FrontierNPC
+		if fn == null or not fn.is_visible_in_tree():
+			continue
+		if fn.role == FrontierNPC.Role.ASTROMECH_DROID:
+			try_cand.call("r4_ping", "Talk to R4-K7 (Ore & Enemy Ping)", hpos.distance_to(fn.global_position), 2.6)
+		elif fn.role == FrontierNPC.Role.GONK_DROID:
+			try_cand.call("gonk_charge", "Recharge at GNK-7 (Full Fuel & Stamina)", hpos.distance_to(fn.global_position), 2.6)
+
+	for psh_c in _get_player_ships():
+		var p_walk: bool = bool(psh_c.ship_spec.get("walkable", false))
+		var p_loc: Vector3 = psh_c.to_local(hpos)
+		if p_walk and (_hero_aboard_ship or not bool(psh_c.ship_spec.get("capital_class", false))):
+			var st_list: Array = psh_c.ship_spec.get("interior_stations", [])
+			for st_d in st_list:
+				var st_id: String = str(st_d["id"])
+				if st_id == "turret" and psh_c.turrets.is_empty():
+					continue
+				if try_cand.call(st_id, str(st_d.get("prompt", "Interact")), p_loc.distance_to(st_d["pos"]), float(st_d.get("radius", 2.2))):
+					_active_ship = psh_c
+		elif psh_c.is_landed and try_cand.call("pilot", "Enter %s cockpit" % str(psh_c.ship_spec.get("name", "Fighter")), hpos.distance_to(psh_c.global_position), 5.8):
+			_active_ship = psh_c
+
+	var next_near: String = str(best["id"])
+	var prompt: String = str(best["prompt"])
 	if next_near != _ship_station_near:
 		_ship_station_near = next_near
 		GameEvents.interact_prompt_changed.emit(next_near != "", prompt)
@@ -3020,8 +3030,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("open_studio"):
 		if _studio != null and not _studio.visible:
 			_open_studio(false)
-	elif event.is_action_pressed("interact") and _ship_station_near != "":
+	elif event.is_action_pressed("interact") and _ship_station_near != "" and _interact_debounce_t <= 0.0:
+		_interact_debounce_t = 0.16
+		get_viewport().set_input_as_handled()
 		match _ship_station_near:
+			"salvage_crate":
+				if _near_crate != null and is_instance_valid(_near_crate):
+					_near_crate.loot()
+					_ship_station_near = ""
+			"workbench":
+				_open_studio(true)
 			"resource":
 				if _near_resource != null and is_instance_valid(_near_resource):
 					_near_resource.harvest()
@@ -3492,6 +3510,7 @@ func _sync_companion_droid() -> void:
 		_companion_droid.name = "CompanionDroid"
 		add_child(_companion_droid)
 	_companion_droid.setup(_hero, _hero.stats.companion_droid_bp, _hero.stats.companion_droid_template)
+	CurvedWorldHelper.apply_recursive(_companion_droid)
 
 
 func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String) -> void:
@@ -3529,6 +3548,7 @@ func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String)
 	scr.position = Vector3(0.0, 1.10, -0.25)
 	term.add_child(scr)
 	parent.add_child(term)
+	CurvedWorldHelper.apply_recursive(term)
 
 
 func _is_near_capital_dock_terminal(pos: Vector3) -> bool:
@@ -3576,6 +3596,7 @@ func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
 	_active_speeder.global_position = bay_pos
 	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 	CurvedWorldHelper.apply_recursive(_active_speeder)
+	_register_sync_object("player_speeder", _active_speeder)
 	GameEvents.toast_message.emit("Speeder deployed: %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")))
 
 
@@ -3708,7 +3729,36 @@ func _remove_world_pickup(pickup_id: String) -> void:
 			wp.queue_free()
 
 
+func _register_sync_object(sync_id: String, node: Node3D) -> void:
+	if node == null or sync_id == "":
+		return
+	node.set_meta("net_sync_id", sync_id)
+	_sync_objects[sync_id] = node
+
+
+func _on_remote_object_transform(_peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3) -> void:
+	if not _sync_objects.has(object_id):
+		return
+	var nd: Node3D = _sync_objects[object_id]
+	if nd == null or not is_instance_valid(nd):
+		_sync_objects.erase(object_id)
+		return
+	nd.global_position = pos
+	nd.global_basis = Basis(rot)
+	if nd is RigidBody3D:
+		var rb := nd as RigidBody3D
+		rb.sleeping = false
+		rb.linear_velocity = lin_vel
+	elif nd is SixDofShip:
+		var sh := nd as SixDofShip
+		sh.velocity = lin_vel
+		if pos.y > sh.bottom_offset + 0.85:
+			sh.is_landed = false
+			sh.autopilot_enabled = false
+
+
 func _wire_coop_networking() -> void:
+	HolonetNet.object_transform_received.connect(_on_remote_object_transform)
 	HolonetNet.peer_joined_room.connect(_on_peer_joined_room)
 	HolonetNet.peer_left_room.connect(_on_peer_left_room)
 	HolonetNet.peer_state_received.connect(_on_peer_state_received)
@@ -3738,6 +3788,9 @@ func _wire_coop_networking() -> void:
 			GameEvents.toast_message.emit("Picked up '%s'" % str(item_data.get("name", "Gear"))))
 	for pid in HolonetNet.current_room_peers.keys():
 		_on_peer_joined_room(int(pid), HolonetNet.current_room_peers[pid])
+	for oid in HolonetNet.current_moved_objects.keys():
+		var mo: Dictionary = HolonetNet.current_moved_objects[oid]
+		_on_remote_object_transform(int(mo.get("peer_id", 0)), str(oid), mo.get("pos", Vector3.ZERO), mo.get("rot", Quaternion.IDENTITY), mo.get("vel", Vector3.ZERO))
 
 
 func _on_peer_joined_room(peer_id: int, hero_data: Dictionary) -> void:

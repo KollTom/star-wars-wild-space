@@ -28,8 +28,8 @@ uniform vec3 dust_color : source_color = vec3(0.84, 0.64, 0.45);
 uniform float dust_amount : hint_range(0.0, 0.8) = 0.16;
 uniform float vertex_ao_strength : hint_range(0.0, 1.0) = 0.60;
 // Spherical planet horizon curvature (flat within curvature_flat_radius so local town/aiming stays exact!)
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00072;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 34.0;
+uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
+uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;

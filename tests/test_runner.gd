@@ -114,6 +114,9 @@ func run_all() -> void:
 		"test_wingtip_scrape_vs_headon_crash_and_direct_gas_single_reticle",
 		"test_performance_subviewport_gating_lights_and_expanded_orbit_ties",
 		"test_m64_ignis_and_virelia_towns_npcs_spawners_and_toroidal_wrap",
+		"test_batch6_curvature_keybinds_waypoints_and_turret_zoom",
+		"test_batch6_crash_pool_mp_sync_and_post_death_torpedo_lock",
+		"test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -251,9 +254,9 @@ func test_hero_camera_and_roll() -> bool:
 	assert_eq(bool(gs.get("prefer_first_person")), true, "1P preference restored in GameSettings")
 
 	var rolled: bool = bool(hero.call("try_dodge_roll"))
-	assert_true(rolled, "dodge roll executes")
-	assert_true(bool(hero.get("is_rolling")), "hero enters rolling state")
-	assert_true(bool((hero.get("health") as Node).get("invulnerable")), "dodge roll grants i-frames")
+	assert_true(rolled, "unified slide/evade executes")
+	assert_true(bool(hero.get("is_sliding")), "hero enters unified sliding/evade state")
+	assert_true(bool((hero.get("health") as Node).get("invulnerable")), "slide/evade grants i-frames")
 	hero.queue_free()
 	await process_frame
 	return true
@@ -328,7 +331,7 @@ func test_voxel_blueprint_data_and_templates() -> bool:
 	assert_eq((bp.get("voxels") as Dictionary).size(), 2, "redo restores symmetric pair")
 
 	var tpls: Array = cls.call("get_template_ids")
-	assert_eq(tpls.size(), 8, "8 starter templates defined (incl. L1 frontier_pistol & bd_companion)")
+	assert_eq(tpls.size(), 9, "9 starter templates defined (incl. L1 frontier_pistol, thermal_detonator & bd_companion)")
 	for tinfo in tpls:
 		var tid: String = str((tinfo as Dictionary)["id"])
 		var tbp: RefCounted = cls.call("create_template", tid)
@@ -1223,7 +1226,7 @@ func test_three_landable_planets_and_companion_droid() -> bool:
 
 func test_modular_outfitter_templates_snap_and_stats() -> bool:
 	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
-	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 6, "6 modular outfitter categories defined")
+	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 7, "7 modular outfitter categories defined (incl. grenade)")
 	for cat in (mc.get("CATEGORY_ORDER") as PackedStringArray):
 		var tpls: Array = mc.call("get_templates", cat)
 		assert_true(not tpls.is_empty(), "category %s has unlockable templates" % cat)
@@ -1357,7 +1360,7 @@ func test_flight_sim_roll_autopilot_gravity_and_breakup() -> bool:
 	# Catastrophic crash spawns physical tumbling wreckage chunks & hides intact hull!
 	var fx := load("res://scripts/vehicles/vehicle_crash_fx.gd") as GDScript
 	var chunks: Array = fx.call("spawn_wreckage_breakup", root, ship.global_transform, Vector3(0, 0, -25), Color(0.5, 0.5, 0.5), 1.0)
-	assert_true(chunks.size() >= 6, "catastrophic crash spawns 6+ visible debris chunks")
+	assert_true(chunks.size() == 5, "catastrophic crash spawns 5 lightweight debris chunks (got %d)" % chunks.size())
 	for rb in chunks:
 		if is_instance_valid(rb):
 			rb.queue_free()
@@ -3141,6 +3144,187 @@ func test_m64_ignis_and_virelia_towns_npcs_spawners_and_toroidal_wrap() -> bool:
 	assert_eq((smap.call("_get_planet_regions") as Dictionary).size(), 8, "SurfaceMap shows 8 Kessara pins")
 
 	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_batch6_curvature_keybinds_waypoints_and_turret_zoom() -> bool:
+	# 1. Reduced planet curvature (0.00024, flat_r=58.0) across all curved shaders
+	for sp in [
+		"res://assets/shaders/curved_world_pbr.gdshader",
+		"res://assets/shaders/curved_world_pbr_ds.gdshader",
+		"res://assets/shaders/curved_world_alpha.gdshader",
+		"res://assets/shaders/stylized_pbr.gdshader",
+		"res://assets/shaders/hologram_crt.gdshader",
+		"res://assets/shaders/lava_river.gdshader",
+		"res://assets/shaders/water_pool.gdshader",
+		"res://assets/shaders/wind_cloth.gdshader",
+		"res://assets/shaders/sunbeam_godray.gdshader",
+	]:
+		var sh := load(sp) as Shader
+		assert_true(sh != null, "shader loads: " + sp)
+		assert_true(sh.code.find("0.00024") >= 0, "reduced planet_curvature 0.00024 in " + sp)
+		assert_true(sh.code.find("58.0") >= 0, "wider curvature_flat_radius 58.0 in " + sp)
+
+	# 2. Keybinds: CTRL crouch only, C unified slide, ALT dodge_roll removed, 6 grenade, Y helmet_wheel
+	assert_true(InputMap.has_action(&"crouch"), "crouch action exists")
+	var crouch_keys: Array[int] = []
+	for ev in InputMap.action_get_events(&"crouch"):
+		if ev is InputEventKey:
+			crouch_keys.append(int((ev as InputEventKey).physical_keycode))
+	assert_true(crouch_keys.has(KEY_CTRL) and not crouch_keys.has(KEY_C), "crouch binds CTRL only (not C)")
+	assert_true(InputMap.has_action(&"slide"), "slide action exists")
+	assert_true(not InputMap.has_action(&"dodge_roll"), "legacy ALT dodge_roll action removed")
+	assert_true(InputMap.has_action(&"throw_grenade"), "throw_grenade action exists")
+	assert_true(InputMap.has_action(&"helmet_wheel"), "helmet_wheel action exists")
+
+	# 3. Off-screen & behind-camera waypoint edge clamping (never flips wildly!)
+	var cam := Camera3D.new()
+	cam.fov = 70.0
+	root.add_child(cam)
+	cam.current = true
+	cam.global_position = Vector3.ZERO
+	cam.look_at(Vector3(0.0, 0.0, -10.0), Vector3.UP)
+	await process_frame
+	var fhud_scr := load("res://scripts/flight/flight_hud.gd") as GDScript
+	var sz: Vector2 = cam.get_viewport().get_visible_rect().size
+	if sz.x < 200.0 or sz.y < 200.0:
+		sz = Vector2(1280.0, 720.0)
+	var proj_front: Dictionary = fhud_scr.call("project_waypoint_to_edge", cam, Vector3(0.0, 0.0, -50.0), sz, 8.0, 8.0, 8.0)
+	assert_eq(bool(proj_front["on_screen"]), true, "waypoint straight ahead projects on_screen")
+	var proj_right: Dictionary = fhud_scr.call("project_waypoint_to_edge", cam, Vector3(80.0, 0.0, 20.0), sz, 48.0, 48.0, 96.0)
+	assert_eq(bool(proj_right["on_screen"]), false, "waypoint behind-right clamps to screen edge")
+	assert_true((proj_right["dir"] as Vector2).x > 0.5, "waypoint behind-right stays on right edge (no flip!)")
+	var pr_pos: Vector2 = proj_right["pos"]
+	assert_true(pr_pos.x >= 47.0 and pr_pos.x <= sz.x - 47.0 and pr_pos.y >= 47.0 and pr_pos.y <= sz.y - 95.0, "clamped waypoint stays inside safe screen border")
+	var proj_left: Dictionary = fhud_scr.call("project_waypoint_to_edge", cam, Vector3(-80.0, 0.0, 10.0), sz, 48.0, 48.0, 96.0)
+	assert_true((proj_left["dir"] as Vector2).x < -0.5, "waypoint behind-left stays on left edge (no flip!)")
+	cam.queue_free()
+
+	# 4. Turret sniper zoom-in (74 deg -> <= 22 deg, >= 3.0x magnification!)
+	var t_scr := load("res://scripts/flight/ship_turret_station.gd") as GDScript
+	var turret := t_scr.new() as Node3D
+	root.add_child(turret)
+	await process_frame
+	turret.call("set_active", true)
+	assert_true(float(turret.call("get_zoom_factor")) < 1.1, "turret starts at 1.0x unzoomed")
+	turret.call("set_zoomed", true)
+	for _i in 35:
+		turret.call("_physics_process", 0.05)
+	assert_true(float(turret.call("get_zoom_factor")) >= 3.0, "turret zooms strongly >= 3.0x (got %.2fx)" % float(turret.call("get_zoom_factor")))
+	turret.call("set_active", false)
+	assert_eq(bool(turret.get("is_zoomed")), false, "deactivating turret resets zoom")
+	turret.queue_free()
+	await process_frame
+	return true
+
+
+func test_batch6_crash_pool_mp_sync_and_post_death_torpedo_lock() -> bool:
+	# 1. VehicleCrashFX wreckage chunk cap, VisibleOnScreenNotifier3D, zero per-chunk OmniLight3D
+	var fx_scr := load("res://scripts/vehicles/vehicle_crash_fx.gd") as GDScript
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var chunks: Array = fx_scr.call("spawn_wreckage_breakup", holder, Transform3D.IDENTITY, Vector3(0, 0, -10), Color(0.5, 0.5, 0.5), 1.0)
+	assert_true(chunks.size() <= 5, "wreckage spawns <= 5 lightweight chunks (got %d)" % chunks.size())
+	var lights_found: int = 0
+	var notifiers_found: int = 0
+	for ch in chunks:
+		var rb := ch as Node
+		lights_found += rb.find_children("*", "OmniLight3D", true, false).size()
+		notifiers_found += rb.find_children("*", "VisibleOnScreenNotifier3D", true, false).size()
+	assert_eq(lights_found, 0, "wreckage chunks spawn zero per-chunk OmniLight3Ds")
+	assert_eq(notifiers_found, chunks.size(), "every wreckage chunk attaches VisibleOnScreenNotifier3D for off-screen culling")
+	holder.queue_free()
+
+	# 2. Post-death torpedo lock on SixDofShip
+	var ship_ps := load("res://scenes/ships/player_ship.tscn") as PackedScene
+	var ship := ship_ps.instantiate() as CharacterBody3D
+	root.add_child(ship)
+	await process_frame
+	ship.call("enter_pilot_seat")
+	var torp_before: int = int(ship.get("torpedoes"))
+	ship.call("_trigger_catastrophic_destroy", Vector3.ZERO)
+	assert_eq(bool(ship.get("is_destroyed")), true, "ship sets is_destroyed on destruction")
+	assert_eq(bool(ship.get("pilot_active")), false, "ship immediately clears pilot_active on destruction")
+	ship.call("fire_torpedo")
+	assert_eq(int(ship.get("torpedoes")), torp_before, "destroyed ship blocks torpedo firing completely")
+	ship.queue_free()
+
+	# 3. RoomManager moved-object multiplayer transform sync
+	var rm_scr := load("res://scripts/server/room_manager.gd") as GDScript
+	var rm: Variant = rm_scr.new()
+	var cres: Dictionary = rm.call("create_room", 10, "host", {"name": "Ken"})
+	var code: String = str(cres["code"])
+	rm.call("record_object_transform", 10, "kessara_tk_prop_0", Vector3(4.0, 2.5, -3.0), Quaternion.IDENTITY, Vector3(1.0, 0.0, 0.0))
+	var jres: Dictionary = rm.call("join_room", code, 11, "friend", {"name": "Ben"})
+	var rinfo: Dictionary = jres["room"]
+	var mobjs: Dictionary = rinfo.get("moved_objects", {})
+	assert_true(mobjs.has("kessara_tk_prop_0"), "moved Force TK prop persists in room state for joining peers")
+	assert_eq((mobjs["kessara_tk_prop_0"] as Dictionary)["pos"], Vector3(4.0, 2.5, -3.0), "synced object position matches exactly")
+
+	# 4. Single-target [E] managed_by_world flags on SalvageCrate
+	var sc_scr := load("res://scripts/worlds/salvage_crate.gd") as GDScript
+	var sc := sc_scr.new() as StaticBody3D
+	sc.set("managed_by_world", true)
+	root.add_child(sc)
+	assert_true(sc.is_in_group("salvage_crates"), "SalvageCrate joins salvage_crates group")
+	sc.queue_free()
+	await process_frame
+	return true
+
+
+func test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel() -> bool:
+	# 1. ModularCatalog bolt speed scaling & grenade category
+	var mcat := load("res://scripts/studio/modular_catalog.gd") as GDScript
+	assert_true((mcat.get("CATEGORY_ORDER") as PackedStringArray).has("grenade"), "ModularCatalog includes grenade category")
+	var pistol_sd: Dictionary = mcat.call("compute_loadout_stats", "weapon", "dl44_pistol", {}, 3)
+	var sniper_sd: Dictionary = mcat.call("compute_loadout_stats", "weapon", "dlt19x_sniper", {"barrel": "hyper_rail", "optic": "long_scope"}, 3)
+	assert_true(float(sniper_sd["bolt_speed"]) >= 180.0, "hyper-velocity DLT-19X bolt speed >= 180 m/s (got %.0f)" % float(sniper_sd["bolt_speed"]))
+	assert_true(float(sniper_sd["bolt_speed"]) > float(pistol_sd["bolt_speed"]) * 2.5, "long-range rifle bolts are much faster than short-range pistol")
+	var gren_sd: Dictionary = mcat.call("compute_loadout_stats", "grenade", "ion_emp_grenade", {"fuse": "impact"}, 3)
+	assert_eq(str(gren_sd["kind"]), "ion_emp", "Ion EMP grenade stats compute correctly")
+	assert_eq(bool(gren_sd["impact_fuse"]), true, "impact fuse option activates")
+
+	# 2. VoxelBlueprintData & CoreGraphSolver grenade template
+	var bp_cls := load("res://scripts/sculptor/voxel_blueprint_data.gd") as GDScript
+	var solver := load("res://scripts/sculptor/core_graph_solver.gd") as GDScript
+	var gbp: Variant = bp_cls.call("create_template", "thermal_detonator")
+	var gstats: Dictionary = solver.call("solve", gbp, 3)
+	assert_eq(bool(gstats["design_valid"]), true, "thermal_detonator starter blueprint passes checklist")
+	assert_true(float(gstats["blast_damage"]) >= 60.0, "thermal_detonator blast damage solved")
+
+	# 3. Studio weapon Save & Equip + Eye-based rangefinder + Grenade throw on Hero
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	hero.call("_on_modular_loadout_applied", "weapon", {"category": "weapon", "template_id": "dlt19x_sniper", "name": "DLT-19X Long-Range Rifle", "parts": {"optic": "long_scope", "barrel": "hyper_rail"}}, sniper_sd)
+	assert_eq(str(hero.get("_custom_weapon_name")), "DLT-19X Long-Range Rifle", "modular weapon Save & Equip updates weapon name")
+	assert_true(float(hero.get("_custom_bolt_speed")) >= 180.0, "modular weapon Save & Equip applies hyper bolt speed")
+	assert_true(hero.get("_custom_weapon_root_3p") != null, "modular weapon Save & Equip mounts 3D mesh on hero")
+	var eye_p: Vector3 = hero.call("get_eye_position")
+	var cam_3p := hero.get("cam_3p") as Camera3D
+	assert_true(eye_p.distance_to(hero.global_position) < 1.75, "get_eye_position sits at hero eye level (not behind 3P camera)")
+	if cam_3p != null:
+		assert_true(eye_p.distance_to(cam_3p.global_position) > 0.5, "3P camera is offset from player eye position (d=%.2fm)" % eye_p.distance_to(cam_3p.global_position))
+	var g_before: int = int(hero.get("grenade_count"))
+	assert_true(bool(hero.call("try_throw_grenade")), "try_throw_grenade launches GrenadeProjectile")
+	assert_eq(int(hero.get("grenade_count")), g_before - 1, "throwing grenade decrements count")
+	hero.queue_free()
+
+	# 4. HelmetAbilityWheel & HUD Universal Tracker X-Ray range cap
+	var wheel_scr := load("res://scripts/ui/helmet_ability_wheel.gd") as GDScript
+	var wheel := wheel_scr.new() as Control
+	root.add_child(wheel)
+	var states := {"thermal_xray": true, "threat_tracker": true}
+	wheel.call("open_wheel", PackedStringArray(["thermal_xray", "threat_tracker"]), states)
+	wheel.call("set_hovered_index", 1)  # thermal_xray
+	var toggled: String = str(wheel.call("close_wheel", true))
+	assert_eq(toggled, "thermal_xray", "HelmetAbilityWheel toggles hovered installed chip")
+	assert_eq(bool((wheel.get("enabled_map") as Dictionary)["thermal_xray"]), false, "HelmetAbilityWheel flips thermal_xray to OFF")
+	wheel.queue_free()
+
+	var hud_scr := load("res://scripts/ui/hud.gd") as GDScript
+	assert_eq(float(hud_scr.get("XRAY_MAX_RANGE")), 38.0, "X-Ray wall tracking capped at 38m")
 	await process_frame
 	return true
 

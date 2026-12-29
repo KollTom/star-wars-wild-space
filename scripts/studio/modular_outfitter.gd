@@ -24,7 +24,8 @@ var _cat_btns: Dictionary = {}
 var _tpl_box: VBoxContainer
 var _slots_box: VBoxContainer
 var _stats_lbl: Label
-var _recipe_lbl: Label
+var _recipe_lbl: RichTextLabel
+var _stock_lbl: Label
 var _lock_lbl: Label
 var _apply_btn: Button
 var _preview_vp: SubViewport
@@ -44,7 +45,14 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_ui()
+	if GameEvents != null and not GameEvents.resources_changed.is_connected(_on_resources_changed):
+		GameEvents.resources_changed.connect(_on_resources_changed)
 	select_category("weapon")
+
+
+func _on_resources_changed(_res: Dictionary, _cr: int) -> void:
+	if visible:
+		_refresh_slots_and_stats()
 
 
 func set_hero(hero: HeroController) -> void:
@@ -205,11 +213,27 @@ func _build_ui() -> void:
 	_stats_lbl.add_theme_color_override("font_color", COL_INK)
 	right_outer.add_child(_stats_lbl)
 
-	_recipe_lbl = Label.new()
-	_recipe_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_recipe_lbl.add_theme_font_size_override("font_size", 11)
-	_recipe_lbl.add_theme_color_override("font_color", COL_MUTED)
+	_recipe_lbl = RichTextLabel.new()
+	_recipe_lbl.name = "MaterialsNeededList"
+	_recipe_lbl.bbcode_enabled = true
+	_recipe_lbl.fit_content = true
+	_recipe_lbl.scroll_active = false
+	_recipe_lbl.add_theme_font_size_override("normal_font_size", 11)
+	_recipe_lbl.add_theme_color_override("default_color", COL_INK)
 	right_outer.add_child(_recipe_lbl)
+
+	var stkl_h := Label.new()
+	stkl_h.text = "Your materials"
+	stkl_h.add_theme_font_size_override("font_size", 11)
+	stkl_h.add_theme_color_override("font_color", COL_MUTED)
+	right_outer.add_child(stkl_h)
+
+	_stock_lbl = Label.new()
+	_stock_lbl.name = "MaterialsAvailableList"
+	_stock_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stock_lbl.add_theme_font_size_override("font_size", 11)
+	_stock_lbl.add_theme_color_override("font_color", COL_MUTED)
+	right_outer.add_child(_stock_lbl)
 
 	_lock_lbl = Label.new()
 	_lock_lbl.name = "OutfitterLockBanner"
@@ -404,7 +428,7 @@ func _rebuild_preview_model() -> void:
 		var ctr: Vector3 = (min_v + max_v) * 0.5
 		var span: float = maxf(0.32, (max_v - min_v).length())
 		_base_mesh_node.position = -ctr
-		_orbit_dist = clampf(span * 1.45, 0.55, 28.0)
+		_orbit_dist = clampf(span * (2.15 if active_category == "grenade" else 1.45), 0.85 if active_category == "grenade" else 0.55, 28.0)
 		if _preview_vp != null:
 			var plinth := _preview_vp.get_node_or_null("TurntablePlinth") as Node3D
 			if plinth != null:
@@ -527,7 +551,12 @@ func _refresh_slots_and_stats() -> void:
 	var int_val: int = _hero_ref.stats.get_attr("int") if (_hero_ref != null and _hero_ref.stats != null) else 3
 	var stats: Dictionary = ModularCatalog.compute_loadout_stats(active_category, active_template_id, equipped_parts, int_val)
 	var lines: PackedStringArray = [str(stats["name"])]
-	if float(stats["dps"]) > 0.0: lines.append("DPS: %.0f  ·  Crit: +%d%%" % [float(stats["dps"]), int(round(float(stats["crit_bonus"]) * 100.0))])
+	if active_category == "grenade":
+		lines.append("Blast: %.0f dmg · %.1fm radius · %s" % [float(stats["dps"]), float(stats.get("blast_radius", 8.0)), "Impact" if bool(stats.get("impact_fuse", false)) else ("%.1fs fuse" % float(stats.get("fuse", 1.8)))])
+	elif float(stats["dps"]) > 0.0:
+		lines.append("DPS: %.0f  ·  Crit: +%d%%" % [float(stats["dps"]), int(round(float(stats["crit_bonus"]) * 100.0))])
+		if str(stats.get("kind", "")) == "blaster":
+			lines.append("Bolt speed: %.0f m/s" % float(stats.get("bolt_speed", 46.0)))
 	if float(stats["hull"]) > 0.0: lines.append("Hull: %.0f  ·  Shields: %.0f" % [float(stats["hull"]), float(stats["shields"])])
 	if float(stats["speed"]) > 0.0: lines.append("Speed: %.0f m/s" % float(stats["speed"]))
 	if float(stats["armor_hp_bonus"]) > 0.0: lines.append("Armor bonus: +%.0f HP" % float(stats["armor_hp_bonus"]))
@@ -538,11 +567,27 @@ func _refresh_slots_and_stats() -> void:
 	_stats_lbl.text = "\n".join(lines)
 
 	var rec: Dictionary = stats["recipe"]
+	var res_inv: Dictionary = _hero_ref.stats.resources if (_hero_ref != null and _hero_ref.stats != null) else {}
 	var rparts: PackedStringArray = []
-	for k in rec.keys():
-		if int(rec[k]) > 0:
-			rparts.append("%s: %d" % [str(k).capitalize(), int(rec[k])])
-	_recipe_lbl.text = ("Cost: " + " · ".join(rparts)) if not rparts.is_empty() else "Cost: Free"
+	for k in ["durasteel", "circuits", "tibanna", "beskar", "kyber"]:
+		var amt: int = int(rec.get(k, 0))
+		if amt > 0:
+			var have: int = int(res_inv.get(k, 0))
+			var col_hex: String = "#6ee088" if (sandbox_mode or have >= amt) else "#f26450"
+			var mark: String = "OK" if (sandbox_mode or have >= amt) else "NEED"
+			rparts.append("[color=%s]%s: %d (have %d) [%s][/color]" % [col_hex, k.capitalize(), amt, have, mark])
+	var header_tag: String = "[color=#e09b3d]Needed (Sandbox free)[/color]\n" if sandbox_mode else "Needed:\n"
+	_recipe_lbl.text = header_tag + (" · ".join(rparts) if not rparts.is_empty() else "None")
+	if _stock_lbl != null:
+		var cr_val: int = _hero_ref.stats.credits if (_hero_ref != null and _hero_ref.stats != null) else 0
+		_stock_lbl.text = "Durasteel %d · Circuits %d · Tibanna %d · Beskar %d · Kyber %d · %d cr" % [
+			int(res_inv.get("durasteel", 0)),
+			int(res_inv.get("circuits", 0)),
+			int(res_inv.get("tibanna", 0)),
+			int(res_inv.get("beskar", 0)),
+			int(res_inv.get("kyber", 0)),
+			cr_val,
+		]
 
 	var max_req: int = int(tpl.get("req_level", 1))
 	for hp in (tpl.get("hardpoints", []) as Array):

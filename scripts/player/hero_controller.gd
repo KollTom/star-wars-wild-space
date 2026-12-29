@@ -82,12 +82,22 @@ var _base_max_hp: float = 120.0
 var _custom_helmet_mesh: MeshInstance3D
 var _custom_armor_mesh: MeshInstance3D
 var _custom_weapon_mesh: MeshInstance3D
+var _custom_weapon_root_3p: Node3D
+var _custom_weapon_name: String = ""
 var _custom_weapon_kind: String = ""  # "" | "blaster" | "lightsaber"
 var _custom_dps_mult: float = 1.0
 var _custom_fire_rate_mult: float = 1.0
 var _custom_crit_bonus: float = 0.0
+var _custom_bolt_speed: float = 46.0
+var _custom_ads_fov: float = 64.0
 var _custom_stun_bolts: bool = false
 var _custom_overcharge: bool = false
+var grenade_count: int = 3
+var max_grenades: int = 5
+var equipped_grenade: Dictionary = {"name": "Thermal Detonator", "kind": "thermal", "damage": 76.0, "radius": 8.5, "fuse": 1.8, "impact_fuse": false}
+var _grenade_cd: float = 0.0
+var _grenade_regen_t: float = 0.0
+var _tk_net_accum: float = 0.0
 var stats: HeroStats = HeroStats.new()
 var equipped_ship_id: String = "yt1300"
 var _move_speed_mult: float = 1.0
@@ -764,14 +774,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		release_telekinesis()
 	elif event.is_action_pressed("saber_throw"):
 		try_saber_throw()
-	elif event.is_action_pressed("dodge_roll") and not event.is_echo():
-		var h_spd_alt: float = Vector2(velocity.x, velocity.z).length()
-		if is_on_floor() and h_spd_alt >= 4.2 and not is_sliding and not is_rolling and not is_mantling and not is_climbing:
-			var iv_alt: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-			var wdir_alt: Vector3 = (global_basis * Vector3(iv_alt.x, 0.0, iv_alt.y)).normalized()
-			try_slide(wdir_alt)
-		else:
-			try_dodge_roll()
+	elif event.is_action_pressed("throw_grenade") and not event.is_echo():
+		try_throw_grenade()
+	elif event.is_action_pressed("slide") and not event.is_echo():
+		var iv_sl: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		var wdir_sl: Vector3 = (global_basis * Vector3(iv_sl.x, 0.0, iv_sl.y)).normalized()
+		try_slide(wdir_sl)
 	elif event.is_action_pressed("grapple") and not event.is_echo():
 		if is_grappling:
 			_release_grapple()
@@ -802,8 +810,8 @@ func _sync_weapon_visibility() -> void:
 	var holstered: bool = _climb_weapon_holstered or weapon_mode == WeaponMode.UNARMED
 	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered
 	var show_blaster: bool = ((weapon_mode == WeaponMode.BLASTER) or (weapon_mode != WeaponMode.UNARMED and not has_force_access())) and not holstered
-	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and _custom_weapon_mesh != null
-	var show_custom_blaster: bool = show_blaster and _custom_weapon_kind == "blaster" and _custom_weapon_mesh != null
+	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and (_custom_weapon_mesh != null or _custom_weapon_root_3p != null)
+	var show_custom_blaster: bool = show_blaster and _custom_weapon_kind == "blaster" and (_custom_weapon_mesh != null or _custom_weapon_root_3p != null)
 	if saber_3p != null:
 		saber_3p.visible = use_saber
 		if saber_3p.hilt_node != null:
@@ -811,7 +819,9 @@ func _sync_weapon_visibility() -> void:
 	if blaster_3p != null:
 		blaster_3p.visible = show_blaster and not show_custom_blaster
 	if _custom_weapon_mesh != null:
-		_custom_weapon_mesh.visible = show_custom_saber or show_custom_blaster
+		_custom_weapon_mesh.visible = (show_custom_saber or show_custom_blaster) and _custom_weapon_root_3p == null
+	if _custom_weapon_root_3p != null:
+		_custom_weapon_root_3p.visible = show_custom_saber or show_custom_blaster
 
 
 func set_mounted_vehicle_pose(mounted: bool) -> void:
@@ -1178,7 +1188,7 @@ func fire_blaster() -> void:
 	bolt.is_stun = _custom_stun_bolts
 	bolt.is_crit_bolt = slide_crit or _custom_overcharge
 	scene_root.add_child(bolt)
-	bolt.setup(origin, dir, false, 24.0 * dmg_mult, self, 46.0)
+	bolt.setup(origin, dir, false, 24.0 * dmg_mult, self, maxf(38.0, _custom_bolt_speed))
 	if animator != null:
 		animator.play_action_oneshot(&"blaster_fire_recoil", false, 0.02, 0.10)
 	if fp_rig != null:
@@ -1257,29 +1267,35 @@ func trigger_force_push() -> void:
 
 
 func try_dodge_roll() -> bool:
-	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
-	var is_force_dash: bool = bool(fspec["force_dash"])
-	var stam_cost: float = 16.5 if is_force_dash else 22.0
-	if is_rolling or is_downed or stamina < stam_cost:
+	return try_slide()
+
+
+func get_eye_position() -> Vector3:
+	return global_position + up_direction * (1.12 if is_crouching else 1.62)
+
+
+func try_throw_grenade() -> bool:
+	if is_downed or _mounted_vehicle or studio_open or _grenade_cd > 0.0:
 		return false
-	spend_stamina(stam_cost)
-	is_rolling = true
-	_roll_timer = 0.38 if is_force_dash else 0.40
-	health.invulnerable = true
-	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if input_vec.length_squared() > 0.04:
-		_roll_dir = (global_basis * Vector3(input_vec.x, 0.0, input_vec.y)).normalized()
-	else:
-		_roll_dir = -global_basis.z
-	if is_force_dash:
-		_roll_dir *= 1.37
-		AudioDirector.play_sfx("force_double_jump", -2.5, 0.05, 1.25)
+	if grenade_count <= 0:
+		GameEvents.toast_message.emit("No grenades — recharging or craft in Studio [B]")
+		return false
+	var scene_root: Node = (get_tree().current_scene if get_tree().current_scene != null else get_tree().root) if get_tree() != null else null
+	if scene_root == null:
+		return false
+	grenade_count -= 1
+	_grenade_cd = 0.65
+	var origin: Vector3 = get_eye_position() + (-global_basis.z) * 0.55 + global_basis.x * 0.22
+	var cam: Camera3D = get_active_camera()
+	var dir: Vector3 = (-cam.global_basis.z if cam != null else -global_basis.z).normalized()
+	var launch_vel: Vector3 = dir * 18.5 + Vector3(0.0, 5.2, 0.0)
+	var g := GrenadeProjectile.new()
+	scene_root.add_child(g)
+	g.setup(origin, launch_vel, equipped_grenade, self)
 	if animator != null:
-		animator.play_fullbody_override(&"dodge_roll", 0.42)
-	AudioDirector.play_sfx("dodge_roll", -2.0, 0.05)
-	get_tree().create_timer(0.28).timeout.connect(func() -> void:
-		if is_instance_valid(self) and health != null:
-			health.invulnerable = false)
+		animator.play_action_oneshot(&"force_push", false, 0.04, 0.14)
+	AudioDirector.play_sfx("jump_whoosh", -3.0, 0.06, 1.15)
+	_emit_ui_state()
 	return true
 
 
@@ -1448,6 +1464,14 @@ func _physics_process(delta: float) -> void:
 		_force_cooldown = maxf(0.0, _force_cooldown - delta)
 	if _saber_throw_cooldown > 0.0:
 		_saber_throw_cooldown = maxf(0.0, _saber_throw_cooldown - delta)
+	if _grenade_cd > 0.0:
+		_grenade_cd = maxf(0.0, _grenade_cd - delta)
+	if grenade_count < 3:
+		_grenade_regen_t += delta
+		if _grenade_regen_t >= 25.0:
+			_grenade_regen_t = 0.0
+			grenade_count += 1
+			_emit_ui_state()
 	if _double_jump_hint_cd > 0.0:
 		_double_jump_hint_cd = maxf(0.0, _double_jump_hint_cd - delta)
 	if _tk_hint_cd > 0.0:
@@ -1486,11 +1510,7 @@ func _physics_process(delta: float) -> void:
 	var want_sprint: bool = (not studio_open) and Input.is_action_pressed("sprint") and not is_blocking and not is_crouching and not _sprint_exhausted and input_vec.length_squared() > 0.04 and stamina > 0.5
 	is_sprinting = want_sprint and is_on_floor() and not is_rolling and not is_sliding and not is_mantling and not is_climbing
 
-	# Smooth Crouch / Tactical Sprint-Slide trigger (with invisible cooldown anti-spam!)
-	var h_spd_now: float = Vector2(velocity.x, velocity.z).length()
-	if (just_crouched or (want_crouch and not is_crouching)) and is_on_floor() and h_spd_now >= 4.2 and not is_rolling and not is_sliding and not is_mantling and not is_climbing:
-		try_slide(wish_dir)
-
+	# Smooth Crouch (CTRL only — C triggers unified Slide / Evade!)
 	var can_stand: bool = not _has_ceiling_above()
 	if want_crouch:
 		is_crouching = not is_rolling and not is_mantling
@@ -1693,17 +1713,69 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 	match cat:
 		"weapon":
 			var kind: String = str(sd.get("kind", "blaster"))
+			if kind == "lightsaber" and not has_force_access():
+				GameEvents.toast_message.emit("Only Force-sensitive heroes can wield a lightsaber")
+				return
+			_custom_weapon_name = str(loadout.get("name", "Custom Weapon"))
 			_custom_weapon_kind = kind
-			_custom_dps_mult = clampf(maxf(20.0, float(sd.get("dps", 28.0))) / 30.0, 0.75, 3.2)
+			_custom_dps_mult = clampf(maxf(20.0, float(sd.get("dps", 28.0))) / 30.0, 0.75, 3.6)
 			_custom_crit_bonus = float(sd.get("crit_bonus", 0.0))
+			_custom_bolt_speed = maxf(38.0, float(sd.get("bolt_speed", 46.0)))
 			var wm: PackedStringArray = sd.get("weapon_mods", PackedStringArray())
 			_custom_stun_bolts = wm.has("stun")
 			_custom_overcharge = wm.has("overcharge")
+			var parts_d: Dictionary = loadout.get("parts", {})
+			var optic_id: String = str(parts_d.get("optic", "std"))
+			_custom_ads_fov = 34.0 if optic_id == "long_scope" else (52.0 if optic_id == "holo_sight" else 64.0)
+			if _custom_weapon_mesh != null:
+				_custom_weapon_mesh.queue_free()
+				_custom_weapon_mesh = null
+			if _custom_weapon_root_3p != null:
+				_custom_weapon_root_3p.queue_free()
+				_custom_weapon_root_3p = null
+			var tid: String = str(loadout.get("template_id", "dl44_pistol"))
+			if model_root != null:
+				var skels := model_root.find_children("*", "Skeleton3D", true, false)
+				if not skels.is_empty():
+					var att_w := (skels[0] as Skeleton3D).get_node_or_null("WeaponSocketAttachment") as BoneAttachment3D
+					if att_w != null:
+						_custom_weapon_root_3p = ModularCatalog.build_assembled_mesh("weapon", tid, parts_d)
+						_custom_weapon_root_3p.name = "ModularWeapon3P"
+						for ch in _custom_weapon_root_3p.find_children("*", "VisualInstance3D", true, false):
+							(ch as VisualInstance3D).layers = 1 << 2
+						att_w.add_child(_custom_weapon_root_3p)
 			if fp_rig != null:
-				var parts_d: Dictionary = loadout.get("parts", {})
-				fp_rig.set_optic_style(str(parts_d.get("optic", "std")))
+				var fp_node: Node3D = ModularCatalog.build_assembled_mesh("weapon", tid, parts_d)
+				fp_rig.set_modular_weapon_node(fp_node, kind, optic_id)
+			if stats != null:
+				var prev_w: Dictionary = stats.equipped_gear.get("weapon", {})
+				if not prev_w.is_empty():
+					stats.gear_inventory.append(prev_w.duplicate(true))
+				stats.equipped_gear["weapon"] = {
+					"item_id": "mod_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)],
+					"name": _custom_weapon_name,
+					"category": "weapon",
+					"modular_loadout": loadout.duplicate(true),
+					"stats_summary": "%.0f DPS · %.0f m/s" % [float(sd.get("dps", 28.0)), _custom_bolt_speed],
+				}
+				GameEvents.inventory_changed.emit()
+				commit_hero_progress()
 			switch_weapon(WeaponMode.LIGHTSABER if kind == "lightsaber" else WeaponMode.BLASTER)
-			GameEvents.toast_message.emit("Modular %s equipped (%.0f DPS)" % [str(loadout.get("name", "Weapon")), float(sd.get("dps", 28.0))])
+			_sync_weapon_visibility()
+			_emit_ui_state()
+			GameEvents.toast_message.emit("Equipped %s (%.0f DPS · %.0f m/s)" % [_custom_weapon_name, float(sd.get("dps", 28.0)), _custom_bolt_speed])
+		"grenade":
+			equipped_grenade = {
+				"name": str(loadout.get("name", "Thermal Detonator")),
+				"kind": str(sd.get("kind", "thermal")),
+				"damage": float(sd.get("dps", 76.0)),
+				"radius": float(sd.get("blast_radius", 8.5)),
+				"fuse": float(sd.get("fuse", 1.8)),
+				"impact_fuse": bool(sd.get("impact_fuse", false)),
+			}
+			grenade_count = max_grenades
+			_emit_ui_state()
+			GameEvents.toast_message.emit("Equipped %s x%d [Press 6]" % [str(equipped_grenade["name"]), grenade_count])
 		"helmet":
 			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
 			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
@@ -1763,7 +1835,12 @@ func equip_inventory_item(item_id: String) -> bool:
 		var rec: Dictionary = stats.gear_inventory[i]
 		if str(rec.get("item_id", "")) == item_id:
 			stats.gear_inventory.remove_at(i)
-			equip_custom_blueprint(rec.get("bp_dict", {}), true, rec)
+			if rec.has("modular_loadout"):
+				var ml: Dictionary = rec["modular_loadout"]
+				var msd: Dictionary = ModularCatalog.compute_loadout_stats(str(ml.get("category", "weapon")), str(ml.get("template_id", "")), ml.get("parts", {}), stats.get_attr("int"))
+				_on_modular_loadout_applied(str(ml.get("category", "weapon")), ml, msd)
+			else:
+				equip_custom_blueprint(rec.get("bp_dict", {}), true, rec)
 			return true
 	return false
 
@@ -1795,10 +1872,16 @@ func unequip_gear_slot(slot: String) -> bool:
 			if _custom_weapon_mesh != null:
 				_custom_weapon_mesh.queue_free()
 				_custom_weapon_mesh = null
+			if _custom_weapon_root_3p != null:
+				_custom_weapon_root_3p.queue_free()
+				_custom_weapon_root_3p = null
+			_custom_weapon_name = ""
 			_custom_weapon_kind = ""
 			_custom_dps_mult = 1.0
 			_custom_fire_rate_mult = 1.0
 			_custom_crit_bonus = 0.0
+			_custom_bolt_speed = 46.0
+			_custom_ads_fov = 64.0
 			_custom_stun_bolts = false
 			_custom_overcharge = false
 			if fp_rig != null:
@@ -1904,16 +1987,25 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 			GameEvents.toast_message.emit("Equipped armor '%s' (+%.0f HP)" % [bp.name, bonus])
 
 		"weapon":
-			if _custom_weapon_mesh != null:
-				_custom_weapon_mesh.queue_free()
-				_custom_weapon_mesh = null
 			var w_kind: String = str(stats_dict["weapon_kind"])
 			if w_kind == "none":
 				w_kind = "blaster"
+			if w_kind == "lightsaber" and not has_force_access():
+				GameEvents.toast_message.emit("Only Force-sensitive heroes can wield a lightsaber")
+				return stats_dict
+			if _custom_weapon_mesh != null:
+				_custom_weapon_mesh.queue_free()
+				_custom_weapon_mesh = null
+			if _custom_weapon_root_3p != null:
+				_custom_weapon_root_3p.queue_free()
+				_custom_weapon_root_3p = null
+			_custom_weapon_name = bp.name
 			_custom_weapon_kind = w_kind
 			var wmods: PackedStringArray = stats_dict.get("weapon_mods", PackedStringArray())
 			_custom_stun_bolts = wmods.has("stun")
 			_custom_overcharge = wmods.has("overcharge")
+			_custom_bolt_speed = maxf(38.0, float(stats_dict.get("bolt_speed", 46.0)))
+			_custom_ads_fov = 38.0 if float(stats_dict.get("crit_bonus", 0.0)) >= 0.16 else 64.0
 			var att_w := skel.get_node_or_null("WeaponSocketAttachment") as BoneAttachment3D
 			if att_w != null:
 				_custom_weapon_mesh = MeshInstance3D.new()
@@ -1925,7 +2017,7 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 				att_w.add_child(_custom_weapon_mesh)
 			if fp_rig != null:
 				fp_rig.set_custom_weapon_mesh(mesh, w_kind)
-			_custom_dps_mult = clampf(maxf(20.0, float(stats_dict["dps"])) / 34.0, 0.7, 3.0)
+			_custom_dps_mult = clampf(maxf(20.0, float(stats_dict["dps"])) / 34.0, 0.7, 3.6)
 			_custom_fire_rate_mult = clampf(float(stats_dict["fire_rate"]), 0.6, 2.5)
 			_custom_crit_bonus = float(stats_dict["crit_bonus"])
 			if w_kind == "blaster":
@@ -1933,7 +2025,20 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 			else:
 				switch_weapon(WeaponMode.LIGHTSABER)
 			_sync_weapon_visibility()
-			GameEvents.toast_message.emit("Equipped weapon '%s'" % bp.name)
+			_emit_ui_state()
+			GameEvents.toast_message.emit("Equipped weapon '%s' (%.0f DPS · %.0f m/s)" % [bp.name, float(stats_dict["dps"]), _custom_bolt_speed])
+		"grenade":
+			equipped_grenade = {
+				"name": bp.name,
+				"kind": str(stats_dict.get("grenade_kind", "thermal")),
+				"damage": float(stats_dict.get("blast_damage", 72.0)),
+				"radius": float(stats_dict.get("blast_radius", 8.5)),
+				"fuse": 1.8,
+				"impact_fuse": bool(stats_dict.get("impact_fuse", false)),
+			}
+			grenade_count = max_grenades
+			_emit_ui_state()
+			GameEvents.toast_message.emit("Equipped grenade '%s' x%d [Press 6]" % [bp.name, grenade_count])
 		"droid":
 			stats.has_companion_droid = true
 			stats.companion_droid_bp = bp_dict.duplicate(true)
@@ -2110,8 +2215,8 @@ func _process(delta: float) -> void:
 	var target_fov_3p: float = base_fov_3p + (10.0 if is_sliding else (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
 	var target_fov_1p: float = base_fov_1p + (11.0 if is_sliding else (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
 	if is_blocking and weapon_mode == WeaponMode.BLASTER:
-		target_fov_3p = base_fov_3p - 14.0
-		target_fov_1p = base_fov_1p - 18.0
+		target_fov_3p = minf(base_fov_3p - 14.0, _custom_ads_fov + 4.0)
+		target_fov_1p = minf(base_fov_1p - 18.0, _custom_ads_fov)
 	var t_fov: float = 1.0 - exp(-8.0 * delta)
 	if cam_3p != null:
 		cam_3p.fov = lerpf(cam_3p.fov, target_fov_3p, t_fov)
@@ -2159,9 +2264,9 @@ func _emit_ui_state() -> void:
 		GameEvents.player_vitals_changed.emit(health.hp, health.max_hp, stamina, max_stamina, jetpack_fuel, max_jetpack_fuel)
 	var wname: String = "UNARMED"
 	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access():
-		wname = "LIGHTSABER"
+		wname = _custom_weapon_name if (_custom_weapon_name != "" and _custom_weapon_kind == "lightsaber") else "LIGHTSABER"
 	elif weapon_mode == WeaponMode.BLASTER:
-		wname = "DL-44 BLASTER"
+		wname = _custom_weapon_name if (_custom_weapon_name != "" and _custom_weapon_kind == "blaster") else "DL-44 BLASTER"
 	var ignited: bool = weapon_mode == WeaponMode.LIGHTSABER and has_force_access() and saber_3p != null and saber_3p.ignited
 	GameEvents.player_weapon_changed.emit(wname, ignited, is_blocking, _deflect_window_timer > 0.0)
 
@@ -2169,7 +2274,10 @@ func _emit_ui_state() -> void:
 func try_slide(dir_override: Vector3 = Vector3.ZERO) -> bool:
 	if is_sliding or is_rolling or is_downed or is_mantling or is_climbing:
 		return false
-	if _slide_cooldown > 0.0 or stamina < SLIDE_STAMINA:
+	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
+	var is_force_dash: bool = bool(fspec["force_dash"])
+	var stam_cost: float = 15.0 if is_force_dash else SLIDE_STAMINA
+	if _slide_cooldown > 0.0 or stamina < stam_cost:
 		return false
 	var dir: Vector3 = dir_override
 	if dir.length_squared() < 0.01:
@@ -2178,18 +2286,24 @@ func try_slide(dir_override: Vector3 = Vector3.ZERO) -> bool:
 		dir = -global_basis.z
 	dir.y = 0.0
 	_slide_dir = dir.normalized()
-	var chain_mult: float = 0.78 if _slide_chain_timer > 0.0 else 1.0
-	var burst_spd: float = SLIDE_SPEED * _move_speed_mult * chain_mult
+	var chain_mult: float = 0.80 if _slide_chain_timer > 0.0 else 1.0
+	var dash_mult: float = 1.28 if is_force_dash else 1.0
+	var burst_spd: float = SLIDE_SPEED * _move_speed_mult * chain_mult * dash_mult
 	velocity.x = _slide_dir.x * burst_spd
 	velocity.z = _slide_dir.z * burst_spd
 	is_sliding = true
 	is_crouching = true
 	_slide_timer = SLIDE_DURATION
-	_slide_strike_timer = 0.40
+	_slide_strike_timer = 0.42
 	if health != null:
+		health.invulnerable = true
 		health.damage_mult = 0.65
-	spend_stamina(SLIDE_STAMINA)
-	AudioDirector.play_sfx("jump_whoosh", -2.5, 0.06, 0.78)
+		if is_inside_tree():
+			get_tree().create_timer(0.26).timeout.connect(func() -> void:
+				if is_instance_valid(self) and health != null:
+					health.invulnerable = false)
+	spend_stamina(stam_cost)
+	AudioDirector.play_sfx("force_double_jump" if is_force_dash else "jump_whoosh", -2.5, 0.06, 1.22 if is_force_dash else 0.78)
 	add_trauma(0.14)
 	return true
 
@@ -2199,6 +2313,7 @@ func _end_slide() -> void:
 	_slide_cooldown = SLIDE_COOLDOWN
 	_slide_chain_timer = 1.85
 	if health != null:
+		health.invulnerable = false
 		health.damage_mult = 1.0
 
 
@@ -2334,17 +2449,20 @@ func _probe_ledge_above(wall_hit: Dictionary) -> Dictionary:
 	q_clear.exclude = excl
 	if not space.intersect_ray(q_clear).is_empty():
 		return {}
-	# Downward ray finds top surface of the ledge
-	var down_orig: Vector3 = (hit_p - wn * 0.44) + Vector3(0.0, 1.55, 0.0)
-	var q_down := PhysicsRayQueryParameters3D.create(down_orig, down_orig + Vector3(0.0, -1.85, 0.0))
-	q_down.collision_mask = 1 << 0
-	q_down.exclude = excl
-	var top_hit: Dictionary = space.intersect_ray(q_down)
+	# Downward ray finds top surface of the ledge (retry slightly higher/deeper for eaves & trim!)
+	var top_hit: Dictionary = {}
+	for attempt in [[0.44, 1.55], [0.68, 1.90]]:
+		var down_orig: Vector3 = (hit_p - wn * float(attempt[0])) + Vector3(0.0, float(attempt[1]), 0.0)
+		var q_down := PhysicsRayQueryParameters3D.create(down_orig, down_orig + Vector3(0.0, -2.15, 0.0))
+		q_down.collision_mask = 1 << 0
+		q_down.exclude = excl
+		var cand: Dictionary = space.intersect_ray(q_down)
+		if not cand.is_empty() and (cand["normal"] as Vector3).y >= 0.68:
+			top_hit = cand
+			break
 	if top_hit.is_empty():
 		return {}
 	var ledge_top: Vector3 = top_hit["position"]
-	if (top_hit["normal"] as Vector3).y < 0.68:
-		return {}
 	# Verify standing headroom on the ledge
 	var q_room := PhysicsRayQueryParameters3D.create(ledge_top + Vector3(0.0, 0.16, 0.0), ledge_top + Vector3(0.0, 1.88, 0.0))
 	q_room.collision_mask = 1 << 0
@@ -2430,6 +2548,41 @@ func _tick_free_climb(delta: float) -> void:
 
 	# Keep facing and snapped to wall plane
 	var space := get_world_3d().direct_space_state
+	# Smooth overhang / protruding architectural trim clearance when climbing upward!
+	if iv.y < -0.15:
+		var q_head := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3(0.0, 1.55, 0.0),
+			global_position + Vector3(0.0, 2.08, 0.0)
+		)
+		q_head.collision_mask = 1 << 0
+		q_head.exclude = [get_rid()]
+		if is_on_ceiling() or not space.intersect_ray(q_head).is_empty():
+			for step_out in [0.28, 0.52, 0.78]:
+				var side_orig: Vector3 = global_position + _climb_wall_normal * float(step_out) + Vector3(0.0, 1.72, 0.0)
+				var q_up_clear := PhysicsRayQueryParameters3D.create(side_orig, side_orig + Vector3(0.0, 0.45, 0.0))
+				q_up_clear.collision_mask = 1 << 0
+				q_up_clear.exclude = [get_rid()]
+				if not space.intersect_ray(q_up_clear).is_empty():
+					continue
+				var upper_orig: Vector3 = global_position + _climb_wall_normal * float(step_out) + Vector3(0.0, 1.90, 0.0)
+				var q_upper := PhysicsRayQueryParameters3D.create(upper_orig, upper_orig - _climb_wall_normal * (1.28 + float(step_out)))
+				q_upper.collision_mask = 1 << 0
+				q_upper.exclude = [get_rid()]
+				var upper_hit: Dictionary = space.intersect_ray(q_upper)
+				if not upper_hit.is_empty():
+					var un: Vector3 = upper_hit["normal"]
+					if absf(un.y) < 0.42:
+						_climb_wall_normal = Vector3(un.x, 0.0, un.z).normalized()
+						_climb_wall_pos = upper_hit["position"]
+						global_position = global_position.lerp(global_position + _climb_wall_normal * float(step_out) + Vector3(0.0, 0.34, 0.0), clampf(delta * 10.0, 0.25, 1.0))
+						_snap_to_climb_wall()
+						_climb_anim_state = &"climb_wall_up"
+						return
+				else:
+					var lip_probe := _probe_ledge_above({"position": _climb_wall_pos - _climb_wall_normal * 0.12 + Vector3(0.0, 0.45, 0.0), "normal": _climb_wall_normal})
+					if not lip_probe.is_empty():
+						_begin_ledge_mantle(lip_probe["position"])
+						return
 	var probe_orig: Vector3 = global_position + Vector3(0.0, 1.15, 0.0) + move_v * delta
 	var q_wall := PhysicsRayQueryParameters3D.create(probe_orig, probe_orig - _climb_wall_normal * 1.18)
 	q_wall.collision_mask = 1 << 0
@@ -2700,13 +2853,17 @@ func try_begin_telekinesis(target_override: Node3D = null) -> Dictionary:
 
 
 func release_telekinesis() -> void:
-	if _tk_target != null and is_instance_valid(_tk_target) and _tk_target is SixDofShip:
-		var sh := _tk_target as SixDofShip
-		sh.set_meta("_tk_held", false)
-		sh.velocity = _tk_vel
+	if _tk_target != null and is_instance_valid(_tk_target):
+		if _tk_target is SixDofShip:
+			var sh := _tk_target as SixDofShip
+			sh.set_meta("_tk_held", false)
+			sh.velocity = _tk_vel
+		if HolonetNet != null and HolonetNet.is_online_coop() and _tk_target.has_meta("net_sync_id"):
+			HolonetNet.send_object_transform(str(_tk_target.get_meta("net_sync_id")), _tk_target.global_position, _tk_target.global_basis.get_rotation_quaternion(), _tk_vel, true)
 	_tk_active = false
 	_tk_target = null
 	_tk_vel = Vector3.ZERO
+	_tk_net_accum = 0.0
 	if _tk_beam != null:
 		_tk_beam.visible = false
 	if _tk_ring != null:
@@ -2722,12 +2879,14 @@ func throw_telekinesis() -> void:
 	var cap: float = maxf(1.0, get_tk_capacity_kg())
 	var weight_ratio: float = clampf(_tk_mass_kg / cap, 0.08, 1.0)
 	var throw_spd: float = lerpf(22.0, 3.2, weight_ratio)
+	var final_v: Vector3 = dir * throw_spd + Vector3(0.0, 2.2, 0.0)
 	if _tk_target is RigidBody3D:
-		(_tk_target as RigidBody3D).linear_velocity = dir * throw_spd + Vector3(0.0, 2.2, 0.0)
+		(_tk_target as RigidBody3D).linear_velocity = final_v
 	elif _tk_target.has_method("apply_combat_knockback"):
 		_tk_target.call("apply_combat_knockback", dir * throw_spd + Vector3(0.0, 3.5, 0.0))
 	elif _tk_target is CharacterBody3D and not _tk_is_ship:
 		(_tk_target as CharacterBody3D).velocity = dir * throw_spd * 0.65 + Vector3(0.0, 2.0, 0.0)
+	_tk_vel = final_v
 	AudioDirector.play_sfx("force_push", -2.0, 0.05, 1.08)
 	spend_stamina(8.0 + 12.0 * weight_ratio)
 	release_telekinesis()
@@ -2799,6 +2958,12 @@ func _tick_force_telekinesis(delta: float) -> void:
 		cb.move_and_slide()
 	else:
 		_tk_target.global_position += _tk_vel * delta
+
+	# Broadcast moved object transform to co-op friends at ~18 Hz!
+	_tk_net_accum += delta
+	if _tk_net_accum >= 0.055 and HolonetNet != null and HolonetNet.is_online_coop() and _tk_target.has_meta("net_sync_id"):
+		_tk_net_accum = 0.0
+		HolonetNet.send_object_transform(str(_tk_target.get_meta("net_sync_id")), _tk_target.global_position, _tk_target.global_basis.get_rotation_quaternion(), _tk_vel, false)
 
 	# Update translucent Force tether beam & orbiting amber halo
 	if _tk_beam != null and _tk_ring != null:

@@ -27,8 +27,8 @@ uniform float emission_energy : hint_range(0.0, 16.0) = 0.0;
 uniform bool use_vertex_color = false;
 uniform vec2 uv_scale = vec2(1.0, 1.0);
 uniform float curvature_enabled : hint_range(0.0, 1.0) = 1.0;
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00072;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 34.0;
+uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
+uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 
 float pick_ch(vec4 s, int ch) {
 	if (ch == 0) return s.r;

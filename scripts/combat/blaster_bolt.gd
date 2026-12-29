@@ -25,7 +25,11 @@ func setup(origin: Vector3, dir: Vector3, from_enemy: bool, bolt_damage: float, 
 	is_enemy_bolt = from_enemy
 	damage = bolt_damage
 	shooter = owner_node
-	_build_visual(Color(1.0, 0.16, 0.12) if from_enemy else Color(0.22, 0.78, 1.0))
+	var bolt_col := Color(1.0, 0.16, 0.12) if from_enemy else (Color(0.28, 0.90, 1.0) if is_stun else (Color(1.0, 0.72, 0.22) if is_crit_bolt else Color(0.22, 0.78, 1.0)))
+	_build_visual(bolt_col)
+	if _mesh != null and speed > SPEED_DEFAULT * 1.2:
+		var stretch: float = clampf(speed / 46.0, 1.0, 2.2)
+		_mesh.scale = Vector3(1.0, stretch, 1.0)
 	look_at(origin + velocity.normalized(), Vector3.UP)
 
 

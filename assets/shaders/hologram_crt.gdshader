@@ -5,8 +5,8 @@ uniform vec3 holo_color : source_color = vec3(0.95, 0.66, 0.24);
 uniform float scanline_density : hint_range(20.0, 240.0) = 90.0;
 uniform float flicker_speed : hint_range(0.5, 30.0) = 9.0;
 uniform float base_alpha : hint_range(0.05, 1.0) = 0.55;
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00072;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 34.0;
+uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
+uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 
 void vertex() {
 	if (planet_curvature > 0.0) {
@@ -18,7 +18,14 @@ void vertex() {
 			float fade = 1.0 - smoothstep(245.0, 275.0, cam_pos.y);
 			float drop = min(excess * excess * planet_curvature * fade, 1400.0);
 			if (drop > 0.001) {
-				VERTEX += (inverse(MODEL_MATRIX) * vec4(0.0, -drop, 0.0, 0.0)).xyz;
+				vec3 c0 = MODEL_MATRIX[0].xyz;
+				vec3 c1 = MODEL_MATRIX[1].xyz;
+				vec3 c2 = MODEL_MATRIX[2].xyz;
+				VERTEX += vec3(
+					-drop * c0.y / max(dot(c0, c0), 1e-6),
+					-drop * c1.y / max(dot(c1, c1), 1e-6),
+					-drop * c2.y / max(dot(c2, c2), 1e-6)
+				);
 			}
 		}
 	}

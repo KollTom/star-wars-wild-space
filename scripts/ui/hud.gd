@@ -56,7 +56,21 @@ var _interact_lbl: Label
 var _chip_overlay: Control
 var _radar: Control
 var _range_lbl: Label
+const TRACKER_MAX_RANGE: float = 95.0
+const TRACKER_SHIP_MAX_RANGE: float = 200.0
+const XRAY_MAX_RANGE: float = 38.0
+
 var _hud_chips: PackedStringArray = PackedStringArray()
+var _chip_enabled: Dictionary = {
+	"threat_tracker": true,
+	"thermal_xray": true,
+	"rangefinder": true,
+	"minimap": true,
+	"weakspot": true,
+}
+var _helmet_wheel: HelmetAbilityWheel
+var _wheel_open: bool = false
+var _grenade_lbl: Label
 var _armor_gadgets: PackedStringArray = PackedStringArray()
 var _pulse_reveal_timer: float = 0.0
 var _surface_wp_active: bool = false
@@ -362,18 +376,20 @@ func _build_ui() -> void:
 		["WASD", "Move"],
 		["Shift", "Sprint (uses stamina)"],
 		["Space", "Jump / Flip / Jetpack"],
-		["C / Ctrl", "Crouch / Slide"],
-		["Alt", "Slide (moving) / Roll (idle)"],
+		["Ctrl", "Crouch / Drop"],
+		["C", "Slide / Evade"],
 		["G", "Grapple hook"],
 		["V", "1P / 3P camera"],
 		["1 / 2 / 3 / Q", "Saber / Blaster / Unarmed"],
 		["4 (Hold)", "Force telekinesis"],
 		["5 (Hold+Hit)", "Command droid target"],
+		["6", "Throw grenade"],
+		["Y (Hold)", "Helmet ability wheel"],
 		["R", "Ignite / stow blade"],
 		["LMB", "3-hit combo / Fire"],
-		["RMB", "Block / Perfect deflect"],
+		["RMB", "Block / Deflect / ADS"],
 		["F", "Force push"],
-		["E", "Revive ally"],
+		["E", "Interact / Revive ally"],
 		["T", "Comms push-to-talk"],
 		["H", "Toggle this panel"],
 	]:
@@ -530,6 +546,14 @@ func _build_ui() -> void:
 	_weapon_state_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.72))
 	_weapon_state_label.add_theme_constant_override("shadow_offset_y", 1)
 	w_sub.add_child(_weapon_state_label)
+	_grenade_lbl = Label.new()
+	_grenade_lbl.name = "GrenadeStatusLabel"
+	_grenade_lbl.text = "· [6] Thermal x3"
+	_grenade_lbl.add_theme_font_size_override("font_size", 11)
+	_grenade_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_grenade_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.72))
+	_grenade_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	w_sub.add_child(_grenade_lbl)
 	w_sub.add_child(_make_keycap("R"))
 	w_sub.add_child(_make_keycap("Q"))
 
@@ -661,6 +685,11 @@ func _build_ui() -> void:
 	pcenter.add_child(_dev_panel)
 
 	_build_character_sheet()
+
+	_helmet_wheel = HelmetAbilityWheel.new()
+	_helmet_wheel.name = "HelmetAbilityWheel"
+	_helmet_wheel.ability_toggled.connect(_on_helmet_ability_toggled)
+	_root.add_child(_helmet_wheel)
 
 	# Full-screen Death Overlay ("DEFEATED" + live countdown)
 	_death_overlay = ColorRect.new()
@@ -921,6 +950,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("toggle_hints"):
 		_controls_drawer.visible = not _controls_drawer.visible
+	elif event.is_action_pressed("helmet_wheel") and not event.is_echo() and not _paused and not _sheet_open:
+		if _hero_ref != null and _hero_ref.studio_open:
+			return
+		_open_helmet_wheel()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_released("helmet_wheel") and _wheel_open:
+		_close_helmet_wheel(true)
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("galaxy_map") and not _paused and not _sheet_open:
 		if _hero_ref != null and _hero_ref.studio_open:
 			return
@@ -1219,10 +1256,18 @@ func _on_weapon(wname: String, ignited: bool, blocking: bool, perfect: bool) -> 
 		_weapon_label.text = "Unarmed"
 		_weapon_state_label.text = "Holstered"
 		_crosshair_color = Color(0.76, 0.72, 0.66, 0.60)
-	else:
+	elif wname == "DL-44 BLASTER":
 		_weapon_label.text = "DL-44 Blaster"
 		_weapon_state_label.text = "Ready · ADS on RMB"
 		_crosshair_color = Color(0.88, 0.44, 0.28, 0.88)
+	else:
+		_weapon_label.text = wname
+		var spd_tag: String = ("%.0f m/s" % _hero_ref._custom_bolt_speed) if (_hero_ref != null and _hero_ref._custom_weapon_kind == "blaster") else "Custom"
+		_weapon_state_label.text = ("ADS Zoom · %s" % spd_tag) if blocking else ("Ready · %s" % spd_tag)
+		_crosshair_color = Color(0.28, 0.86, 1.0, 0.90) if (_hero_ref != null and _hero_ref._custom_stun_bolts) else Color(0.95, 0.56, 0.22, 0.90)
+	if _grenade_lbl != null and _hero_ref != null:
+		var gname: String = str(_hero_ref.equipped_grenade.get("name", "Thermal")).split(" ")[0]
+		_grenade_lbl.text = "· [6] %s x%d" % [gname, _hero_ref.grenade_count]
 
 
 func _on_cam_mode(is_1p: bool) -> void:
@@ -1252,12 +1297,55 @@ func _on_hit_confirmed(_is_crit: bool) -> void:
 	_hit_marker_timer = 0.18
 
 
+func is_chip_active(chip_id: String) -> bool:
+	return _hud_chips.has(chip_id) and bool(_chip_enabled.get(chip_id, true))
+
+
+func set_chip_enabled(chip_id: String, enabled: bool) -> void:
+	_chip_enabled[chip_id] = enabled
+	_refresh_chip_visibility()
+
+
+func _refresh_chip_visibility() -> void:
+	if _radar != null:
+		_radar.visible = is_chip_active("minimap")
+	if _range_lbl != null:
+		_range_lbl.visible = is_chip_active("rangefinder")
+	if _chip_overlay != null:
+		_chip_overlay.queue_redraw()
+
+
+func _open_helmet_wheel() -> void:
+	if _helmet_wheel == null:
+		return
+	_wheel_open = true
+	if _hero_ref != null:
+		_hero_ref.studio_open = true
+	_helmet_wheel.open_wheel(_hud_chips, _chip_enabled)
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_helmet_wheel(commit_hovered: bool = true) -> void:
+	_wheel_open = false
+	if _helmet_wheel != null:
+		_helmet_wheel.close_wheel(commit_hovered)
+	if _hero_ref != null and not _sheet_open:
+		_hero_ref.studio_open = false
+	if not DisplayServer.get_name().begins_with("headless") and not _paused and not _sheet_open:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _on_helmet_ability_toggled(chip_id: String, enabled: bool) -> void:
+	_chip_enabled[chip_id] = enabled
+	_refresh_chip_visibility()
+	var nice_name: String = chip_id.replace("threat_tracker", "Tactical Tracker").replace("thermal_xray", "Thermal X-Ray").replace("rangefinder", "Rangefinder").replace("minimap", "Holo Minimap").replace("weakspot", "Weakspot Scan")
+	GameEvents.toast_message.emit("%s: %s" % [nice_name, "ON" if enabled else "OFF"])
+
+
 func _on_hud_chips_changed(chips: PackedStringArray) -> void:
 	_hud_chips = chips
-	if _radar != null:
-		_radar.visible = chips.has("minimap")
-	if _range_lbl != null:
-		_range_lbl.visible = chips.has("rangefinder")
+	_refresh_chip_visibility()
 
 
 func _on_armor_gadgets_changed(gadgets: PackedStringArray) -> void:
@@ -1275,68 +1363,162 @@ func _on_sensor_pulse(_origin: Vector3, _radius: float) -> void:
 	_pulse_reveal_timer = 5.5
 
 
+func _draw_tracker_marker(sp: Vector2, col: Color, tag: String, shape_kind: String, occluded: bool, font: Font) -> void:
+	var r: float = 9.0 if shape_kind != "ship" else 12.0
+	match shape_kind:
+		"ally":
+			_chip_overlay.draw_arc(sp, r, 0.0, TAU, 16, col, 1.8)
+			_chip_overlay.draw_circle(sp, 2.5, col)
+		"turret":
+			_chip_overlay.draw_rect(Rect2(sp.x - r, sp.y - r, r * 2.0, r * 2.0), col, false, 1.7)
+		"ship":
+			_chip_overlay.draw_polyline(PackedVector2Array([
+				sp + Vector2(-r, -5), sp + Vector2(0, -r), sp + Vector2(r, -5),
+				sp + Vector2(r, 5), sp + Vector2(0, r), sp + Vector2(-r, 5), sp + Vector2(-r, -5)
+			]), col, 1.7)
+		_:
+			_chip_overlay.draw_polyline(PackedVector2Array([
+				sp + Vector2(0, -r), sp + Vector2(r, 0), sp + Vector2(0, r), sp + Vector2(-r, 0), sp + Vector2(0, -r)
+			]), col, 1.6)
+	if occluded:
+		var ro: float = r + 4.5
+		_chip_overlay.draw_polyline(PackedVector2Array([
+			sp + Vector2(0, -ro), sp + Vector2(ro, 0), sp + Vector2(0, ro), sp + Vector2(-ro, 0), sp + Vector2(0, -ro)
+		]), Color(col.r, col.g, col.b, 0.48), 1.1)
+	if font != null:
+		_chip_overlay.draw_string(font, sp + Vector2(r + 5.0, 4.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+
+
 func _draw_chip_overlay() -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var font: Font = ThemeDB.fallback_font
+	var vsz: Vector2 = _chip_overlay.size
 	if _surface_wp_active:
-		var vsz: Vector2 = _chip_overlay.size
-		var behind_w: bool = cam.is_position_behind(_surface_wp_pos)
-		var spw: Vector2 = cam.unproject_position(_surface_wp_pos)
-		if behind_w:
-			spw = vsz - spw
-		spw.x = clampf(spw.x, 36.0, vsz.x - 36.0)
-		spw.y = clampf(spw.y, 44.0, vsz.y - 84.0)
-		_chip_overlay.draw_circle(spw, 9.0, Color(0.88, 0.61, 0.24, 0.22))
-		_chip_overlay.draw_polyline(PackedVector2Array([
-			spw + Vector2(0, -10), spw + Vector2(10, 0), spw + Vector2(0, 10), spw + Vector2(-10, 0), spw + Vector2(0, -10)
-		]), COL_ACCENT, 2.0)
+		var proj_w: Dictionary = FlightHUD.project_waypoint_to_edge(cam, _surface_wp_pos, vsz, 38.0, 44.0, 88.0)
+		var spw: Vector2 = proj_w["pos"]
+		if bool(proj_w["on_screen"]):
+			_chip_overlay.draw_circle(spw, 9.0, Color(0.88, 0.61, 0.24, 0.22))
+			_chip_overlay.draw_polyline(PackedVector2Array([
+				spw + Vector2(0, -10), spw + Vector2(10, 0), spw + Vector2(0, 10), spw + Vector2(-10, 0), spw + Vector2(0, -10)
+			]), COL_ACCENT, 2.0)
+		else:
+			var nd: Vector2 = (proj_w["dir"] as Vector2).normalized()
+			var np := Vector2(-nd.y, nd.x)
+			_chip_overlay.draw_colored_polygon(PackedVector2Array([spw + nd * 10.0, spw - nd * 6.0 + np * 7.0, spw - nd * 6.0 - np * 7.0]), COL_ACCENT)
 		if font != null:
-			var dm: float = cam.global_position.distance_to(_surface_wp_pos)
+			var eye_ref: Vector3 = _hero_ref.get_eye_position() if _hero_ref != null else cam.global_position
+			var dm: float = eye_ref.distance_to(_surface_wp_pos)
 			var wtxt: String = "%s · %.0fm" % [_surface_wp_label, dm]
 			var wsz: Vector2 = font.get_string_size(wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-			var wtpos: Vector2 = spw + Vector2(-wsz.x * 0.5, -16.0)
-			_chip_overlay.draw_rect(Rect2(wtpos.x - 4.0, wtpos.y - 11.0, wsz.x + 8.0, 15.0), Color(0.06, 0.05, 0.04, 0.84), true)
-			_chip_overlay.draw_string(font, wtpos, wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
+			var lx: float = clampf(spw.x - wsz.x * 0.5, 8.0, maxf(8.0, vsz.x - wsz.x - 8.0))
+			var ly: float = clampf(spw.y - 16.0 if spw.y > 42.0 else spw.y + 22.0, 18.0, maxf(18.0, vsz.y - 12.0))
+			_chip_overlay.draw_rect(Rect2(lx - 4.0, ly - 11.0, wsz.x + 8.0, 15.0), Color(0.06, 0.05, 0.04, 0.84), true)
+			_chip_overlay.draw_string(font, Vector2(lx, ly), wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
 
-	var has_xray: bool = _hud_chips.has("thermal_xray") or _pulse_reveal_timer > 0.0
-	var has_optical: bool = _hud_chips.has("threat_tracker")
+	var has_xray: bool = is_chip_active("thermal_xray") or _pulse_reveal_timer > 0.0
+	var has_optical: bool = is_chip_active("threat_tracker")
 	if not has_optical and not has_xray:
 		return
+
+	var eye_pos: Vector3 = _hero_ref.get_eye_position() if _hero_ref != null else cam.global_position
 	var space: PhysicsDirectSpaceState3D = cam.get_world_3d().direct_space_state if cam.get_world_3d() != null else null
-	for node in get_tree().get_nodes_in_group("force_pushable"):
-		var npc := node as Node3D
-		if npc == null or (npc is CollisionObject3D and ((npc as CollisionObject3D).collision_layer & (1 << 3)) == 0):
-			continue
-		var target_pos: Vector3 = npc.global_position + Vector3(0.0, 1.55, 0.0)
-		if cam.is_position_behind(target_pos):
-			continue
-		var dist: float = cam.global_position.distance_to(target_pos)
-		if dist > 48.0:
-			continue
-		var occluded: bool = false
-		if space != null:
-			var q := PhysicsRayQueryParameters3D.create(cam.global_position, target_pos)
-			q.collision_mask = 1 << 0
-			var hit: Dictionary = space.intersect_ray(q)
-			occluded = not hit.is_empty()
-		if occluded and not has_xray:
-			continue
-		var sp: Vector2 = cam.unproject_position(target_pos)
-		var col := Color(0.28, 0.90, 1.0, 0.90) if occluded else Color(0.95, 0.36, 0.24, 0.90)
-		var r: float = 9.0
-		_chip_overlay.draw_polyline(PackedVector2Array([
-			sp + Vector2(0, -r), sp + Vector2(r, 0), sp + Vector2(0, r), sp + Vector2(-r, 0), sp + Vector2(0, -r)
-		]), col, 1.6)
-		if occluded:
-			var ro: float = 13.0
-			_chip_overlay.draw_polyline(PackedVector2Array([
-				sp + Vector2(0, -ro), sp + Vector2(ro, 0), sp + Vector2(0, ro), sp + Vector2(-ro, 0), sp + Vector2(0, -ro)
-			]), Color(col.r, col.g, col.b, 0.45), 1.1)
-		if font != null:
-			var tag: String = ("WALL · %.0fm" % dist) if occluded else ("%.0fm" % dist)
-			_chip_overlay.draw_string(font, sp + Vector2(14, 4), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+	var seen_ids: Dictionary = {}
+	var track_groups: Array[Dictionary] = [
+		{"group": "remote_heroes",              "kind": "ally"},
+		{"group": "companion_droids",           "kind": "droid"},
+		{"group": "enemy_turrets",              "kind": "turret"},
+		{"group": "enemy_starfighters",         "kind": "fighter"},
+		{"group": "targetable_ships",           "kind": "ship"},
+		{"group": "force_telekinesis_vehicles", "kind": "vehicle"},
+		{"group": "force_pushable",             "kind": "auto_npc"},
+	]
+
+	for spec in track_groups:
+		var grp: String = str(spec["group"])
+		var gkind: String = str(spec["kind"])
+		for node in get_tree().get_nodes_in_group(grp):
+			var nd := node as Node3D
+			if nd == null or nd == _hero_ref or not nd.visible or seen_ids.has(nd.get_instance_id()):
+				continue
+			if nd.get("is_dead") == true:
+				continue
+			seen_ids[nd.get_instance_id()] = true
+
+			var y_off: float = 1.55
+			var max_r: float = TRACKER_MAX_RANGE
+			var shape_k: String = "npc"
+			var col := Color(0.28, 0.88, 0.58, 0.90)
+			var label_prefix: String = "NPC"
+
+			match gkind:
+				"ally":
+					col = Color(0.24, 0.64, 1.0, 0.96)
+					label_prefix = "ALLY"
+					shape_k = "ally"
+				"droid":
+					col = Color(0.32, 0.90, 0.72, 0.92)
+					label_prefix = "DROID"
+					y_off = 0.9
+				"turret":
+					col = Color(1.0, 0.48, 0.16, 0.95)
+					label_prefix = "TURRET"
+					shape_k = "turret"
+					y_off = 1.2
+				"fighter":
+					col = Color(0.98, 0.18, 0.44, 0.95)
+					label_prefix = "FIGHTER"
+					shape_k = "ship"
+					max_r = TRACKER_SHIP_MAX_RANGE
+					y_off = 0.5
+				"ship":
+					var is_enemy_ship: bool = nd.is_in_group("enemy_starfighters") or (str(nd.name).to_lower().find("tie") >= 0 and nd != _hero_ref)
+					col = Color(0.98, 0.18, 0.44, 0.95) if is_enemy_ship else Color(0.95, 0.78, 0.28, 0.90)
+					label_prefix = "FIGHTER" if is_enemy_ship else "SHIP"
+					shape_k = "ship"
+					max_r = TRACKER_SHIP_MAX_RANGE
+					y_off = 1.6
+				"vehicle":
+					col = Color(0.92, 0.74, 0.30, 0.88)
+					label_prefix = "SPEEDER"
+					shape_k = "ship"
+					y_off = 0.85
+				"auto_npc":
+					var is_enemy: bool = (nd is CollisionObject3D) and (((nd as CollisionObject3D).collision_layer & (1 << 3)) != 0)
+					var nm_l: String = str(nd.name).to_lower()
+					if is_enemy and nm_l.find("turret") >= 0:
+						col = Color(1.0, 0.48, 0.16, 0.95)
+						label_prefix = "TURRET"
+						shape_k = "turret"
+					elif is_enemy:
+						col = Color(0.96, 0.24, 0.20, 0.94)
+						label_prefix = "HOSTILE"
+					else:
+						col = Color(0.28, 0.88, 0.58, 0.88)
+						label_prefix = "NPC"
+
+			var target_pos: Vector3 = nd.global_position + Vector3(0.0, y_off, 0.0)
+			if cam.is_position_behind(target_pos):
+				continue
+			var dist: float = eye_pos.distance_to(target_pos)
+			if dist > max_r:
+				continue
+			var occluded: bool = false
+			if space != null and dist > 2.2:
+				var q := PhysicsRayQueryParameters3D.create(eye_pos, target_pos)
+				q.collision_mask = 1 << 0
+				if _hero_ref != null:
+					q.exclude = [_hero_ref.get_rid()]
+				var hit: Dictionary = space.intersect_ray(q)
+				occluded = not hit.is_empty()
+			if occluded and (not has_xray or dist > XRAY_MAX_RANGE):
+				continue
+			if not occluded and not has_optical and not has_xray:
+				continue
+			var sp: Vector2 = cam.unproject_position(target_pos)
+			var tag: String = ("%s · XRAY %.0fm" % [label_prefix, dist]) if occluded else ("%s · %.0fm" % [label_prefix, dist])
+			_draw_tracker_marker(sp, col, tag, shape_k, occluded, font)
 
 
 func _draw_radar() -> void:
@@ -1451,12 +1633,11 @@ func _process(delta: float) -> void:
 		if _toast_timer < 0.4:
 			_toast_label.modulate.a = clampf(_toast_timer / 0.4, 0.0, 1.0)
 	_crosshair.queue_redraw()
-	if _chip_overlay != null and (_hud_chips.has("threat_tracker") or _hud_chips.has("thermal_xray") or _pulse_reveal_timer > 0.0):
+	if _chip_overlay != null and (is_chip_active("threat_tracker") or is_chip_active("thermal_xray") or _pulse_reveal_timer > 0.0):
 		_chip_overlay.queue_redraw()
 	if _radar != null and _radar.visible:
 		_radar.queue_redraw()
 	if _range_lbl != null and _range_lbl.visible and _hero_ref != null:
 		var aim_p: Vector3 = _hero_ref.get_aim_point(120.0)
-		var cam: Camera3D = _hero_ref.get_active_camera()
-		var dist: float = cam.global_position.distance_to(aim_p) if cam != null else 0.0
+		var dist: float = _hero_ref.get_eye_position().distance_to(aim_p)
 		_range_lbl.text = "%.1f m" % dist

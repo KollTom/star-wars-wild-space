@@ -7,6 +7,7 @@ extends RefCounted
 
 const CATEGORY_GATES: Dictionary = {
 	"weapon": 1,
+	"grenade": 1,
 	"device": 1,
 	"helmet": 3,
 	"armor": 5,
@@ -49,6 +50,7 @@ const MATERIAL_GATES: Dictionary = {
 
 const TEMPLATE_GATES: Dictionary = {
 	"frontier_pistol": 1,
+	"thermal_detonator": 1,
 	"beskar_carbine": 3,
 	"tracker_helmet": 3,
 	"exo_armor": 5,
@@ -63,6 +65,11 @@ const CORE_GATES: Dictionary = {
 	"power_cell": 1,
 	"grip_trigger": 1,
 	"blaster_emitter": 1,
+	"detonator_core": 1,
+	"ion_emp_cell": 1,
+	"cryo_canister": 2,
+	"impact_fuse": 2,
+	"velocity_accelerator": 3,
 	"holo_screen": 1,
 	"voice_transceiver": 1,
 

@@ -125,8 +125,8 @@ static func build_kessara_world(parent: Node3D, _stylized_shader: Shader, pbr_bu
 	var terrain_sh := Shader.new()
 	terrain_sh.code = """
 shader_type spatial;
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00072;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 34.0;
+uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
+uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform bool use_tex = false;
 varying vec3 v_wp;

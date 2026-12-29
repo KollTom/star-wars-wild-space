@@ -39,6 +39,7 @@ var is_cockpit_cam: bool = true
 var controls_locked: bool = false
 var remote_driven: bool = false
 var is_landed: bool = true
+var is_destroyed: bool = false
 var pilot_active: bool = false
 var coupled_mode: bool = true
 var autopilot_enabled: bool = false
@@ -187,6 +188,7 @@ func _ready() -> void:
 
 func load_ship_spec(spec: Dictionary) -> void:
 	ship_spec = spec.duplicate(true)
+	is_destroyed = false
 	max_hull = float(spec.get("hull", 190.0))
 	_base_hull_val = max_hull
 	hull = max_hull
@@ -852,6 +854,12 @@ func _tick_hull_fires(delta: float) -> void:
 
 
 func _trigger_catastrophic_destroy(hit_pos: Vector3) -> void:
+	if is_destroyed:
+		return
+	is_destroyed = true
+	pilot_active = false
+	controls_locked = true
+	is_landed = true
 	_clear_hull_fires()
 	if is_inside_tree():
 		var parent_node: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else (get_tree().root if get_tree() != null else null)
@@ -1028,7 +1036,7 @@ func trigger_barrel_roll(dir: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not pilot_active or controls_locked or remote_driven:
+	if is_destroyed or not pilot_active or controls_locked or remote_driven:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -1348,13 +1356,16 @@ func _physics_process(delta: float) -> void:
 			_aim_cursor += Vector2(mdx, mdy * inv_y) * cursor_sens
 			if _aim_cursor.length() > 1.0:
 				_aim_cursor = _aim_cursor.normalized()
-			_aim_cursor = _aim_cursor.lerp(Vector2.ZERO, 1.0 - exp(-2.6 * delta))
+			_aim_cursor = _aim_cursor.lerp(Vector2.ZERO, 1.0 - exp(-1.75 * delta))
 			_aim_reticle_px = _aim_reticle_px.lerp(_aim_cursor * 120.0, 1.0 - exp(-10.0 * delta))
 
 			var key_yaw: float = Input.get_axis("move_right", "move_left") * (1.15 if use_roll_mode else 0.75)
 			var bank_turn_yaw: float = 0.0
 			if use_roll_mode:
-				bank_turn_yaw = clampf(sin(rotation.z) * 0.72 * clampf(velocity.length() / 20.0, 0.25, 1.15), -0.95, 0.95)
+				# Basis-derived roll damped near vertical pitch so straight-up orbit climbs never gimbal-spin!
+				var horiz_stability: float = clampf(1.0 - absf((-global_basis.z).y) * 1.25, 0.0, 1.0)
+				var roll_sin: float = clampf(-global_basis.x.y, -1.0, 1.0)
+				bank_turn_yaw = clampf(roll_sin * 0.68 * horiz_stability * clampf(velocity.length() / 20.0, 0.25, 1.15), -0.95, 0.95)
 			var target_yaw: float = (key_yaw + bank_turn_yaw + (0.0 if use_roll_mode else -_aim_cursor.x * 1.15)) * turn_rate
 			var target_pitch: float = (_pitch_input - _aim_cursor.y * 1.15) * turn_rate
 
@@ -1401,31 +1412,36 @@ func _physics_process(delta: float) -> void:
 			var up_b: Vector3 = global_basis.y
 			var spd_now: float = velocity.length()
 
-			# Atmosphere density, real AoA, Lift, Induced Drag & Re-entry Turbulence (wide atmosphere buffer!)
-			_air_density = clampf(1.0 - smoothstep(140.0, 1080.0, alt_agl), 0.0, 1.0)
-			if alt_agl > 1080.0:
+			# Atmosphere density, real AoA, Lift, Induced Drag & Re-entry Turbulence
+			_air_density = clampf(1.0 - smoothstep(140.0, 960.0, alt_agl), 0.0, 1.0)
+			if alt_agl > 960.0:
 				_atmo_phase = "orbit"
-			elif alt_agl > 520.0:
+			elif alt_agl > 480.0:
 				_atmo_phase = "reentry" if velocity.y < -8.0 else "exit"
 			else:
 				_atmo_phase = "surface"
 
-			var veil_band: float = 1.0 - clampf(absf(alt_agl - 860.0) / 260.0, 0.0, 1.0)
+			var veil_band: float = 1.0 - clampf(absf(alt_agl - 800.0) / 240.0, 0.0, 1.0)
 			_atmo_veil = smoothstep(0.0, 1.0, veil_band)
 			_reentry_heat = clampf(veil_band * clampf(-velocity.y / 28.0, 0.0, 1.0), 0.0, 1.0) if _atmo_phase == "reentry" else 0.0
 			if _atmo_veil > 0.15:
-				_cam_shake = maxf(_cam_shake, _atmo_veil * (0.28 + _reentry_heat * 0.42))
+				_cam_shake = maxf(_cam_shake, _atmo_veil * (0.22 + _reentry_heat * 0.36))
 
 			var vtol_y: float = 0.0
 			if Input.is_action_pressed("crouch"):
 				vtol_y = -24.0
+			# +28% Orbital Ascent Thrust Assist when pitched steeply skyward so entering orbit is effortless!
+			var vertical_climb: bool = (fwd.y > 0.45 and (gas_held or boosting))
+			var ascent_mult: float = 1.28 if vertical_climb else 1.0
 			# Car-style direct gas/brake pedal response (influences velocity directly, zero throttle lag!)
 			if gas_held:
-				var tgt_v_gas := fwd * max_fly_spd
-				velocity.x = move_toward(velocity.x, tgt_v_gas.x, accel_rate * delta)
-				velocity.z = move_toward(velocity.z, tgt_v_gas.z, accel_rate * delta)
+				var tgt_v_gas := fwd * (max_fly_spd * ascent_mult)
+				velocity.x = move_toward(velocity.x, tgt_v_gas.x, accel_rate * ascent_mult * delta)
+				velocity.z = move_toward(velocity.z, tgt_v_gas.z, accel_rate * ascent_mult * delta)
 				if absf(fwd.y) > 0.02:
-					velocity.y = move_toward(velocity.y, tgt_v_gas.y, accel_rate * delta)
+					velocity.y = move_toward(velocity.y, tgt_v_gas.y, accel_rate * ascent_mult * delta)
+				if vertical_climb:
+					velocity = velocity.lerp(tgt_v_gas, 1.0 - exp(-2.4 * delta))
 			elif brake_held:
 				velocity = velocity.move_toward(Vector3.ZERO, brake_rate * delta)
 				forward_speed = maxf(0.0, velocity.dot(fwd))
@@ -1488,7 +1504,7 @@ func _physics_process(delta: float) -> void:
 						var q_dyn: float = 0.5 * _air_density * spd_now * spd_now * 0.0022
 						var lift_dir: Vector3 = air_dir.cross(global_basis.x).normalized()
 						velocity += (lift_dir * (q_dyn * cl) - air_dir * (q_dyn * cd)) * delta
-					if stalled:
+					if stalled and not gas_held and not boosting and fwd.y <= 0.30:
 						_cam_shake = maxf(_cam_shake, 0.32)
 						rotate_object_local(Vector3.RIGHT, -0.35 * delta)
 			else:
@@ -1600,6 +1616,13 @@ func apply_crash_impact(col_normal: Vector3, hit_pos: Vector3, impact_speed: flo
 	if p_dmg > 0.0:
 		pilot_impact_damage.emit(p_dmg, (not is_wing_scrape) and sev == "catastrophic" and impact_speed >= 58.0)
 	if (sev == "catastrophic" and not is_wing_scrape) or hull <= 0.0:
+		if is_destroyed:
+			return raw_dmg
+		is_destroyed = true
+		pilot_active = false
+		controls_locked = true
+		is_landed = true
+		_clear_hull_fires()
 		if _model_root != null:
 			_model_root.visible = false
 		if is_inside_tree():
@@ -1678,7 +1701,7 @@ func _pick_lock_target() -> void:
 
 
 func fire_laser() -> void:
-	if _laser_cd > 0.0:
+	if is_destroyed or not pilot_active or controls_locked or remote_driven or _laser_cd > 0.0:
 		return
 	var mults: Dictionary = power_router.get_multipliers()
 	_laser_cd = 0.16 / maxf(0.6, float(mults["wep"]))
@@ -1711,7 +1734,8 @@ func _spawn_laser_bolt(origin: Vector3, dir: Vector3, dmg: float, is_heavy: bool
 	mat.emission_energy_multiplier = 5.5 if is_heavy else 4.5
 	bm.material = mat
 	bolt.mesh = bm
-	get_tree().current_scene.add_child(bolt)
+	var bolt_parent: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	bolt_parent.add_child(bolt)
 	bolt.global_position = origin
 	bolt.look_at(origin + dir, Vector3.UP)
 	bolt.rotate_object_local(Vector3.RIGHT, PI * 0.5)
@@ -1751,7 +1775,7 @@ func _spawn_laser_bolt(origin: Vector3, dir: Vector3, dmg: float, is_heavy: bool
 
 
 func fire_torpedo() -> void:
-	if _torp_cd > 0.0 or torpedoes <= 0:
+	if is_destroyed or not pilot_active or controls_locked or remote_driven or _torp_cd > 0.0 or torpedoes <= 0:
 		return
 	torpedoes -= 1
 	_torp_cd = 1.15
@@ -1828,6 +1852,7 @@ func _emit_telemetry() -> void:
 		"power_mode": power_router.get_label(),
 		"heading_deg": heading_deg,
 		"pitch_deg": pitch_deg,
+		"roll_rad": atan2(global_basis.x.y, global_basis.y.y),
 		"sfoils_open": sfoils_open,
 		"has_target": has_target,
 		"target_node": _locked_target,

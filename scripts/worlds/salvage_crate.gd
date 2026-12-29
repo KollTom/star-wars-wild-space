@@ -10,6 +10,7 @@ extends StaticBody3D
 @export var loot_credits: int = 20
 @export var loot_xp: int = 35
 @export var loot_tier: int = 0  # 0 common alloys, 1 rare (beskar/kyber chance)
+@export var managed_by_world: bool = false
 
 var _available: bool = true
 var _player_near: bool = false
@@ -18,6 +19,7 @@ var _beacon: OmniLight3D
 
 
 func _ready() -> void:
+	add_to_group("salvage_crates")
 	collision_layer = 1 | (1 << 5)
 	collision_mask = 0
 	var col := CollisionShape3D.new()
@@ -61,6 +63,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	if managed_by_world:
+		return
 	if not _available:
 		if _player_near:
 			_player_near = false
@@ -79,8 +83,15 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if managed_by_world:
+		return
 	if _available and _player_near and event.is_action_pressed("interact"):
 		loot()
+		get_viewport().set_input_as_handled()
+
+
+func is_available() -> bool:
+	return _available
 
 
 func loot() -> Dictionary:

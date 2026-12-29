@@ -98,6 +98,11 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 	var dps: float = 0.0
 	var fire_rate: float = 1.0
 	var crit_bonus: float = 0.0
+	var bolt_speed: float = 46.0
+	var grenade_kind: String = "thermal"
+	var blast_damage: float = 0.0
+	var blast_radius: float = 8.0
+	var impact_fuse: bool = false
 	var armor_hp_bonus: float = minf(80.0, armor_score * 0.45)
 	var hud_chips := PackedStringArray()
 	var armor_gadgets := PackedStringArray()
@@ -142,8 +147,26 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 				if not weapon_mods.has("overcharge"): weapon_mods.append("overcharge")
 				dps += 10.0
 				crit_bonus += 0.10
+			"velocity_accelerator":
+				if not weapon_mods.has("hyper_velocity"): weapon_mods.append("hyper_velocity")
+				bolt_speed += 48.0
 			"optic_scope":
 				crit_bonus += 0.18
+				bolt_speed += 24.0
+			"detonator_core":
+				grenade_kind = "thermal"
+				blast_damage += 72.0
+				blast_radius = maxf(blast_radius, 8.5)
+			"ion_emp_cell":
+				grenade_kind = "ion_emp"
+				blast_damage += 58.0
+				blast_radius = maxf(blast_radius, 9.5)
+			"cryo_canister":
+				grenade_kind = "cryo"
+				blast_damage += 50.0
+				blast_radius = maxf(blast_radius, 10.0)
+			"impact_fuse":
+				impact_fuse = true
 			"chip_threat_tracker":
 				if not hud_chips.has("threat_tracker"): hud_chips.append("threat_tracker")
 			"chip_thermal_xray":
@@ -204,6 +227,10 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 			checklist.append({"label": "Power cell", "ok": installed_cores.has("power_cell") or installed_cores.has("reactor_core"), "required": true})
 			checklist.append({"label": "Powered emitter / Kyber", "ok": powered_cores.has("blaster_emitter") or powered_cores.has("kyber_chamber"), "required": true})
 			checklist.append({"label": "Structure (>= 6 voxels)", "ok": voxel_count >= 6, "required": true})
+		"grenade":
+			checklist.append({"label": "Power cell", "ok": has_power_src and power_ok, "required": true})
+			checklist.append({"label": "Payload core", "ok": powered_cores.has("detonator_core") or powered_cores.has("ion_emp_cell") or powered_cores.has("cryo_canister"), "required": true})
+			checklist.append({"label": "Shell (>= 6 voxels)", "ok": voxel_count >= 6, "required": true})
 		"helmet":
 			checklist.append({"label": "Visor glass", "ok": installed_cores.has("visor_glass"), "required": true})
 			checklist.append({"label": "Shell (>= 12 voxels)", "ok": voxel_count >= 12, "required": true})
@@ -275,6 +302,11 @@ static func solve(bp: VoxelBlueprintData, int_stat: int = 3) -> Dictionary:
 		"dps": snappedf(dps, 1.0),
 		"fire_rate": snappedf(fire_rate, 0.05),
 		"crit_bonus": snappedf(crit_bonus, 0.01),
+		"bolt_speed": snappedf(bolt_speed, 1.0),
+		"grenade_kind": grenade_kind,
+		"blast_damage": snappedf(blast_damage * quality_mult, 1.0),
+		"blast_radius": snappedf(blast_radius, 0.5),
+		"impact_fuse": impact_fuse,
 		"armor_hp_bonus": snappedf(armor_hp_bonus, 1.0),
 		"hud_chips": hud_chips,
 		"armor_gadgets": armor_gadgets,

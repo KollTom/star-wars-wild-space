@@ -24,6 +24,8 @@ func _ready() -> void:
 
 
 func setup(hero: Node3D, custom_bp_dict: Dictionary = {}, template_id: String = "bd7_unit") -> void:
+	if not is_in_group("companion_droids"):
+		add_to_group("companion_droids")
 	_owner_hero = hero
 	if _visual_root != null:
 		_visual_root.queue_free()

@@ -46,7 +46,8 @@ var _mirror_btn: Button
 var _rot_btn: Button
 var _onion_btn: Button
 var _stats_lbl: Label
-var _recipe_lbl: Label
+var _recipe_lbl: RichTextLabel
+var _stock_lbl: Label
 var _warn_lbl: Label
 var _tri_lbl: Label
 var _mode_lbl: Label
@@ -526,12 +527,23 @@ func _build_ui() -> void:
 	_warn_lbl.visible = false
 	rv.add_child(_warn_lbl)
 
-	rv.add_child(_make_section_label("Material recipe"))
-	_recipe_lbl = Label.new()
-	_recipe_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_recipe_lbl.add_theme_font_size_override("font_size", 11)
-	_recipe_lbl.add_theme_color_override("font_color", COL_MUTED)
+	rv.add_child(_make_section_label("Materials needed"))
+	_recipe_lbl = RichTextLabel.new()
+	_recipe_lbl.name = "MaterialsNeededList2D"
+	_recipe_lbl.bbcode_enabled = true
+	_recipe_lbl.fit_content = true
+	_recipe_lbl.scroll_active = false
+	_recipe_lbl.add_theme_font_size_override("normal_font_size", 11)
+	_recipe_lbl.add_theme_color_override("default_color", COL_INK)
 	rv.add_child(_recipe_lbl)
+
+	rv.add_child(_make_section_label("Your materials"))
+	_stock_lbl = Label.new()
+	_stock_lbl.name = "MaterialsAvailableList2D"
+	_stock_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_stock_lbl.add_theme_font_size_override("font_size", 11)
+	_stock_lbl.add_theme_color_override("font_color", COL_MUTED)
+	rv.add_child(_stock_lbl)
 
 	_sandbox_chk = CheckBox.new()
 	_sandbox_chk.text = "Sandbox (free mats & unlocks)"
@@ -983,7 +995,9 @@ func _refresh_canvas_and_preview() -> void:
 		"Cooling: %d" % int(_last_stats["cooling"]),
 	]
 	if str(_last_stats["weapon_kind"]) != "none":
-		lines.append("Weapon: %s · %.0f DPS · +%d%% crit" % [str(_last_stats["weapon_kind"]).capitalize(), float(_last_stats["dps"]), int(round(float(_last_stats["crit_bonus"]) * 100.0))])
+		lines.append("Weapon: %s · %.0f DPS · %.0f m/s · +%d%% crit" % [str(_last_stats["weapon_kind"]).capitalize(), float(_last_stats["dps"]), float(_last_stats.get("bolt_speed", 46.0)), int(round(float(_last_stats["crit_bonus"]) * 100.0))])
+	if blueprint.category == "grenade":
+		lines.append("Grenade: %s · %.0f dmg · %.1fm · %s" % [str(_last_stats.get("grenade_kind", "thermal")).to_upper(), float(_last_stats.get("blast_damage", 0.0)), float(_last_stats.get("blast_radius", 8.0)), "Impact" if bool(_last_stats.get("impact_fuse", false)) else "Timed"])
 	if blueprint.category == "armor":
 		lines.append("Armor bonus: +%.0f HP" % float(_last_stats["armor_hp_bonus"]))
 	var chips: PackedStringArray = _last_stats["hud_chips"]
@@ -1005,13 +1019,26 @@ func _refresh_canvas_and_preview() -> void:
 	var rec: Dictionary = _last_stats["recipe"]
 	if _hero_ref != null and _hero_ref.stats != null and not sandbox_free_materials:
 		rec = _hero_ref.stats.scaled_recipe(rec)
+	var res_inv: Dictionary = _hero_ref.stats.resources if (_hero_ref != null and _hero_ref.stats != null) else {}
 	var r_parts: PackedStringArray = []
 	for k in ["durasteel", "beskar", "kyber", "circuits", "tibanna"]:
 		var amt: int = int(rec.get(k, 0))
 		if amt > 0:
-			var have: int = int(_hero_ref.stats.resources.get(k, 0)) if (_hero_ref != null and _hero_ref.stats != null) else 0
-			r_parts.append("%s: %d/%d" % [k.capitalize(), have, amt] if not sandbox_free_materials else "%s: %d" % [k.capitalize(), amt])
-	_recipe_lbl.text = "  ·  ".join(r_parts) if not r_parts.is_empty() else "Empty"
+			var have: int = int(res_inv.get(k, 0))
+			var col_hex: String = "#6ee088" if (sandbox_free_materials or have >= amt) else "#f26450"
+			var mark: String = "OK" if (sandbox_free_materials or have >= amt) else "NEED"
+			r_parts.append("[color=%s]%s: %d (have %d) [%s][/color]" % [col_hex, k.capitalize(), amt, have, mark])
+	_recipe_lbl.text = " · ".join(r_parts) if not r_parts.is_empty() else "Empty"
+	if _stock_lbl != null:
+		var cr_val: int = _hero_ref.stats.credits if (_hero_ref != null and _hero_ref.stats != null) else 0
+		_stock_lbl.text = "Durasteel %d · Circuits %d · Tibanna %d · Beskar %d · Kyber %d · %d cr" % [
+			int(res_inv.get("durasteel", 0)),
+			int(res_inv.get("circuits", 0)),
+			int(res_inv.get("tibanna", 0)),
+			int(res_inv.get("beskar", 0)),
+			int(res_inv.get("kyber", 0)),
+			cr_val,
+		]
 
 
 func _on_save_blueprint() -> void:

@@ -128,8 +128,8 @@ static func build_virelia_world(parent: Node3D) -> Dictionary:
 	var t_sh := Shader.new()
 	t_sh.code = """
 shader_type spatial;
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00072;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 34.0;
+uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
+uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 varying vec3 v_wp;
 varying vec3 v_wn;
 float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }

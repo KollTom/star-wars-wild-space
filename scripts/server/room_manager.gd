@@ -47,6 +47,7 @@ func create_room(host_peer_id: int, host_username: String, hero_data: Dictionary
 		},
 		"world_drops": {},
 		"structures": {},
+		"moved_objects": {},
 	}
 	_rooms[code] = room
 	_peer_to_room[host_peer_id] = code
@@ -279,6 +280,28 @@ func remove_placed_structure(peer_id: int, planet_id: String, piece_id: String) 
 	return {"ok": true, "planet_id": planet_id, "piece_id": piece_id}
 
 
+func record_object_transform(peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3) -> Dictionary:
+	if not _peer_to_room.has(peer_id) or object_id == "":
+		return {"ok": false}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false}
+	var room: Dictionary = _rooms[code]
+	var objs: Dictionary = room.get("moved_objects", {})
+	if not objs.has(object_id) and objs.size() >= 128:
+		var first_key: String = str(objs.keys()[0])
+		objs.erase(first_key)
+	objs[object_id] = {
+		"pos": pos,
+		"rot": rot,
+		"vel": lin_vel,
+		"peer_id": peer_id,
+	}
+	room["moved_objects"] = objs
+	_rooms[code] = room
+	return {"ok": true, "object_id": object_id}
+
+
 func _public_room_info(room: Dictionary) -> Dictionary:
 	var peer_list: Array = []
 	var peers: Dictionary = room["peers"]
@@ -294,4 +317,5 @@ func _public_room_info(room: Dictionary) -> Dictionary:
 		"planet": str(room["planet"]),
 		"peers": peer_list,
 		"ship_crew": (room.get("ship_crew", {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}) as Dictionary).duplicate(true),
+		"moved_objects": (room.get("moved_objects", {}) as Dictionary).duplicate(true),
 	}

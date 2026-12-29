@@ -22,6 +22,7 @@ const BLASTER_ADS_POS := Vector3(0.0, -0.095, -0.38)
 var saber: Lightsaber
 var blaster_node: Node3D
 var custom_weapon_node: MeshInstance3D
+var modular_weapon_root: Node3D
 var _saber_hand: Node3D
 var _blaster_hand_r: Node3D
 var _blaster_hand_l: Node3D
@@ -195,8 +196,8 @@ func _get_ads_pos() -> Vector3:
 
 func set_weapon_mode(mode: int) -> void:
 	_weapon_mode = mode
-	var show_custom_saber: bool = (mode == 0 and _custom_weapon_kind == "lightsaber" and custom_weapon_node != null)
-	var show_custom_blaster: bool = (mode == 1 and _custom_weapon_kind == "blaster" and custom_weapon_node != null)
+	var show_custom_saber: bool = (mode == 0 and _custom_weapon_kind == "lightsaber" and (custom_weapon_node != null or modular_weapon_root != null))
+	var show_custom_blaster: bool = (mode == 1 and _custom_weapon_kind == "blaster" and (custom_weapon_node != null or modular_weapon_root != null))
 	if saber != null:
 		saber.visible = (mode == 0)
 		if saber.hilt_node != null:
@@ -212,10 +213,43 @@ func set_weapon_mode(mode: int) -> void:
 	if _blaster_hand_l != null:
 		_blaster_hand_l.visible = (mode == 1)
 	if custom_weapon_node != null:
-		custom_weapon_node.visible = show_custom_saber or show_custom_blaster
+		custom_weapon_node.visible = (show_custom_saber or show_custom_blaster) and modular_weapon_root == null
+	if modular_weapon_root != null:
+		modular_weapon_root.visible = show_custom_saber or show_custom_blaster
+
+
+func set_modular_weapon_node(node: Node3D, kind: String, optic: String = "std") -> void:
+	if modular_weapon_root != null:
+		modular_weapon_root.queue_free()
+		modular_weapon_root = null
+	if custom_weapon_node != null:
+		custom_weapon_node.queue_free()
+		custom_weapon_node = null
+	_optic_style = optic
+	_custom_weapon_kind = ""
+	if node == null or kind == "" or kind == "none":
+		set_weapon_mode(_weapon_mode)
+		return
+	_custom_weapon_kind = kind
+	modular_weapon_root = node
+	modular_weapon_root.name = "ModularWeapon1P"
+	for ch in modular_weapon_root.find_children("*", "VisualInstance3D", true, false):
+		(ch as VisualInstance3D).layers = 2
+	if kind == "blaster":
+		# ModularCatalog GLB blasters point -Z forward natively in Godot!
+		modular_weapon_root.position = BLASTER_REST_POS
+		modular_weapon_root.rotation_degrees = Vector3(2.0, 0.0, 0.0)
+	else:
+		modular_weapon_root.position = _cur_saber_pos
+		modular_weapon_root.quaternion = _cur_saber_quat
+	add_child(modular_weapon_root)
+	set_weapon_mode(_weapon_mode)
 
 
 func set_custom_weapon_mesh(mesh: ArrayMesh, kind: String) -> void:
+	if modular_weapon_root != null:
+		modular_weapon_root.queue_free()
+		modular_weapon_root = null
 	if custom_weapon_node != null:
 		custom_weapon_node.queue_free()
 		custom_weapon_node = null
@@ -474,3 +508,14 @@ func update_motion(delta: float, speed: float, on_floor: bool) -> void:
 		else:
 			custom_weapon_node.position = _cur_saber_pos
 			custom_weapon_node.quaternion = _cur_saber_quat
+
+	if modular_weapon_root != null and modular_weapon_root.visible:
+		if _custom_weapon_kind == "blaster":
+			var t_mb: float = 1.0 - exp(-16.0 * delta)
+			var mb_base: Vector3 = _get_ads_pos() if _ads else BLASTER_REST_POS
+			var mb_tgt: Vector3 = mb_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.075)
+			modular_weapon_root.position = modular_weapon_root.position.lerp(mb_tgt, t_mb)
+			modular_weapon_root.rotation_degrees = Vector3(2.0 + _blaster_recoil * 14.0, 0.0, 0.0)
+		else:
+			modular_weapon_root.position = _cur_saber_pos
+			modular_weapon_root.quaternion = _cur_saber_quat

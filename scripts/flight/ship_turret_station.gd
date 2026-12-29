@@ -7,13 +7,20 @@ extends Node3D
 
 signal turret_fired(seat_idx: int, origin: Vector3, dir: Vector3)
 
+const FOV_DEFAULT: float = 74.0
+const FOV_ZOOM_MIN: float = 14.0
+const FOV_ZOOM_MAX: float = 38.0
+const FOV_ZOOM_DEFAULT: float = 19.0
+
 var seat_idx: int = 0
 var seat_label: String = "Turret"
 var hemisphere_dir: int = 1  # +1 dorsal (upward), -1 ventral (downward)
 var is_active: bool = false
+var is_zoomed: bool = false
 var aim_yaw: float = 0.0
 var aim_pitch: float = 0.18
 
+var _zoom_fov: float = FOV_ZOOM_DEFAULT
 var _yaw_pivot: Node3D
 var _pitch_pivot: Node3D
 var _gun_cam: Camera3D
@@ -88,8 +95,24 @@ func get_camera() -> Camera3D:
 
 func set_active(active: bool) -> void:
 	is_active = active
+	if not active:
+		is_zoomed = false
+		_zoom_fov = FOV_ZOOM_DEFAULT
+		if _gun_cam != null:
+			_gun_cam.fov = FOV_DEFAULT
 	if _gun_cam != null:
 		_gun_cam.current = active
+
+
+func get_zoom_factor() -> float:
+	var fov_now: float = _gun_cam.fov if _gun_cam != null else FOV_DEFAULT
+	return FOV_DEFAULT / maxf(10.0, fov_now)
+
+
+func set_zoomed(zoomed: bool) -> void:
+	is_zoomed = zoomed
+	if _gun_cam != null and not is_inside_tree():
+		_gun_cam.fov = _zoom_fov if is_zoomed else FOV_DEFAULT
 
 
 func clamp_pitch(p_rad: float) -> float:
@@ -114,12 +137,28 @@ func _apply_aim_angles() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_active:
 		return
-	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif is_zoomed and mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom_fov = clampf(_zoom_fov - 3.5, FOV_ZOOM_MIN, FOV_ZOOM_MAX)
+			return
+		elif is_zoomed and mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom_fov = clampf(_zoom_fov + 3.5, FOV_ZOOM_MIN, FOV_ZOOM_MAX)
+			return
+	if event.is_action_pressed("block_deflect"):
+		is_zoomed = true
+		AudioDirector.play_sfx("ui_click", -8.0, 0.04, 1.35)
+		return
+	elif event.is_action_released("block_deflect"):
+		is_zoomed = false
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		var sens: float = 0.0042 * (GameSettings.flight_sensitivity if GameSettings != null else 1.0)
+		var fov_scale: float = (_gun_cam.fov / FOV_DEFAULT) if _gun_cam != null else 1.0
+		var sens: float = 0.0042 * (GameSettings.flight_sensitivity if GameSettings != null else 1.0) * maxf(0.16, fov_scale)
 		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
 		aim_yaw = fmod(aim_yaw - mm.screen_relative.x * sens + PI, TAU) - PI
 		aim_pitch = clamp_pitch(aim_pitch - mm.screen_relative.y * sens * inv_y)
@@ -131,6 +170,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if _fire_cd > 0.0:
 		_fire_cd = maxf(0.0, _fire_cd - delta)
+	if _gun_cam != null:
+		var target_fov: float = _zoom_fov if (is_active and is_zoomed) else FOV_DEFAULT
+		_gun_cam.fov = lerpf(_gun_cam.fov, target_fov, 1.0 - exp(-12.0 * delta))
 	if is_active and Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		fire_turret()
 

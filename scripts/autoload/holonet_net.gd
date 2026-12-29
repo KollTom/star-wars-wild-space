@@ -27,6 +27,7 @@ signal world_item_spawned(pickup_id: String, item_data: Dictionary, world_pos: V
 signal world_item_claimed(pickup_id: String, claimer_peer_id: int, item_data: Dictionary)
 signal remote_structure_placed(planet_id: String, piece_dict: Dictionary)
 signal remote_structure_removed(planet_id: String, piece_id: String)
+signal object_transform_received(peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3)
 signal peer_appearance_received(peer_id: int, appearance: Dictionary, kyber_id: String)
 
 var is_server_mode: bool = false
@@ -37,6 +38,7 @@ var active_hero: Dictionary = {}
 var current_room_code: String = ""
 var current_room_peers: Dictionary[int, Dictionary] = {}
 var current_ship_crew: Dictionary = {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}
+var current_moved_objects: Dictionary = {}
 var pending_orbit_seat_kind: String = "pilot"
 var pending_orbit_turret_idx: int = -1
 
@@ -270,6 +272,15 @@ func sync_remove_structure(planet_id: String, piece_id: String) -> void:
 	rpc_remove_structure.rpc_id(1, planet_id, piece_id)
 
 
+func send_object_transform(object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3, reliable: bool = false) -> void:
+	if not is_online_coop() or object_id == "":
+		return
+	if reliable:
+		rpc_sync_object_transform_reliable.rpc_id(1, object_id, pos, rot, lin_vel)
+	else:
+		rpc_sync_object_transform.rpc_id(1, object_id, pos, rot, lin_vel)
+
+
 # =========================================================================
 # Connection Signals
 # =========================================================================
@@ -447,6 +458,7 @@ func rpc_room_entered(room_info: Dictionary) -> void:
 		return
 	current_room_code = str(room_info.get("code", ""))
 	current_room_peers.clear()
+	current_moved_objects = (room_info.get("moved_objects", {}) as Dictionary).duplicate(true)
 	var my_id: int = multiplayer.get_unique_id()
 	for entry in (room_info.get("peers", []) as Array):
 		var pid: int = int(entry["peer_id"])
@@ -710,6 +722,38 @@ func rpc_structure_removed(planet_id: String, piece_id: String) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
 	remote_structure_removed.emit(planet_id, piece_id)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_sync_object_transform(object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		_room_mgr.record_object_transform(sender, object_id, pos, rot, lin_vel)
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_relay_object_transform.rpc_id(pid, sender, object_id, pos, rot, lin_vel)
+
+
+@rpc("any_peer", "reliable")
+func rpc_sync_object_transform_reliable(object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3) -> void:
+	if is_server_mode and multiplayer.is_server():
+		var sender: int = multiplayer.get_remote_sender_id()
+		_room_mgr.record_object_transform(sender, object_id, pos, rot, lin_vel)
+		for pid in _room_mgr.get_room_peers(sender, true):
+			rpc_relay_object_transform_reliable.rpc_id(pid, sender, object_id, pos, rot, lin_vel)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_relay_object_transform(peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	object_transform_received.emit(peer_id, object_id, pos, rot, lin_vel)
+
+
+@rpc("any_peer", "reliable")
+func rpc_relay_object_transform_reliable(peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	object_transform_received.emit(peer_id, object_id, pos, rot, lin_vel)
 
 
 @rpc("any_peer", "reliable")

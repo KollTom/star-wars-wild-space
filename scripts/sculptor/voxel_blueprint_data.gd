@@ -24,11 +24,12 @@ const SHAPE_NAMES: PackedStringArray = [
 ]
 
 const CATEGORY_ORDER: PackedStringArray = [
-	"weapon", "helmet", "armor", "device", "droid", "machine", "ship",
+	"weapon", "grenade", "helmet", "armor", "device", "droid", "machine", "ship",
 ]
 
 const CATEGORY_SPECS: Dictionary = {
 	"weapon":  {"label": "Weapon",  "size": Vector3i(16, 22, 10), "voxel_size": 0.024},
+	"grenade": {"label": "Grenade", "size": Vector3i(10, 10, 10), "voxel_size": 0.022},
 	"helmet":  {"label": "Helmet",  "size": Vector3i(14, 14, 14), "voxel_size": 0.025},
 	"armor":   {"label": "Armor",   "size": Vector3i(16, 18, 10), "voxel_size": 0.032},
 	"device":  {"label": "Device",  "size": Vector3i(10, 14, 4),  "voxel_size": 0.020},
@@ -62,11 +63,17 @@ const CORE_CATALOG: Dictionary = {
 	"plasma_coil":         {"label": "Plasma coil",      "short": "PC", "cats": ["weapon"],                                                 "gen": 0,   "draw": 12, "cool": 0,  "mass": 0.4, "color": Color(0.98, 0.58, 0.22), "cost": {"tibanna": 1, "circuits": 1}},
 	"optic_scope":         {"label": "Optic scope",      "short": "OP", "cats": ["weapon"],                                                 "gen": 0,   "draw": 4,  "cool": 0,  "mass": 0.3, "color": Color(0.45, 0.92, 0.65), "cost": {"circuits": 1}},
 	"stun_capacitor":      {"label": "Stun capacitor",   "short": "ST", "cats": ["weapon"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.3, "color": Color(0.42, 0.78, 1.00), "cost": {"circuits": 2, "tibanna": 1}},
+	"velocity_accelerator":{"label": "Velocity rail",    "short": "VA", "cats": ["weapon"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.4, "color": Color(0.32, 0.94, 0.98), "cost": {"circuits": 2, "tibanna": 1}},
 	"overcharge_module":   {"label": "Overcharge mod",   "short": "OC", "cats": ["weapon"],                                                 "gen": 0,   "draw": 14, "cool": 0,  "mass": 0.4, "color": Color(1.00, 0.44, 0.24), "cost": {"circuits": 2, "tibanna": 2}},
 	"grip_trigger":        {"label": "Grip & trigger",   "short": "GR", "cats": ["weapon"],                                                 "gen": 0,   "draw": 0,  "cool": 0,  "mass": 0.3, "color": Color(0.68, 0.54, 0.40), "cost": {"durasteel": 1}},
 
+	"detonator_core":      {"label": "Detonator core",   "short": "DT", "cats": ["grenade"],                                                "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.4, "color": Color(1.00, 0.38, 0.14), "cost": {"tibanna": 1, "durasteel": 1}},
+	"ion_emp_cell":        {"label": "Ion EMP cell",     "short": "IE", "cats": ["grenade"],                                                "gen": 0,   "draw": 12, "cool": 0,  "mass": 0.4, "color": Color(0.24, 0.86, 1.00), "cost": {"circuits": 2}},
+	"cryo_canister":       {"label": "Cryo canister",    "short": "CR", "cats": ["grenade"],                                                "gen": 0,   "draw": 8,  "cool": 10, "mass": 0.4, "color": Color(0.60, 0.92, 1.00), "cost": {"tibanna": 1, "circuits": 1}},
+	"impact_fuse":         {"label": "Impact fuse",      "short": "IF", "cats": ["grenade"],                                                "gen": 0,   "draw": 4,  "cool": 0,  "mass": 0.1, "color": Color(0.95, 0.72, 0.24), "cost": {"circuits": 1}},
+
 	"visor_glass":         {"label": "Visor glass",      "short": "VG", "cats": ["helmet"],                                                 "gen": 0,   "draw": 0,  "cool": 0,  "mass": 0.2, "color": Color(0.40, 0.82, 0.96), "cost": {"durasteel": 1}},
-	"chip_threat_tracker": {"label": "Threat tracker",   "short": "TT", "cats": ["helmet"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.1, "color": Color(0.94, 0.34, 0.26), "cost": {"circuits": 2}},
+	"chip_threat_tracker": {"label": "Tactical tracker", "short": "TT", "cats": ["helmet"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.1, "color": Color(0.94, 0.34, 0.26), "cost": {"circuits": 2}},
 	"chip_thermal_xray":   {"label": "Thermal X-ray",    "short": "TX", "cats": ["helmet"],                                                 "gen": 0,   "draw": 14, "cool": 0,  "mass": 0.1, "color": Color(0.28, 0.92, 1.00), "cost": {"circuits": 3, "kyber": 1}},
 	"chip_minimap":        {"label": "Minimap holo",     "short": "MM", "cats": ["helmet"],                                                 "gen": 0,   "draw": 12, "cool": 0,  "mass": 0.1, "color": Color(0.28, 0.84, 1.00), "cost": {"circuits": 2}},
 	"chip_weakspot":       {"label": "Weakspot scan",    "short": "WS", "cats": ["helmet"],                                                 "gen": 0,   "draw": 10, "cool": 0,  "mass": 0.1, "color": Color(0.96, 0.72, 0.22), "cost": {"circuits": 2, "kyber": 1}},
@@ -334,6 +341,7 @@ static func from_dict(d: Dictionary) -> VoxelBlueprintData:
 static func get_template_ids() -> Array[Dictionary]:
 	return [
 		{"id": "frontier_pistol",   "label": "Frontier Sidearm (Weapon · L1)"},
+		{"id": "thermal_detonator", "label": "Thermal Detonator (Grenade · L1)"},
 		{"id": "beskar_carbine",    "label": "Kessara Beskar Carbine (Weapon)"},
 		{"id": "crossguard_saber",  "label": "Exile Crossguard Hilt (Weapon)"},
 		{"id": "tracker_helmet",    "label": "Frontier Tracker Helmet (Helmet)"},
@@ -346,6 +354,20 @@ static func get_template_ids() -> Array[Dictionary]:
 
 static func create_template(template_id: String) -> VoxelBlueprintData:
 	match template_id:
+		"thermal_detonator":
+			var bp := VoxelBlueprintData.new("grenade", "Thermal Detonator")
+			for x in range(3, 7):
+				for y in range(3, 7):
+					for z in range(3, 7):
+						if Vector3(x - 4.5, y - 4.5, z - 4.5).length() <= 2.2:
+							bp.set_voxel(Vector3i(x, y, z), Shape.BEVEL, 1)
+			bp.set_voxel(Vector3i(4, 4, 4), Shape.CUBE, 2, 0, "power_cell")
+			bp.set_voxel(Vector3i(5, 4, 4), Shape.CUBE, 3, 0, "detonator_core")
+			bp.set_voxel(Vector3i(4, 6, 4), Shape.CUBE, 9, 0, "impact_fuse")
+			bp.add_wire(Vector3i(4, 4, 4), Vector3i(5, 4, 4), "power")
+			bp.add_wire(Vector3i(4, 4, 4), Vector3i(4, 6, 4), "signal")
+			return bp
+
 		"frontier_pistol":
 			var bp := VoxelBlueprintData.new("weapon", "Frontier Sidearm")
 			bp.set_voxel(Vector3i(7, 4, 3), Shape.CUBE, 8)

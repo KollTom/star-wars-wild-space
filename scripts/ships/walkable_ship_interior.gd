@@ -144,6 +144,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_studio.open_mode(false)
 		return
 	if _active_station != "" and event.is_action_pressed("interact"):
+		get_viewport().set_input_as_handled()
 		match _active_station:
 			"pilot":
 				if HolonetNet != null:

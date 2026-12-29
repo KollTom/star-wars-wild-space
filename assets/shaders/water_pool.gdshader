@@ -3,8 +3,8 @@ render_mode blend_mix, depth_draw_opaque, cull_back;
 // Animated curved-world luminous sanctuary water shader (Virelia pools, rivers & Crystal Lagoon).
 // Uses fast VERTEX.y -= drop (zero inverse(MODEL_MATRIX)!) matching Virelia terrain curvature.
 
-uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00072;
-uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 34.0;
+uniform float planet_curvature : hint_range(0.0, 0.003) = 0.00024;
+uniform float curvature_flat_radius : hint_range(10.0, 200.0) = 58.0;
 uniform vec3 shallow_color : source_color = vec3(0.22, 0.78, 0.76);
 uniform vec3 deep_color : source_color = vec3(0.06, 0.34, 0.38);
 uniform vec3 kyber_glint_color : source_color = vec3(0.38, 0.96, 1.0);
