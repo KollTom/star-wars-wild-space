@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c2ht45ls1xmad"
-path="res://.godot/imported/ship_yt1300_hull_painted_crimson_orm.webp-9a051c24e1b7663e8b528eab66957e91.ctex"
+path.s3tc="res://.godot/imported/ship_yt1300_hull_painted_crimson_orm.webp-9a051c24e1b7663e8b528eab66957e91.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2c1542f5c3325ac44929ec7cc152404b"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/ships/ship_yt1300_hull_painted_crimson_orm.webp"
-dest_files=["res://.godot/imported/ship_yt1300_hull_painted_crimson_orm.webp-9a051c24e1b7663e8b528eab66957e91.ctex"]
+dest_files=["res://.godot/imported/ship_yt1300_hull_painted_crimson_orm.webp-9a051c24e1b7663e8b528eab66957e91.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +40,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1

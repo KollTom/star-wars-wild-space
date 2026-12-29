@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ckotdobtsf5dr"
-path="res://.godot/imported/npc_raider_durasteel_panel_albedo.webp-17293bfa0ce02b69b212f672b7481bdb.ctex"
+path.s3tc="res://.godot/imported/npc_raider_durasteel_panel_albedo.webp-17293bfa0ce02b69b212f672b7481bdb.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "09b222f1488b82bc95e3392c31f6163f"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/characters/npc_raider_durasteel_panel_albedo.webp"
-dest_files=["res://.godot/imported/npc_raider_durasteel_panel_albedo.webp-17293bfa0ce02b69b212f672b7481bdb.ctex"]
+dest_files=["res://.godot/imported/npc_raider_durasteel_panel_albedo.webp-17293bfa0ce02b69b212f672b7481bdb.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +40,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1

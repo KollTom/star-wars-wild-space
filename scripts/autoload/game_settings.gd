@@ -59,7 +59,7 @@ var jetpack_flight_mode: bool = true
 var prefer_first_person: bool = true
 var fp_head_bob: bool = true
 var fov_deg: float = 76.0
-var graphics_preset: String = "balanced"
+var graphics_preset: String = "igpu"
 var camera_shake_enabled: bool = true
 var flash_effects_enabled: bool = true
 var dev_mode: bool = false
@@ -146,7 +146,7 @@ func apply_audio() -> void:
 func apply_graphics_preset(preset: String, persist: bool = true) -> void:
 	var p: String = preset.to_lower()
 	if not (p in GRAPHICS_PRESETS):
-		p = "balanced"
+		p = "igpu"
 	graphics_preset = p
 	var vp: Viewport = get_viewport()
 	if vp != null and not DisplayServer.get_name().begins_with("headless"):
@@ -346,9 +346,9 @@ func load_settings(path: String = DEFAULT_PATH) -> bool:
 	prefer_first_person = bool(cfg.get_value("camera", "first_person", true))
 	fp_head_bob = bool(cfg.get_value("camera", "fp_head_bob", true))
 	fov_deg = clampf(float(cfg.get_value("camera", "fov_deg", 76.0)), 65.0, 105.0)
-	graphics_preset = str(cfg.get_value("graphics", "preset", "balanced")).to_lower()
+	graphics_preset = str(cfg.get_value("graphics", "preset", "igpu")).to_lower()
 	if not (graphics_preset in GRAPHICS_PRESETS):
-		graphics_preset = "balanced"
+		graphics_preset = "igpu"
 	camera_shake_enabled = bool(cfg.get_value("accessibility", "camera_shake", true))
 	flash_effects_enabled = bool(cfg.get_value("accessibility", "flash_effects", true))
 	dev_mode = bool(cfg.get_value("dev", "enabled", false))

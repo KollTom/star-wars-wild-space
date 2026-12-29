@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b33s6bu3qf3n4"
-path="res://.godot/imported/ship_yt1300_leather_worn_albedo.png-753c7acf855b54e2a96f68a8e82741ff.ctex"
+path.s3tc="res://.godot/imported/ship_yt1300_leather_worn_albedo.png-753c7acf855b54e2a96f68a8e82741ff.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "cabaad2278856d2d6dadf640fec4e967"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/ships/ship_yt1300_leather_worn_albedo.png"
-dest_files=["res://.godot/imported/ship_yt1300_leather_worn_albedo.png-753c7acf855b54e2a96f68a8e82741ff.ctex"]
+dest_files=["res://.godot/imported/ship_yt1300_leather_worn_albedo.png-753c7acf855b54e2a96f68a8e82741ff.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +40,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1

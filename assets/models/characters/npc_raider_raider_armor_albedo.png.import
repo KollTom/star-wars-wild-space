@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bxroo50w8c0am"
-path="res://.godot/imported/npc_raider_raider_armor_albedo.png-ec78b7ba1618ff8af5f0395ef321e500.ctex"
+path.s3tc="res://.godot/imported/npc_raider_raider_armor_albedo.png-ec78b7ba1618ff8af5f0395ef321e500.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f557a9041873da9858847d1d664a713c"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/characters/npc_raider_raider_armor_albedo.png"
-dest_files=["res://.godot/imported/npc_raider_raider_armor_albedo.png-ec78b7ba1618ff8af5f0395ef321e500.ctex"]
+dest_files=["res://.godot/imported/npc_raider_raider_armor_albedo.png-ec78b7ba1618ff8af5f0395ef321e500.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +40,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1

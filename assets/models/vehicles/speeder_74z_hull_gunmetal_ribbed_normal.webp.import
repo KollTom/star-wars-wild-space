@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://df6qdhsoddyb8"
-path="res://.godot/imported/speeder_74z_hull_gunmetal_ribbed_normal.webp-0586d0a14729759e28a40a144bd90f4e.ctex"
+path.s3tc="res://.godot/imported/speeder_74z_hull_gunmetal_ribbed_normal.webp-0586d0a14729759e28a40a144bd90f4e.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "a007a1317b9f3d3da0c2ef0b70a44526"
@@ -14,17 +15,17 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/vehicles/speeder_74z_hull_gunmetal_ribbed_normal.webp"
-dest_files=["res://.godot/imported/speeder_74z_hull_gunmetal_ribbed_normal.webp-0586d0a14729759e28a40a144bd90f4e.ctex"]
+dest_files=["res://.godot/imported/speeder_74z_hull_gunmetal_ribbed_normal.webp-0586d0a14729759e28a40a144bd90f4e.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
@@ -39,5 +40,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1
