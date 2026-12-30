@@ -216,9 +216,9 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 	elif interact_kind == "relay":
 		# Imperial relay console: wide black control desk in front of a tall crest wall, lit in red
 		var back_z: float = -d * 0.5 + 0.55
-		var black := Color(0.07, 0.07, 0.09)
-		var steel := Color(0.34, 0.36, 0.40)
-		var red := Color(1.0, 0.16, 0.10)
+		var black := Color(0.012, 0.012, 0.018)
+		var steel := Color(0.09, 0.10, 0.12)
+		var red := Color(1.0, 0.012, 0.006)
 		locker_sb = _box(root, Vector3(2.3, 0.86, 0.80), Vector3(0.0, 0.43, back_z + 0.45), metal_mat, Vector3.ZERO, true, batches, false)
 		locker_sb.name = "ImperialRelayConsole"
 		_box_collider(root, Vector3(2.5, 2.4, 0.24), Vector3(0.0, 1.2, back_z - 0.05))
@@ -227,7 +227,7 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 		for sx in [-1.0, 1.0]:
 			_append_colored_box(vc_solid_st, Vector3(0.20, 2.62, 0.34), Vector3(sx * 1.26, 1.31, back_z), Vector3.ZERO, steel)
 			_append_colored_box(vc_unshaded_st, Vector3(0.06, 2.20, 0.03), Vector3(sx * 1.26, 1.36, back_z + 0.185), Vector3.ZERO, red)
-			_append_colored_box(vc_unshaded_st, Vector3(0.52, 0.02, 0.34), Vector3(sx * 0.72, 1.00, back_z + 0.46), Vector3(14.0, 0.0, 0.0), Color(0.28, 0.88, 1.0))
+			_append_colored_box(vc_unshaded_st, Vector3(0.52, 0.02, 0.34), Vector3(sx * 0.72, 1.00, back_z + 0.46), Vector3(14.0, 0.0, 0.0), Color(0.03, 0.50, 0.85))
 		_append_colored_box(vc_unshaded_st, Vector3(0.30, 0.05, 0.30), Vector3(0.0, 1.01, back_z + 0.46), Vector3(14.0, 0.0, 0.0), red)
 		_append_colored_box(vc_unshaded_st, Vector3(2.1, 0.04, 0.03), Vector3(0.0, 0.18, back_z + 0.86), Vector3.ZERO, red)
 		# Crest: a hub and rim plates joined by six spokes

@@ -132,6 +132,7 @@ func run_all() -> void:
 		"test_saber_slot_food_and_slower_progression",
 		"test_enemies_move_hunt_and_land_by_skiff",
 		"test_drydock_ramp_relay_console_and_kessara_dialogue",
+		"test_force_push_lands_with_the_pose",
 		"test_playtest_polish_pass",
 	]:
 		var res: Variant = await call(t)
@@ -5221,7 +5222,7 @@ func test_enemies_move_hunt_and_land_by_skiff() -> bool:
 	assert_true(skiff.is_queued_for_deletion(), "Skiff leaves again")
 	var landed: int = 0
 	for u in units:
-		if (u as Node).get_parent() == arena and (u as Node).can_process() and (u as Node3D).global_position.length() > 25.0:
+		if (u as Node).get_parent() == arena and (u as Node).is_physics_processing() and (u as Node3D).global_position.length() > 25.0:
 			landed += 1
 	assert_eq(landed, 6, "All six troopers got off at a distance")
 	assert_true(int(heat.get("heat_pips")) == 0, "Skiff itself adds no heat")
@@ -5265,5 +5266,27 @@ func test_drydock_ramp_relay_console_and_kessara_dialogue() -> bool:
 	for who in ["Moisture Farmer", "Oasis Pathfinder", "Sanctuary Hermit", "Stranded Salvager", "Imperial Deserter", "Dune Smuggler", "Windsteppe Ranger", "Drydock Foreman"]:
 		assert_true(talkers.has(who), "%s has something to say" % who)
 	mv.queue_free()
+	await process_frame
+	return true
+
+
+func test_force_push_lands_with_the_pose() -> bool:
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var target := (load("res://scenes/npcs/frontier_npc.tscn") as PackedScene).instantiate() as CharacterBody3D
+	target.set("role", 4)
+	target.position = Vector3(0.0, 0.0, -3.0)
+	root.add_child(target)
+	await process_frame
+	var hp: Node = target.get_node("HealthComponent")
+	var before: float = float(hp.get("hp"))
+	hero.set("stamina", 100.0)
+	hero.call("trigger_force_push")
+	assert_eq(float(hp.get("hp")), before, "Nothing is pushed before the arm is stretched out")
+	await create_timer(0.4).timeout
+	assert_true(float(hp.get("hp")) < before, "The push lands right after")
+	target.queue_free()
+	hero.queue_free()
 	await process_frame
 	return true

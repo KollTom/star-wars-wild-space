@@ -3,8 +3,6 @@ extends Node3D
 
 # Flies a squad in from far away, lands short of the hero, lets the troopers jump off one by one, then leaves.
 
-signal squad_landed
-
 const MODEL := preload("res://assets/models/vehicles/repulsor_skiff.glb")
 const APPROACH_DIST: float = 150.0
 const CRUISE_ALT: float = 11.0
@@ -41,9 +39,11 @@ func setup(troopers: Array[FrontierNPC], landing: Vector3, dir: Vector3, ground_
 	add_child(hull)
 	for i in squad.size():
 		var t: FrontierNPC = squad[i]
-		t.process_mode = Node.PROCESS_MODE_DISABLED
 		t.position = Vector3(-0.7 if i % 2 == 0 else 0.7, 0.35, -1.2 + float(i / 2) * 1.1)
 		add_child(t)
+		# Only the animation runs while riding; bolts pass through
+		t.set_physics_process(false)
+		t.collision_layer = 0
 	global_position = _landing - _dir * APPROACH_DIST
 	rotation.y = atan2(-_dir.x, -_dir.z)
 	_follow_ground(CRUISE_ALT, 1.0)
@@ -81,17 +81,22 @@ func _process(delta: float) -> void:
 
 
 func _drop_one() -> void:
-	var t: FrontierNPC = squad.pop_front()
+	var t: Variant = squad.pop_front()
+	if is_instance_valid(t) and not (t as FrontierNPC).health_is_gone():
+		_put_down(t as FrontierNPC)
+
+
+func _put_down(t: FrontierNPC) -> void:
 	var side: float = -1.0 if squad.size() % 2 == 0 else 1.0
 	var spot: Vector3 = to_global(Vector3(side * 2.4, 0.0, t.position.z))
 	spot.y = maxf(global_position.y, float(_ground_height.call(spot.x, spot.z)) + 0.3)
 	t.reparent(get_parent())
 	t.global_position = spot
 	t.rotation = Vector3(0.0, rotation.y, 0.0)
-	t.process_mode = Node.PROCESS_MODE_INHERIT
+	t.collision_layer = 1 << 3
+	t.set_physics_process(true)
+	t.anim_player.play(&"idle")
 	t.velocity = global_basis.x * side * 2.0 + Vector3.UP * 2.5
-	if squad.is_empty():
-		squad_landed.emit()
 
 
 func _follow_ground(alt: float, weight: float) -> void:
