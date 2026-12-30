@@ -126,6 +126,7 @@ func run_all() -> void:
 		"test_m71_polish_locks_prompts_and_levelup",
 		"test_m72_ownership_loaners_vendors_and_force_trials",
 		"test_m74_unified_space_slicing_and_encounters",
+		"test_space_rewards_survive_commit_and_hud_shows_spawn_weapon",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -4531,5 +4532,40 @@ func test_m74_unified_space_slicing_and_encounters() -> bool:
 	return true
 
 
+func test_space_rewards_survive_commit_and_hud_shows_spawn_weapon() -> bool:
+	var net := root.get_node("HolonetNet")
+	var prev_hero: Dictionary = net.get("active_hero")
+	var profile := {"hero_id": "h_space_reward", "archetype": "Frontier Hunter", "credits": 120, "level": 1, "xp": 0,
+		"attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 2, "cha": 3}}
 
+	# No live hero (orbit_arena): the reward goes straight to the save
+	net.set("active_hero", profile.duplicate(true))
+	net.call("grant_hero_reward", 10, 40, {}, "space_combat", "fighters_destroyed")
+	assert_eq(int(net.get("active_hero")["credits"]), 160, "Space reward reaches the save without a live hero")
 
+	# Live hero: the reward must survive the hero's next commit
+	net.set("active_hero", profile.duplicate(true))
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate()
+	hero.add_to_group("player")
+	root.add_child(hero)
+	await process_frame
+	hero.call("apply_hero_profile", net.get("active_hero"))
+	net.call("grant_hero_reward", 10, 40, {}, "space_combat", "fighters_destroyed")
+	hero.call("commit_hero_progress")
+	var saved: Dictionary = net.get("active_hero")
+	assert_eq(int(saved["credits"]), 160, "Space credits survive the next hero commit")
+	assert_eq(int(saved["xp"]), 10, "Space XP survives the next hero commit")
+	assert_eq(int(saved["force_trials"]["fighters_destroyed"]), 1, "Fighter kill counts once toward Force Trials")
+
+	# A HUD created after the hero shows the weapon it actually spawned with
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate()
+	root.add_child(hud)
+	await process_frame
+	hud.call("set_hero", hero)
+	assert_eq(str(hud.get("_weapon_label").text), "DL-44 Blaster", "HUD shows the spawn weapon, not the lightsaber default")
+
+	hud.queue_free()
+	hero.queue_free()
+	net.set("active_hero", prev_hero)
+	await process_frame
+	return true

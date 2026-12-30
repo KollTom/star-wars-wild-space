@@ -125,17 +125,8 @@ func _explode() -> void:
 	destroyed.emit(self)
 
 	# Track Force Trial fighters_destroyed + grant XP & credits to active hero save
-	var live_player := get_tree().get_first_node_in_group("player") if is_inside_tree() else null
-	if live_player != null and live_player.get("stats") != null:
-		(live_player.get("stats") as HeroStats).record_force_trial("fighters_destroyed", 1)
 	if HolonetNet != null and not HolonetNet.active_hero.is_empty():
-		var st := HeroStats.new()
-		st.load_from_hero_dict(HolonetNet.active_hero)
-		st.record_force_trial("fighters_destroyed", 1)
-		var xr: Dictionary = st.grant_xp(90, "space_combat")
-		st.credits += 40
-		st.add_resources({"durasteel": 1, "circuits": 1})
-		HolonetNet.save_hero_progress(st.to_progress_dict())
+		var xr: Dictionary = HolonetNet.grant_hero_reward(90, 40, {"durasteel": 1, "circuits": 1}, "space_combat", "fighters_destroyed")
 		if bool(xr["leveled_up"]):
 			GameEvents.toast_message.emit("TIE destroyed · +90 XP · Level %d!" % int(xr["level"]))
 		else:

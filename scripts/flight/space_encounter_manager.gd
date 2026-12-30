@@ -207,13 +207,8 @@ func _on_escort_destroyed(enc_id: String) -> void:
 		if int(enc["remaining_escorts"]) <= 0:
 			enc["resolved"] = true
 			var rew: Dictionary = enc.get("reward", {})
-			if HolonetNet != null and not HolonetNet.active_hero.is_empty():
-				var st := HeroStats.new()
-				st.load_from_hero_dict(HolonetNet.active_hero)
-				st.grant_xp(int(rew.get("xp", 120)), "space_encounter")
-				st.credits += int(rew.get("credits", 200))
-				st.add_resources(rew.get("resources", {}))
-				HolonetNet.save_hero_progress(st.to_progress_dict())
+			if HolonetNet != null:
+				HolonetNet.grant_hero_reward(int(rew.get("xp", 120)), int(rew.get("credits", 200)), rew.get("resources", {}), "space_encounter")
 			GameEvents.toast_message.emit("Encounter cleared: %s · +%d cr · +%d XP" % [str(enc["label"]), int(rew.get("credits", 0)), int(rew.get("xp", 0))])
 			encounter_resolved.emit(enc_id, rew)
 		return

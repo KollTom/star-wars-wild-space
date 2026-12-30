@@ -178,6 +178,9 @@ func set_hero(hero: HeroController) -> void:
 			for cid in hero.stats.helmet_chip_toggles.keys():
 				_chip_enabled[str(cid)] = bool(hero.stats.helmet_chip_toggles[cid])
 			_refresh_chip_visibility()
+		# The hero loads its profile before this HUD exists, so replay the state it already announced.
+		hero._emit_ui_state(true)
+		hero._emit_progression_state()
 
 
 func set_location_label(loc_text: String) -> void:
