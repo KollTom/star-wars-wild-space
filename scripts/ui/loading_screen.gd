@@ -19,7 +19,7 @@ const SLIDE_PATHS: PackedStringArray = [
 ]
 
 const TIPS: PackedStringArray = [
-	"Hold U or Q to open the radial Weapon Wheel; hold Y to toggle Helmet abilities.",
+	"Hold B or Q to open the radial Weapon Wheel; hold Y to toggle Helmet abilities.",
 	"Press X while flying an X-Wing to open or close S-foils into attack formation.",
 	"Press Tab to spend attribute points and inspect your equipped gear and backpack.",
 	"Press M on a planet to open the hand-drawn map and drop temporary waypoints.",

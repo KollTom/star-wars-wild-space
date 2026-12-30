@@ -31,6 +31,7 @@ func setup(origin: Vector3, launch_vel: Vector3, spec: Dictionary, owner_node: N
 
 
 func _ready() -> void:
+	add_to_group("live_grenades")
 	collision_layer = 1 << 4
 	collision_mask = (1 << 0) | (1 << 3)
 	mass = 0.9

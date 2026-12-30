@@ -17,52 +17,43 @@ const MASTERY_GRAND_MASTER: float = 850.0
 const MILESTONES: Array[Dictionary] = [
 	{"rank": 0, "title": "Untrained",    "mastery": 0.0,   "req_level": 1, "perks": "Narrow frontal block · Basic Force Push · Light crate TK"},
 	{"rank": 1, "title": "Initiate",     "mastery": 100.0, "req_level": 1, "perks": "Wider deflect cone · Stronger Push · Heavier prop TK"},
-	{"rank": 2, "title": "Padawan",      "mastery": 200.0, "req_level": 2, "perks": "Unlocks Force Double Jump · Rising air-jump height"},
-	{"rank": 3, "title": "Knight",       "mastery": 400.0, "req_level": 4, "perks": "Unlocks Force Dash · Speeder & wall-scale TK"},
-	{"rank": 4, "title": "Jedi Ace",     "mastery": 650.0, "req_level": 6, "perks": "Unlocks Force Triple Jump & Lightsaber Throw [J / MMB]"},
-	{"rank": 5, "title": "Grand Master", "mastery": 850.0, "req_level": 8, "perks": "360° deflection · Heavy guard · Building & starfighter TK"},
+	{"rank": 2, "title": "Padawan",      "mastery": 200.0, "req_level": 4, "perks": "Unlocks Force Double Jump · Rising air-jump height"},
+	{"rank": 3, "title": "Knight",       "mastery": 400.0, "req_level": 8, "perks": "Unlocks Force Dash · Speeder & wall-scale TK"},
+	{"rank": 4, "title": "Jedi Ace",     "mastery": 650.0, "req_level": 13, "perks": "Unlocks Force Triple Jump & Lightsaber Throw [J / MMB]"},
+	{"rank": 5, "title": "Grand Master", "mastery": 850.0, "req_level": 18, "perks": "360° deflection · Heavy guard · Building & starfighter TK"},
 ]
 
 # Legacy RANKS alias kept for backwards compatibility
 const RANKS: Array[Dictionary] = [
 	{"rank": 0, "title": "Untrained",    "req_xp": 0,   "req_level": 1, "block_cone_dot": 0.45,  "block_stamina": 22.0, "deflect_window": 0.22, "double_jump": false, "triple_jump": false, "force_dash": false, "saber_throw": false, "blocks_heavy": false, "push_range": 8.0,  "push_mult": 0.80, "perks": "Narrow frontal block · Basic Force Push"},
 	{"rank": 1, "title": "Initiate",     "req_xp": 100, "req_level": 1, "block_cone_dot": 0.22,  "block_stamina": 18.0, "deflect_window": 0.25, "double_jump": false, "triple_jump": false, "force_dash": false, "saber_throw": false, "blocks_heavy": false, "push_range": 10.0, "push_mult": 0.96, "perks": "Wider deflect cone · Lower block drain · Heavier TK"},
-	{"rank": 2, "title": "Padawan",      "req_xp": 140, "req_level": 2, "block_cone_dot": 0.05,  "block_stamina": 15.0, "deflect_window": 0.29, "double_jump": true,  "triple_jump": false, "force_dash": false, "saber_throw": false, "blocks_heavy": false, "push_range": 12.0, "push_mult": 1.12, "perks": "Unlocks Force Double Jump · Rising air-jump height"},
-	{"rank": 3, "title": "Knight",       "req_xp": 200, "req_level": 4, "block_cone_dot": -0.25, "block_stamina": 11.5, "deflect_window": 0.36, "double_jump": true,  "triple_jump": false, "force_dash": true,  "saber_throw": false, "blocks_heavy": false, "push_range": 14.0, "push_mult": 1.30, "perks": "Unlocks Force Dash · Speeder & wall-scale TK"},
-	{"rank": 4, "title": "Jedi Ace",     "req_xp": 260, "req_level": 6, "block_cone_dot": -0.60, "block_stamina": 8.5,  "deflect_window": 0.43, "double_jump": true,  "triple_jump": true,  "force_dash": true,  "saber_throw": true,  "blocks_heavy": false, "push_range": 16.0, "push_mult": 1.50, "perks": "Unlocks Force Triple Jump & Lightsaber Throw"},
-	{"rank": 5, "title": "Grand Master", "req_xp": 320, "req_level": 8, "block_cone_dot": -1.0,  "block_stamina": 6.0,  "deflect_window": 0.48, "double_jump": true,  "triple_jump": true,  "force_dash": true,  "saber_throw": true,  "blocks_heavy": true,  "push_range": 18.0, "push_mult": 1.75, "perks": "360° deflection · Heavy guard · Building & starfighter TK"},
+	{"rank": 2, "title": "Padawan",      "req_xp": 140, "req_level": 4, "block_cone_dot": 0.05,  "block_stamina": 15.0, "deflect_window": 0.29, "double_jump": true,  "triple_jump": false, "force_dash": false, "saber_throw": false, "blocks_heavy": false, "push_range": 12.0, "push_mult": 1.12, "perks": "Unlocks Force Double Jump · Rising air-jump height"},
+	{"rank": 3, "title": "Knight",       "req_xp": 200, "req_level": 8, "block_cone_dot": -0.25, "block_stamina": 11.5, "deflect_window": 0.36, "double_jump": true,  "triple_jump": false, "force_dash": true,  "saber_throw": false, "blocks_heavy": false, "push_range": 14.0, "push_mult": 1.30, "perks": "Unlocks Force Dash · Speeder & wall-scale TK"},
+	{"rank": 4, "title": "Jedi Ace",     "req_xp": 260, "req_level": 13, "block_cone_dot": -0.60, "block_stamina": 8.5,  "deflect_window": 0.43, "double_jump": true,  "triple_jump": true,  "force_dash": true,  "saber_throw": true,  "blocks_heavy": false, "push_range": 16.0, "push_mult": 1.50, "perks": "Unlocks Force Triple Jump & Lightsaber Throw"},
+	{"rank": 5, "title": "Grand Master", "req_xp": 320, "req_level": 18, "block_cone_dot": -1.0,  "block_stamina": 6.0,  "deflect_window": 0.48, "double_jump": true,  "triple_jump": true,  "force_dash": true,  "saber_throw": true,  "blocks_heavy": true,  "push_range": 18.0, "push_mult": 1.75, "perks": "360° deflection · Heavy guard · Building & starfighter TK"},
 ]
 
 
 static func get_level_mastery_cap(hero_level: int) -> float:
 	var lv: int = maxi(1, hero_level)
-	if lv <= 1:
-		return 195.0
-	if lv == 2:
-		return 350.0
-	if lv == 3:
-		return 395.0
-	if lv == 4:
-		return 580.0
-	if lv == 5:
-		return 645.0
-	if lv == 6:
-		return 820.0
-	if lv == 7:
-		return 845.0
-	return MAX_MASTERY
+	if lv >= int(MILESTONES[MAX_RANK]["req_level"]):
+		return MAX_MASTERY
+	if lv < int(MILESTONES[2]["req_level"]):
+		return MASTERY_DOUBLE_JUMP - 5.0
+	# Rises level by level from the current milestone to just below the next one
+	var r: int = 2
+	while lv >= int(MILESTONES[r + 1]["req_level"]):
+		r += 1
+	var lv_lo: int = int(MILESTONES[r]["req_level"])
+	var t: float = float(lv - lv_lo + 1) / float(int(MILESTONES[r + 1]["req_level"]) - lv_lo)
+	return roundf(lerpf(float(MILESTONES[r]["mastery"]), float(MILESTONES[r + 1]["mastery"]) - 5.0, t))
 
 
 static func get_next_unlock_level_for(mastery_val: float) -> int:
-	if mastery_val < MASTERY_DOUBLE_JUMP:
-		return 2
-	if mastery_val < MASTERY_FORCE_DASH:
-		return 4
-	if mastery_val < MASTERY_TRIPLE_JUMP:
-		return 6
-	if mastery_val < MASTERY_GRAND_MASTER:
-		return 8
-	return 8
+	for r in range(2, MAX_RANK):
+		if mastery_val < float(MILESTONES[r]["mastery"]):
+			return int(MILESTONES[r]["req_level"])
+	return int(MILESTONES[MAX_RANK]["req_level"])
 
 
 static func rank_to_mastery(rank: int) -> float:
@@ -92,11 +83,11 @@ static func get_mastery_profile(stats: HeroStats) -> Dictionary:
 	var lv: int = stats.level if stats != null else 1
 	var for_attr: int = stats.get_attr("for") if stats != null else 1
 	var t: float = m / MAX_MASTERY
-	var has_djump: bool = m >= MASTERY_DOUBLE_JUMP and lv >= 2
-	var has_tjump: bool = m >= MASTERY_TRIPLE_JUMP and lv >= 6
-	var has_dash: bool = m >= MASTERY_FORCE_DASH and lv >= 4
-	var has_throw: bool = m >= MASTERY_TRIPLE_JUMP and lv >= 6
-	var has_heavy: bool = m >= MASTERY_GRAND_MASTER and lv >= 8
+	var has_djump: bool = m >= MASTERY_DOUBLE_JUMP
+	var has_tjump: bool = m >= MASTERY_TRIPLE_JUMP
+	var has_dash: bool = m >= MASTERY_FORCE_DASH
+	var has_throw: bool = m >= MASTERY_TRIPLE_JUMP
+	var has_heavy: bool = m >= MASTERY_GRAND_MASTER
 	var air_jumps: int = 2 if has_tjump else (1 if has_djump else 0)
 	var air_jump_vel: float = lerpf(10.4, 13.8, clampf((m - MASTERY_DOUBLE_JUMP) / 800.0, 0.0, 1.0))
 	var tk_cap: float = 90.0 * pow(390.0, t) * (1.0 + maxf(0.0, float(for_attr - 3)) * 0.08)
@@ -152,6 +143,7 @@ static func evaluate_next_trial(stats: HeroStats, shrine_planet: String = "") ->
 
 	var next_r: int = stats.force_rank + 1
 	var minfo: Dictionary = MILESTONES[next_r]
+	var need_lv: int = int(minfo["req_level"])
 	var ft: Dictionary = stats.force_trials
 	var deflected: int = int(ft.get("bolts_deflected", 0))
 	var push_hits: int = int(ft.get("push_hits", 0))
@@ -166,23 +158,23 @@ static func evaluate_next_trial(stats: HeroStats, shrine_planet: String = "") ->
 			var k_ok: bool = sp == "kessara" or stats.has_visited_shrine("kessara")
 			reqs.append({"label": "Meditate at Kessara Shrine", "done": k_ok})
 		2:
-			reqs.append({"label": "Deflect %d/15 bolts" % deflected, "done": deflected >= 15})
-			reqs.append({"label": "Force Push hits %d/8" % push_hits, "done": push_hits >= 8})
-			reqs.append({"label": "Hero Level %d/2" % stats.level, "done": stats.level >= 2})
+			reqs.append({"label": "Deflect %d/40 bolts" % deflected, "done": deflected >= 40})
+			reqs.append({"label": "Force Push hits %d/25" % push_hits, "done": push_hits >= 25})
+			reqs.append({"label": "Hero Level %d/%d" % [stats.level, need_lv], "done": stats.level >= need_lv})
 		3:
 			var ign_ok: bool = sp == "ignis" or stats.has_visited_shrine("ignis")
 			reqs.append({"label": "Visit Ignis Prime Shrine", "done": ign_ok})
-			reqs.append({"label": "Force Push KOs %d/15" % push_kos, "done": push_kos >= 15})
-			reqs.append({"label": "Hero Level %d/4" % stats.level, "done": stats.level >= 4})
+			reqs.append({"label": "Force Push KOs %d/40" % push_kos, "done": push_kos >= 40})
+			reqs.append({"label": "Hero Level %d/%d" % [stats.level, need_lv], "done": stats.level >= need_lv})
 		4:
 			var vir_ok: bool = sp == "virelia" or stats.has_visited_shrine("virelia")
 			reqs.append({"label": "Visit Virelia Sanctuary Shrine", "done": vir_ok})
-			reqs.append({"label": "Deflect %d/30 bolts" % deflected, "done": deflected >= 30})
-			reqs.append({"label": "Imperial fighters destroyed %d/5" % fighters, "done": fighters >= 5})
-			reqs.append({"label": "Hero Level %d/6" % stats.level, "done": stats.level >= 6})
+			reqs.append({"label": "Deflect %d/120 bolts" % deflected, "done": deflected >= 120})
+			reqs.append({"label": "Imperial fighters destroyed %d/15" % fighters, "done": fighters >= 15})
+			reqs.append({"label": "Hero Level %d/%d" % [stats.level, need_lv], "done": stats.level >= need_lv})
 		5:
 			reqs.append({"label": "Defeat Darth Vader trial (%d/1)" % bosses, "done": bosses >= 1})
-			reqs.append({"label": "Hero Level %d/8" % stats.level, "done": stats.level >= 8})
+			reqs.append({"label": "Hero Level %d/%d" % [stats.level, need_lv], "done": stats.level >= need_lv})
 
 	var all_ok: bool = true
 	var missing: PackedStringArray = []
@@ -244,7 +236,8 @@ static func add_mastery(stats: HeroStats, amount: float, respect_trial_cap: bool
 	var cap: float = get_level_mastery_cap(stats.level)
 	if respect_trial_cap:
 		cap = minf(cap, get_trial_mastery_cap(stats))
-	var new_m: float = clampf(old_m + amount, 0.0, minf(MAX_MASTERY, cap))
+	# maxf: heroes trained under older, lower gates keep what they already earned
+	var new_m: float = maxf(old_m, minf(old_m + amount, minf(MAX_MASTERY, cap)))
 	var gained: float = maxf(0.0, new_m - old_m)
 	stats.force_mastery = new_m
 	if not respect_trial_cap:

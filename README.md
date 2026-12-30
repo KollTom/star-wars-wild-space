@@ -33,7 +33,7 @@ A stylized **Clone Wars / 1977–1983 Original Trilogy "Used Future"** sandbox a
 | `F` | **Force Push** / Exit Pilot or Speeder Seat |
 | `J` / `MMB` | **Lightsaber Throw** |
 | `E` | Interact (Workbench, Ships, Speeders, Sabacc, Bounties, Vendors, Shrines) |
-| `B` | Open **Modular Blueprint Outfitter / Studio** |
+| `B` (hold) | Open the **Weapon Wheel** (the Outfitter Studio opens with `E` at a Fabrication Workbench) |
 | `I` | **Inventory** (equip & drop gear to co-op friends) |
 | `Tab` | **Character Sheet & Skill Tree** |
 | `N` | **Outpost Grid Builder** |

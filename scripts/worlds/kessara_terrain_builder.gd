@@ -316,6 +316,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	_spawn_crate(nw_reg, nw_loc + Vector3(-2.0, 0.0, 4.0), "mesa cache", 1)
 	_spawn_resource(nw_reg, nw_loc + Vector3(-16.0, 0.0, 10.0), "durasteel")
 	_spawn_npc(nw_reg, nw_loc + Vector3(4.0, 0.1, -8.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Moisture Farmer")
+	_spawn_npc(nw_reg, nw_loc + Vector3(-3.0, 0.1, 7.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Mesa Mechanic", false, 150.0)
 
 	# 2. NE — Twin-Spire Dune Oasis (turquoise water basin + palm grove + waystation!)
 	var ne_xz: Vector2 = REGIONS["dune_oasis"]["pos"]
@@ -355,6 +356,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 		ne_reg.add_child(sp_sb)
 	_spawn_resource(ne_reg, ne_loc + Vector3(8.0, 0.0, 12.0), "tibanna")
 	_spawn_npc(ne_reg, ne_loc + Vector3(-4.0, 0.1, 4.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Oasis Pathfinder")
+	_spawn_npc(ne_reg, ne_loc + Vector3(-5.0, 0.1, 1.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Water Trader", false, -60.0)
 
 	# 3. North — Whispering Slot Canyon & Force Sanctuary
 	var n_xz: Vector2 = REGIONS["shrine_north"]["pos"]
@@ -366,6 +368,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	shrine.position = n_loc + Vector3(0.0, 0.0, -10.0)
 	n_reg.add_child(shrine)
 	EnterableHouseBuilder.build_house(n_reg, "cliff_sanctuary", n_loc + Vector3(-12.0, 0.0, 6.0), 48.0, "Hermit's Kyber Reliquary", "curio", pbr_builder)
+	_spawn_npc(n_reg, n_loc + Vector3(-4.0, 0.1, 4.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Sanctuary Hermit", false, -150.0)
 	_spawn_resource(n_reg, n_loc + Vector3(11.0, 0.0, -4.0), "kyber")
 	_spawn_resource(n_reg, n_loc + Vector3(14.0, 0.0, 6.0), "circuits")
 
@@ -380,6 +383,7 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	_spawn_npc(e_reg, e_loc + Vector3(8.0, 0.1, 2.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Scavenger")
 	_spawn_npc(e_reg, e_loc + Vector3(-4.0, 0.1, 10.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
 	_spawn_npc(e_reg, e_loc + Vector3(14.0, 0.1, -6.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
+	_spawn_npc(e_reg, e_loc + Vector3(-16.0, 0.1, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Stranded Salvager", false, 90.0)
 	# Giant weathered crashed freighter hulk props in the gorge!
 	_spawn_wreck_hulk(e_reg, e_loc + Vector3(16.0, 1.2, 16.0), Vector3(12.0, 35.0, -18.0), pad_mat)
 	var w2_xz := Vector2(142.0, -35.0)
@@ -400,6 +404,8 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	_spawn_npc(se_reg, se_loc + Vector3(14.0, 0.1, 8.0), FrontierNPC.Role.TRAINING_TURRET, "", "Bunker Turret", true)
 	_spawn_resource(se_reg, se_loc + Vector3(-16.0, 0.0, 6.0), "circuits")
 
+	_spawn_npc(se_reg, se_loc + Vector3(-24.0, 0.1, -16.0), FrontierNPC.Role.CANTINA_PATRON, "raider", "Imperial Deserter", false, 60.0)
+
 	# 6. SW — Bone Dunes & Smuggler Hideout
 	var sw_xz: Vector2 = REGIONS["bone_dunes"]["pos"]
 	var sw_reg := _make_region_node(parent, "Region_bone_dunes", sw_xz, wrap_entries)
@@ -408,6 +414,8 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	EnterableHouseBuilder.build_house(sw_reg, "smuggler_safehouse", sw_loc + Vector3(-8.0, 0.0, 6.0), 125.0, "Smuggler Stash Locker", "locker", pbr_builder)
 	_spawn_crate(sw_reg, sw_loc + Vector3(4.0, 0.0, 2.0), "smuggler cache", 1)
 	_spawn_resource(sw_reg, sw_loc + Vector3(10.0, 0.0, -8.0), "tibanna")
+	_spawn_npc(sw_reg, sw_loc + Vector3(-1.0, 0.1, 8.0), FrontierNPC.Role.CANTINA_PATRON, "raider", "Dune Smuggler", false, -120.0)
+	_spawn_npc(sw_reg, sw_loc + Vector3(17.0, 0.1, -8.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Bone Collector", false, 140.0)
 	# Giant curved pale desert Leviathan ribcage bone arches!
 	_build_bone_arch_set(sw_reg, sw_loc + Vector3(26.0, 0.0, -18.0), 22.0)
 
@@ -750,11 +758,12 @@ static func _spawn_resource(parent: Node3D, pos: Vector3, rtype: String) -> void
 	parent.add_child(rn)
 
 
-static func _spawn_npc(parent: Node3D, pos: Vector3, role: FrontierNPC.Role, variant: String, dname: String, is_imp: bool = false) -> void:
+static func _spawn_npc(parent: Node3D, pos: Vector3, role: FrontierNPC.Role, variant: String, dname: String, is_imp: bool = false, yaw_deg: float = 0.0) -> void:
 	var npc := NPC_SCENE.instantiate() as FrontierNPC
 	npc.role = role
 	npc.visual_variant = variant
 	npc.display_name = dname
 	npc.is_imperial = is_imp
 	npc.position = pos
+	npc.rotation_degrees.y = yaw_deg
 	parent.add_child(npc)

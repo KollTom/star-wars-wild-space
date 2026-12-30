@@ -9,29 +9,29 @@ const CATEGORY_GATES: Dictionary = {
 	"weapon": 1,
 	"grenade": 1,
 	"device": 1,
-	"helmet": 3,
-	"armor": 5,
-	"droid": 5,
-	"machine": 8,
-	"ship": 16,
+	"helmet": 6,
+	"armor": 10,
+	"droid": 10,
+	"machine": 15,
+	"ship": 24,
 }
 
 # Shape indices mirror VoxelBlueprintData.SHAPE_NAMES
 const SHAPE_GATES: Dictionary = {
 	"0": 1,  # Cube
 	"1": 1,  # Bevel
-	"2": 3,  # Wedge 45
-	"5": 3,  # Glasteel
-	"4": 5,  # Cylinder
-	"3": 5,  # Corner
+	"2": 6,  # Wedge 45
+	"5": 6,  # Glasteel
+	"4": 10,  # Cylinder
+	"3": 10,  # Corner
 }
 
 const TOOL_GATES: Dictionary = {
 	"paint": 1,
 	"wire": 1,
 	"dropper": 1,
-	"mirror_x": 3,
-	"box_fill": 3,
+	"mirror_x": 6,
+	"box_fill": 6,
 }
 
 # Material indices mirror VoxelBlueprintData.MATERIALS
@@ -40,24 +40,24 @@ const MATERIAL_GATES: Dictionary = {
 	"2": 1,   # Ochre Hull
 	"7": 1,   # Sandstone
 	"8": 1,   # Worn Leather
-	"6": 3,   # Ivory Plastoid
-	"5": 3,   # Olive Drab
-	"4": 8,   # Cobalt Hull
-	"3": 8,   # Rebel Crimson
-	"0": 12,  # Weathered Beskar
-	"9": 16,  # Plasma Trim
+	"6": 6,   # Ivory Plastoid
+	"5": 6,   # Olive Drab
+	"4": 15,   # Cobalt Hull
+	"3": 15,   # Rebel Crimson
+	"0": 19,  # Weathered Beskar
+	"9": 24,  # Plasma Trim
 }
 
 const TEMPLATE_GATES: Dictionary = {
 	"frontier_pistol": 1,
 	"thermal_detonator": 1,
-	"beskar_carbine": 3,
-	"tracker_helmet": 3,
-	"exo_armor": 5,
-	"bd_companion": 5,
-	"beskar_fabricator": 8,
-	"crossguard_saber": 12,
-	"viper_fighter": 16,
+	"beskar_carbine": 6,
+	"tracker_helmet": 6,
+	"exo_armor": 10,
+	"bd_companion": 10,
+	"beskar_fabricator": 15,
+	"crossguard_saber": 19,
+	"viper_fighter": 24,
 }
 
 const CORE_GATES: Dictionary = {
@@ -67,59 +67,59 @@ const CORE_GATES: Dictionary = {
 	"blaster_emitter": 1,
 	"detonator_core": 1,
 	"ion_emp_cell": 1,
-	"cryo_canister": 2,
-	"impact_fuse": 2,
-	"velocity_accelerator": 3,
+	"cryo_canister": 4,
+	"impact_fuse": 4,
+	"velocity_accelerator": 6,
 	"holo_screen": 1,
 	"voice_transceiver": 1,
 
-	# Lvl 3 precision / helmet entry
-	"optic_scope": 3,
-	"cooling_fin": 3,
-	"visor_glass": 3,
-	"chip_threat_tracker": 3,
-	"chip_rangefinder": 3,
-	"slicer_processor": 3,
-	"ship_beacon": 3,
+	# Lvl 6 precision / helmet entry
+	"optic_scope": 6,
+	"cooling_fin": 6,
+	"visor_glass": 6,
+	"chip_threat_tracker": 6,
+	"chip_rangefinder": 6,
+	"slicer_processor": 6,
+	"ship_beacon": 6,
 
-	# Lvl 5 armor & tactical HUD
-	"stun_capacitor": 5,
-	"chip_minimap": 5,
-	"armor_plate_matrix": 5,
-	"gadget_grapple": 5,
-	"gadget_bacta": 5,
-	"droid_brain": 5,
-	"repulsor_drive": 5,
-	"scanner_eye": 5,
+	# Lvl 10 armor & tactical HUD
+	"stun_capacitor": 10,
+	"chip_minimap": 10,
+	"armor_plate_matrix": 10,
+	"gadget_grapple": 10,
+	"gadget_bacta": 10,
+	"droid_brain": 10,
+	"repulsor_drive": 10,
+	"scanner_eye": 10,
 
-	# Lvl 8 advanced combat & fabrication
-	"power_pack": 8,
-	"plasma_coil": 8,
-	"overcharge_module": 8,
-	"chip_thermal_xray": 8,
-	"chip_weakspot": 8,
-	"gadget_jetpack": 8,
-	"gadget_buckler": 8,
-	"gadget_sensor_pulse": 8,
-	"fabricator_nozzle": 8,
-	"gantry_strut": 8,
+	# Lvl 15 advanced combat & fabrication
+	"power_pack": 15,
+	"plasma_coil": 15,
+	"overcharge_module": 15,
+	"chip_thermal_xray": 15,
+	"chip_weakspot": 15,
+	"gadget_jetpack": 15,
+	"gadget_buckler": 15,
+	"gadget_sensor_pulse": 15,
+	"fabricator_nozzle": 15,
+	"gantry_strut": 15,
 
-	# Lvl 12 Beskar / Kyber / high-tier gear
-	"kyber_chamber": 12,
-	"alloy_smelter": 12,
-	"gadget_cloak": 12,
-	"gadget_micro_dart": 12,
-	"gadget_mag_boots": 12,
-	"reactor_core": 12,
+	# Lvl 19 Beskar / Kyber / high-tier gear
+	"kyber_chamber": 19,
+	"alloy_smelter": 19,
+	"gadget_cloak": 19,
+	"gadget_micro_dart": 19,
+	"gadget_mag_boots": 19,
+	"reactor_core": 19,
 
-	# Lvl 16 starship engineering
-	"pilot_seat": 16,
-	"sublight_thruster": 16,
-	"laser_hardpoint": 16,
-	"turret_ring": 16,
-	"shield_generator": 16,
-	"sfoil_actuator": 16,
-	"hyperdrive_core": 16,
+	# Lvl 24 starship engineering
+	"pilot_seat": 24,
+	"sublight_thruster": 24,
+	"laser_hardpoint": 24,
+	"turret_ring": 24,
+	"shield_generator": 24,
+	"sfoil_actuator": 24,
+	"hyperdrive_core": 24,
 }
 
 

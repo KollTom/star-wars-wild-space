@@ -144,6 +144,8 @@ func _ready() -> void:
 	_load_offline_heroes()
 	_build_backdrop()
 	_build_ui()
+	if _heroes.is_empty():
+		_load_offline_heroes()
 	_refresh_callsign_badge()
 
 	if HolonetNet != null:
@@ -166,6 +168,8 @@ func _load_offline_heroes() -> void:
 	var auth: Dictionary = store.authenticate("offline_local", "local_solo_key")
 	_heroes = auth.get("heroes", [])
 	if _heroes.is_empty():
+		if _center_hub == null:
+			return  # First launch: _ready calls again once the UI exists
 		_center_hub.visible = false
 		_workspace_margin.visible = true
 		if _top_char_btn != null:

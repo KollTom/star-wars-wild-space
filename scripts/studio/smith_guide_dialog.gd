@@ -25,7 +25,7 @@ const STAGES: Array[Dictionary] = [
 	},
 	{
 		"id": "helmets_tools",
-		"min_eng": 3,
+		"min_eng": 6,
 		"title": "Helmets, Optics & Visor Tech",
 		"lines": [
 			"Your engineering eye has sharpened! Equip a Threat Tracker visor to highlight nearby targets in line of sight, or a Rangefinder to measure aimed distance.",
@@ -34,7 +34,7 @@ const STAGES: Array[Dictionary] = [
 	},
 	{
 		"id": "armor_gadgets",
-		"min_eng": 5,
+		"min_eng": 10,
 		"title": "Armor Rigs & Jetpacks",
 		"lines": [
 			"Upgrade armor hardpoints with Energy Bucklers, Bacta Auto-Injectors, Sensor Pulses, or a Z-6 Jetpack thruster for full 3D flight when holding Space mid-air.",
@@ -43,7 +43,7 @@ const STAGES: Array[Dictionary] = [
 	},
 	{
 		"id": "advanced_tech",
-		"min_eng": 8,
+		"min_eng": 15,
 		"title": "Thermal X-Ray & Rare Alloys",
 		"lines": [
 			"The Thermal X-Ray Visor chip highlights targets through solid walls up to 38m — invaluable when clearing canyons and bunkers.",
@@ -52,7 +52,7 @@ const STAGES: Array[Dictionary] = [
 	},
 	{
 		"id": "kyber_ships",
-		"min_eng": 12,
+		"min_eng": 19,
 		"title": "Pay-Once Ship & Speeder Upgrades",
 		"lines": [
 			"When customizing a starship or speeder, you only pay materials for each upgrade module once. Click Save, and every future spawn automatically keeps your unlocked upgrades.",

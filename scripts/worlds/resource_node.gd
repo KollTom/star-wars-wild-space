@@ -13,7 +13,7 @@ const NODE_STYLES: Dictionary = {
 }
 
 @export var resource_type: String = "durasteel"
-@export var respawn_delay: float = 240.0
+@export var respawn_delay: float = 900.0
 
 var health: HealthComponent
 var _available: bool = true

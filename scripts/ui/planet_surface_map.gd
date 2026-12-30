@@ -17,6 +17,8 @@ const COL_ACCENT := FrontierTheme.COL_BRASS
 const COL_CYAN := Color(0.32, 0.78, 0.96, 0.96)
 const COL_SEPIA := Color(0.22, 0.14, 0.08, 0.95)
 
+const HINT_TEXT: String = "Scroll to zoom · Drag to pan · Right-click to drop waypoint pin"
+
 const MIN_ZOOM: float = 0.85
 const MAX_ZOOM: float = 4.0
 
@@ -36,6 +38,7 @@ var _coord_lbl: Label
 var _zoom_lbl: Label
 var _hover_lbl: Label
 var _galaxy_btn: Button
+var _mission_box: VBoxContainer
 var _dragging: bool = false
 var _last_drag_pos := Vector2.ZERO
 var _hovered_region: String = ""
@@ -100,6 +103,58 @@ func set_mission_markers(markers: Array) -> void:
 	_mission_markers = markers.duplicate(true)
 	if _canvas != null:
 		_canvas.queue_redraw()
+
+
+func show_hint(text: String) -> void:
+	_hover_lbl.text = text
+
+
+func _build_mission_panel() -> PanelContainer:
+	# Read-only progress list: rewards are only claimed at a Mission Table
+	var panel := PanelContainer.new()
+	panel.name = "MissionProgressPanel"
+	panel.custom_minimum_size = Vector2(270, 0)
+	panel.add_theme_stylebox_override("panel", _make_style(COL_PANEL, Color(0.88, 0.61, 0.24, 0.28), 8, 12, 10))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	_mission_box = VBoxContainer.new()
+	_mission_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mission_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_mission_box)
+	GameEvents.missions_updated.connect(func(active: Array, _completed: Variant) -> void: set_missions(active))
+	set_missions([])
+	return panel
+
+
+func set_missions(missions: Array) -> void:
+	for ch in _mission_box.get_children():
+		_mission_box.remove_child(ch)
+		ch.queue_free()
+	if missions.is_empty():
+		_add_mission_line("No mission in progress", 14, COL_ACCENT)
+		_add_mission_line("Pick one up at a Mission Table.", 12, COL_MUTED)
+		return
+	for m_var in missions:
+		var m: Dictionary = m_var
+		_add_mission_line(str(m.get("title", "Mission")), 15, COL_ACCENT)
+		for s_var in (m.get("steps", []) as Array):
+			var s: Dictionary = s_var
+			var tgt: int = maxi(1, int(s.get("target", 1)))
+			var prog: int = mini(int(s.get("progress", 0)), tgt)
+			var done: bool = prog >= tgt
+			_add_mission_line("%s %s (%d/%d)" % ["[x]" if done else "[  ]", str(s.get("label", "Objective")), prog, tgt], 12, FrontierTheme.COL_OK if done else COL_INK)
+		if bool(m.get("ready_to_claim", false)):
+			_add_mission_line("All done. Return to a Mission Table for your reward.", 11, COL_MUTED)
+
+
+func _add_mission_line(text: String, font_size: int, col: Color) -> void:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", col)
+	_mission_box.add_child(lbl)
 
 
 func clear_waypoint() -> void:
@@ -221,7 +276,13 @@ func _build_ui() -> void:
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	frame.clip_contents = true
 	frame.add_theme_stylebox_override("panel", _make_style(Color(0.14, 0.11, 0.08, 1.0), Color(0.88, 0.61, 0.24, 0.34), 8, 4, 4))
-	outer.add_child(frame)
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 8)
+	outer.add_child(body)
+	body.add_child(_build_mission_panel())
+	body.add_child(frame)
 
 	_canvas = Control.new()
 	_canvas.name = "SurfaceMapCanvas"
@@ -235,7 +296,7 @@ func _build_ui() -> void:
 
 	# Bottom Info Strip
 	_hover_lbl = Label.new()
-	_hover_lbl.text = "Scroll to zoom · Drag to pan · Right-click to drop waypoint pin · Planet wraps seamlessly past ±720m"
+	_hover_lbl.text = HINT_TEXT
 	_hover_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hover_lbl.add_theme_font_size_override("font_size", 11)
 	_hover_lbl.add_theme_color_override("font_color", COL_MUTED)
@@ -330,7 +391,7 @@ func _on_canvas_input(event: InputEvent) -> void:
 			if found != _hovered_region:
 				_hovered_region = found
 				if found == "":
-					_hover_lbl.text = "Scroll to zoom · Drag to pan · Right-click to drop waypoint pin · Planet wraps seamlessly past ±720m"
+					_hover_lbl.text = HINT_TEXT
 				_canvas.queue_redraw()
 
 

@@ -82,6 +82,7 @@ func _ready() -> void:
 	if GameSettings != null and not GameSettings.keybindings_changed.is_connected(_refresh_keybind_prompts):
 		GameSettings.keybindings_changed.connect(_refresh_keybind_prompts)
 	GameEvents.toast_message.connect(_show_toast)
+	GameEvents.mission_requirement_met.connect(func(label: String) -> void: _show_toast("Requirement met: %s" % label))
 
 
 func bind_ship(ship: SixDofShip) -> void:

@@ -832,7 +832,29 @@ func _build_capital_fleet_dock(pad_mat: Material) -> void:
 	_booth_nodes["capital_terminal"] = term
 
 	# Wide gentle connecting ramp from Mos Vespera eastern dune trail onto the drydock apron
-	_add_solid_box(Vector3(44.0, 0.9, 12.0), Vector3(-128.0, -2.2, -14.0), pad_mat, Vector3(0.0, 0.0, 5.8), false, dock)
+	# Runs from the apron's west edge down until it disappears in the sand, never steeper than 1:5
+	const RAMP_Z: float = -14.0
+	var run: float = 10.0
+	var drop: float = 0.0
+	while run < 90.0:
+		var low: float = INF
+		for side_z in [-6.0, 0.0, 6.0]:
+			low = minf(low, KessaraTerrainBuilder.sample_height(CAPITAL_DOCK_POS.x - 110.0 - run, CAPITAL_DOCK_POS.z + RAMP_Z + side_z))
+		drop = deck_y - low + 0.6
+		if drop <= run * 0.2:
+			break
+		run += 2.0
+	var slope: float = atan2(drop, run)
+	var ramp_mid := Vector3(-110.0 - run * 0.5, -drop * 0.5, RAMP_Z) - Vector3(-sin(slope), cos(slope), 0.0) * 0.45
+	var ramp: StaticBody3D = _add_solid_box(Vector3(Vector2(run, drop).length(), 0.9, 12.0), ramp_mid, pad_mat, Vector3(0.0, 0.0, rad_to_deg(slope)), false, dock)
+	ramp.name = "BoardingRamp"
+	var foreman := NPC_SCENE.instantiate() as FrontierNPC
+	foreman.role = FrontierNPC.Role.CANTINA_PATRON
+	foreman.visual_variant = "merchant"
+	foreman.display_name = "Drydock Foreman"
+	foreman.position = Vector3(-84.0, 0.1, -35.0)
+	foreman.rotation_degrees.y = 60.0
+	dock.add_child(foreman)
 	for gi in dock.find_children("*", "GeometryInstance3D", true, false):
 		(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -1891,11 +1913,12 @@ func _spawn_player_and_hud() -> void:
 	_surface_map.visible = false
 	_surface_map.closed.connect(_close_surface_map)
 	_surface_map.switch_to_galaxy_requested.connect(func() -> void:
-		_close_surface_map()
-		if _player_mode != "foot" and _flight_hud != null:
+		# The galaxy map lives on the flight HUD, which is hidden on foot and on a speeder
+		if _player_mode in ["pilot", "turret"] and _flight_hud != null:
+			_close_surface_map()
 			_flight_hud._set_map_open(true)
 		else:
-			GameEvents.toast_message.emit("Board your ship to plot hyperspace jumps"))
+			_surface_map.show_hint("Board your ship and take the pilot seat to plot hyperspace jumps"))
 	_surface_map.waypoint_changed.connect(_on_surface_waypoint_changed)
 	_surface_map_layer.add_child(_surface_map)
 
@@ -2230,6 +2253,8 @@ func _spawn_hangar_ship(ship_id: String) -> void:
 
 func _on_hero_death_state_changed(is_dead: bool, _t: float, _c: bool) -> void:
 	if is_dead:
+		if _player_mode == "vehicle":
+			_exit_speeder_mode()
 		_force_release_all_ships()
 
 
@@ -2417,11 +2442,14 @@ func _open_surface_map() -> void:
 		_gather_teammate_map_markers()
 	)
 	_surface_map.set_mission_markers(_gather_mission_map_markers())
+	_surface_map.set_missions(_hero.stats.active_missions if _hero != null and _hero.stats != null else [])
 	_surface_map.visible = true
 	if _hero != null:
 		_hero.studio_open = true
 	if _active_ship != null:
 		_active_ship.controls_locked = true
+	if _active_speeder != null:
+		_active_speeder.controls_locked = true
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -2430,10 +2458,11 @@ func _close_surface_map() -> void:
 	if _surface_map == null:
 		return
 	_surface_map.visible = false
-	if _player_mode == "foot":
-		if _hero != null:
-			_hero.studio_open = false
-	elif _active_ship != null:
+	if _hero != null and _player_mode in ["foot", "vehicle"]:
+		_hero.studio_open = false
+	if _active_speeder != null:
+		_active_speeder.controls_locked = false
+	if _player_mode != "foot" and _active_ship != null:
 		_active_ship.controls_locked = false
 	GameSettings.capture_mouse_if_focused()
 
@@ -2868,7 +2897,7 @@ func _process(delta: float) -> void:
 	if _hero == null or _active_ship == null:
 		return
 	if _heat_sys != null and _heat_sys.heat_pips > 0:
-		_heat_sys.tick(delta, false)
+		_heat_sys.tick(delta)
 
 	# Seamless atmosphere <-> space sky & fog blending with hysteresis so players never flicker between orbit & surface!
 	var fly_ship: SixDofShip = _controlled_ship if (_controlled_ship != null and is_instance_valid(_controlled_ship)) else _active_ship
@@ -3441,7 +3470,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					]))
 			"vaporator":
 				if _near_vap_idx >= 0 and _near_vap_idx < _vaporator_cds.size():
-					_vaporator_cds[_near_vap_idx] = 180.0
+					_vaporator_cds[_near_vap_idx] = 900.0
 					_hero.grant_reward(0, 22, {"durasteel": 1}, "vaporator")
 					GameEvents.toast_message.emit("Condensed coolant harvested (+22 cr, +1 Durasteel)")
 			"r4_ping":
@@ -3481,7 +3510,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					elif float(_near_house_node.get_meta("house_cooldown", 0.0)) > Time.get_unix_time_from_system():
 						GameEvents.toast_message.emit("Already searched recently — come back later")
 					else:
-						_near_house_node.set_meta("house_cooldown", Time.get_unix_time_from_system() + 300.0)
+						_near_house_node.set_meta("house_cooldown", Time.get_unix_time_from_system() + 1500.0)
 						var xp_claimed: bool = bool(_near_house_node.get_meta("xp_claimed", false))
 						_near_house_node.set_meta("xp_claimed", true)
 						if kind == "curio":
@@ -4100,6 +4129,9 @@ func _enter_speeder_mode() -> void:
 	if _active_speeder == null or _active_speeder.is_destroyed:
 		return
 	_player_mode = "vehicle"
+	# Leftover aboard-ship state would clamp the hero back into that ship's cabin on exit.
+	_hero_aboard_ship = false
+	_boarded_ship = null
 	_hero.visible = true
 	_hero.set_physics_process(false)
 	_hero.studio_open = false
@@ -4131,6 +4163,7 @@ func _exit_speeder_mode() -> void:
 	_hero.visible = true
 	_hero.set_physics_process(true)
 	_hero.studio_open = false
+	_hero._yaw = speeder_yaw
 	_hero.global_transform = Transform3D(Basis(Vector3.UP, speeder_yaw), speeder_exit)
 	_hero.velocity = Vector3.ZERO
 	if _hero.is_inside_tree():
@@ -4181,7 +4214,8 @@ func _on_speeder_destroyed(_pilot_killed: bool) -> void:
 			_hero.velocity = Vector3(0.0, 5.5, 0.0) + (-_hero.global_basis.z * 3.0)
 	GameEvents.toast_message.emit("Speeder exploded! You were thrown clear — replacing at bay...")
 	get_tree().create_timer(3.0).timeout.connect(func() -> void:
-		if is_instance_valid(self) and _active_speeder != null:
+		# Skip when the player already deployed a new speeder during the delay.
+		if is_instance_valid(self) and _active_speeder != null and _active_speeder.is_destroyed:
 			_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
 			var saved_vr: Dictionary = _get_saved_vehicle_upgrades(_selected_speeder_id)
 			if not saved_vr.is_empty():
@@ -4233,7 +4267,7 @@ func _on_enemy_defeated(role_tag: String, planet_id: String, _wpos: Vector3) -> 
 			_hero.stats.active_bounty = res["bounty"]
 			_hero.commit_hero_progress()
 	if _heat_sys != null and role_tag == "imperial" and _hero != null:
-		_heat_sys.add_heat(25.0, "Imperial trooper eliminated", _hero.global_position)
+		_heat_sys.add_heat(10.0, "Imperial trooper eliminated", _hero.global_position)
 	if role_tag == "boss" and _hero != null and _hero.stats != null:
 		_hero.stats.record_force_trial("bosses_defeated", 1)
 		_hero.commit_hero_progress()

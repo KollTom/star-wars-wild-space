@@ -45,7 +45,7 @@ Every gate must exit `0` (`0` broken scripts, `0` shader errors, `0` failed test
   - NPCs replaced from `new_heroes/`: `npc_frontier.glb`, `npc_raider.glb`, `npc_scout.glb`. Droids (`droid_astromech.glb`, `droid_gonk.glb`) kept unchanged.
   - Legacy aliases retained in `HeroStats.LEGACY_PRESET_ALIASES`.
 - **Combat, Slots & Studio (Batch 11 + Follow-up Fixes):**
-  - Dual blasters (`weapon` + `weapon_2`), Weapon Wheel (`Hold U` / `Q`) dynamically hides lightsaber for non-Force heroes and locks empty blaster slots.
+  - Dual blasters (`weapon` + `weapon_2`), Weapon Wheel (`Hold B` / `Q`) dynamically hides lightsaber for non-Force heroes and locks empty blaster slots.
   - Keybinds: `[1]` Lightsaber (or Primary Blaster for non-Force), `[2]` Primary Blaster, `[3]` Secondary Blaster (empty-hand keybind removed — pressing active slot holsters), `[4]` Aimed Grenade, `[6]` Telekinesis, `[7]` Droid Command.
   - Studio (`ModularOutfitter`): 7 categories (`weapon`, `grenade`, `ship`, `vehicle`, `armor`, `helmet`, `special` with Grappling Hook reach/cooldown upgrades), pay-once ship/vehicle upgrades, `"Build & Equip"` auto-stash for gear, `"Save"` for ships/vehicles, translucent native hover tooltips (`TooltipPanel` / `TooltipLabel`).
   - Real spinning wall-stopping Saber Throw (hides hand saber while thrown).
@@ -308,6 +308,15 @@ flowchart LR
 3. **Rare Space Encounters**
    - **[NEW]** `scripts/flight/space_encounter_manager.gd`
    - Low-frequency ambient encounters while cruising sublight space: Imperial patrol corvettes, distressed freighters, or a rare roaming Star Destroyer that can emit a Holonet alert or optional Dynamic Mission.
+
+### Playtest Pass after M7.4
+
+- **Progression for about a week:** Studio parts need Eng Lvl 1-21 (`modular_catalog.gd`, `studio_tech_tree.gd`), Force ranks need hero level 4/8/13/18 plus bigger trials (`force_training.gd`). Salvage, lockers and vaporators refill in 15-25 minutes. Ships, speeders, schematics, ordnance and food cost about 2.5-5x as much.
+- **Lightsaber slot:** `equipped_gear["saber"]`. "Build & Equip" fills it directly and hands back the old saber's materials. Older saves are moved over in `HeroStats._move_sabers_to_own_slot()`.
+- **Food** is bought into the inventory and eaten from there (`HeroController.eat_food_item`).
+- **Enemies** (`enemy_brain.gd`): patrol, notice, call allies, flank, strafe, take cover, search and return home. They steer with short rays because the wrapping terrain has no navmesh.
+- **Imperial Heat:** pips at the 1st, 4th, 8th, 14th and 22nd trooper. Patrols start 50-65 m away; from pip 3 squads land by skiff (`imperial_troop_skiff.gd`). Heat only decays once those hunters are dead or shaken off.
+- **Dialogue** for named people outside the hubs lives in `npc_dialogue.gd`, keyed by display name.
 
 ### Verification (M7.4)
 - All 5 headless gates exit `0`.

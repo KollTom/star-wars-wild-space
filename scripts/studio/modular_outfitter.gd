@@ -399,7 +399,7 @@ func _load_saved_parts_for(cat: String, tid: String) -> Dictionary:
 		if mp is Dictionary and not (mp as Dictionary).is_empty():
 			return (mp as Dictionary).duplicate(true)
 	if cat in ["weapon", "helmet", "armor", "grenade"]:
-		var eq: Variant = _hero_ref.stats.equipped_gear.get(cat, {})
+		var eq: Variant = _hero_ref.stats.equipped_gear.get("saber" if tid == "exile_saber" else cat, {})
 		if eq is Dictionary and (eq as Dictionary).has("modular_loadout"):
 			var eml: Dictionary = (eq as Dictionary)["modular_loadout"]
 			if str(eml.get("template_id", "")) == tid:

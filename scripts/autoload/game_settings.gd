@@ -352,6 +352,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 			var sd: Dictionary = _serialize_event(prim)
 			if not sd.is_empty():
 				cfg.set_value("keybindings", str(act), sd)
+	cfg.set_value("keybindings_meta", "wheel_on_b", true)
 	return cfg.save(path)
 
 
@@ -389,6 +390,10 @@ func load_settings(path: String = DEFAULT_PATH) -> bool:
 			if cfg.has_section_key("keybindings", str(act)):
 				var raw: Variant = cfg.get_value("keybindings", str(act), {})
 				if raw is Dictionary:
+					# Settings saved before the wheel moved from U to B stored U as an untouched default
+					if act == &"weapon_wheel" and int((raw as Dictionary).get("code", 0)) == KEY_U and not cfg.has_section_key("keybindings_meta", "wheel_on_b") \
+							and not Array(cfg.get_section_keys("keybindings")).any(func(k: String) -> bool: return cfg.get_value("keybindings", k) == {"type": "key", "code": KEY_B}):
+						continue
 					var ev: InputEvent = _deserialize_event(raw as Dictionary)
 					if ev != null and InputMap.has_action(act):
 						InputMap.action_erase_events(act)

@@ -21,6 +21,7 @@ enum AIState { IDLE_WAIT, WALK_TO_WAYPOINT, FACE_PLAYER, REACT }
 @export var npc_role_title: String = ""
 @export var dialogue_lines: PackedStringArray = PackedStringArray()
 @export var mission_hook_id: String = ""
+@export var hunter: bool = false  # sent after the hero: always knows where they are, never respawns
 
 const GRAVITY: float = 20.0
 
@@ -28,7 +29,9 @@ var health: HealthComponent
 var anim_player: AnimationPlayer
 var model_root: Node3D
 var ai_state: AIState = AIState.IDLE_WAIT
-var _home_pos: Vector3 = Vector3.ZERO
+var brain: EnemyBrain
+var _home_local: Vector3 = Vector3.ZERO  # in the parent region, which moves when the planet wraps around
+var _burst_left: int = 0
 var _waypoints: Array[Vector3] = []
 var _wp_idx: int = 0
 var _knockback: Vector3 = Vector3.ZERO
@@ -48,7 +51,8 @@ var _anim_paused_far: bool = false
 
 
 func _ready() -> void:
-	_home_pos = global_position
+	_home_local = position
+	NpcDialogue.apply_to(self)
 	floor_snap_length = 0.25
 	add_to_group("force_pushable")
 
@@ -69,10 +73,21 @@ func _ready() -> void:
 	health.died.connect(_on_died)
 
 	_build_visual()
-	for off in patrol_offsets:
-		_waypoints.append(_home_pos + off)
+	if role == Role.RAIDER_ENEMY:
+		brain = EnemyBrain.new(self)
+		add_to_group("combat_enemies")
+	_waypoints = patrol_offsets.duplicate()
 	ai_state = AIState.WALK_TO_WAYPOINT if (not _waypoints.is_empty() and (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID or role == Role.ASTROMECH_DROID)) else AIState.IDLE_WAIT
 	_fire_timer = randf_range(1.1, fire_interval)
+
+
+func home_position() -> Vector3:
+	var region := get_parent() as Node3D
+	return region.to_global(_home_local) if region != null else _home_local
+
+
+func health_is_gone() -> bool:
+	return _dead
 
 
 func get_ai_state() -> AIState:
@@ -131,6 +146,8 @@ func _build_visual() -> void:
 			_set_loop("walk")
 			_set_loop("talk")
 			_set_loop("aim_blaster")
+			if role == Role.RAIDER_ENEMY:
+				_add_walk_aim_clip()
 		if outfit_tint.a > 0.01 and role != Role.GONK_DROID and role != Role.ASTROMECH_DROID and role != Role.TRAINING_TURRET:
 			_apply_safe_outfit_tint()
 
@@ -179,9 +196,28 @@ func _set_loop(clip_name: String) -> void:
 			lib.get_animation(clip_name).loop_mode = Animation.LOOP_LINEAR
 
 
-func _play_anim(clip_name: StringName) -> void:
+# Legs of "walk" with the arms and head of "aim_blaster", so enemies can move and shoot at once
+func _add_walk_aim_clip() -> void:
+	var lib: AnimationLibrary = anim_player.get_animation_library(&"")
+	if lib == null or lib.has_animation(&"walk_aim") or not lib.has_animation(&"walk") or not lib.has_animation(&"aim_blaster"):
+		return
+	var mix := lib.get_animation(&"walk").duplicate(true) as Animation
+	var aim: Animation = lib.get_animation(&"aim_blaster")
+	for t in aim.get_track_count():
+		var bone: String = aim.track_get_path(t).get_concatenated_subnames()
+		var mt: int = mix.find_track(aim.track_get_path(t), aim.track_get_type(t))
+		if mt < 0 or not (bone in ["Chest", "Head", "UpperArm.L", "Forearm.L", "UpperArm.R", "Forearm.R"]):
+			continue
+		for k in range(mix.track_get_key_count(mt) - 1, -1, -1):
+			mix.track_remove_key(mt, k)
+		mix.track_insert_key(mt, 0.0, aim.track_get_key_value(t, 0))
+	lib.add_animation(&"walk_aim", mix)
+
+
+func _play_anim(clip_name: StringName, speed: float = 1.0) -> void:
 	if anim_player == null or not anim_player.has_animation(clip_name):
 		return
+	anim_player.speed_scale = speed
 	if anim_player.current_animation != String(clip_name):
 		anim_player.play(clip_name, 0.15)
 
@@ -206,6 +242,11 @@ func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, src: String) -> vo
 	_telegraphing = false
 	if _telegraph_light != null:
 		_telegraph_light.light_energy = 0.0
+	if brain != null:
+		_burst_left = 0
+		var hero := get_tree().get_first_node_in_group("player") as Node3D
+		if hero != null:
+			brain.on_hit(hero.global_position)
 	if role == Role.RAIDER_ENEMY or role == Role.CITIZEN_PATROL:
 		_play_anim(&"hit_stagger")
 
@@ -248,8 +289,12 @@ func _on_died() -> void:
 				player.call("grant_reward", 35, 12, {"durasteel": 1}, "combat")
 				GameEvents.toast_message.emit("Turret neutralized · +35 XP · +12 cr")
 
-	get_tree().create_timer(respawn_delay).timeout.connect(func() -> void:
-		if is_instance_valid(self):
+	get_tree().create_timer(6.0 if hunter else respawn_delay).timeout.connect(func() -> void:
+		if not is_instance_valid(self):
+			return
+		if hunter:
+			queue_free()
+		else:
 			_respawn())
 
 
@@ -306,11 +351,13 @@ func _respawn() -> void:
 	_dead = false
 	_split_active = false
 	_last_damage_source = ""
-	global_position = _home_pos
+	global_position = home_position()
 	velocity = Vector3.ZERO
 	_knockback = Vector3.ZERO
 	collision_layer = (1 << 3) if (role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET) else (1 << 2)
 	health.reset()
+	if brain != null:
+		brain = EnemyBrain.new(self)
 	if model_root != null:
 		model_root.visible = true
 		model_root.scale = Vector3.ONE
@@ -409,7 +456,7 @@ func _physics_process(delta: float) -> void:
 					_play_anim(&"idle")
 			else:
 				ai_state = AIState.WALK_TO_WAYPOINT
-				var tgt: Vector3 = _waypoints[_wp_idx]
+				var tgt: Vector3 = home_position() + _waypoints[_wp_idx]
 				var to_wp: Vector3 = tgt - global_position
 				to_wp.y = 0.0
 				if to_wp.length() < 0.7:
@@ -424,8 +471,8 @@ func _physics_process(delta: float) -> void:
 					if not very_far:
 						_play_anim(&"walk")
 		elif role == Role.RAIDER_ENEMY:
-			if not very_far:
-				_tick_combat(delta)
+			if hunter or not very_far:
+				move_v = _tick_enemy(delta)
 		else:
 			ai_state = AIState.IDLE_WAIT
 			if not very_far:
@@ -457,6 +504,60 @@ func _has_line_of_sight(player: Node3D) -> bool:
 	return hit.is_empty()
 
 
+func _tick_enemy(delta: float) -> Vector3:
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if hunter and player != null:
+		# The hero jumps to the other side when crossing the planet's seam; hunters follow
+		var seam: Vector3 = player.global_position - global_position
+		var world: float = KessaraTerrainBuilder.WORLD_SIZE
+		global_position += Vector3(roundf(seam.x / world), 0.0, roundf(seam.z / world)) * world
+	var move_v: Vector3 = brain.update(delta, player)
+	if hunter and brain.lost_for > 8.0:
+		queue_free()
+		return Vector3.ZERO
+
+	var moving: bool = move_v.length_squared() > 0.04
+	if brain.sees_target:
+		var to_p: Vector3 = player.global_position - global_position
+		to_p.y = 0.0
+		_face_dir(to_p.normalized(), delta)
+		if moving:
+			var backwards: bool = move_v.dot(to_p) < -0.5 * move_v.length() * to_p.length()
+			_play_anim(&"walk_aim", move_v.length() / 2.2 * (-1.0 if backwards else 1.0))
+		elif anim_player == null or anim_player.current_animation != "shoot_recoil":
+			_play_anim(&"aim_blaster")
+		_tick_gun(delta, player, moving)
+	else:
+		_stop_telegraph()
+		if moving:
+			_face_dir(move_v.normalized(), delta)
+			_play_anim(&"walk", move_v.length() / 2.2)
+		else:
+			_play_anim(&"aim_blaster" if brain.is_alerted() else &"idle")
+	return move_v
+
+
+func _stop_telegraph() -> void:
+	_telegraphing = false
+	if _telegraph_light != null:
+		_telegraph_light.light_energy = 0.0
+
+
+func _tick_gun(delta: float, player: Node3D, moving: bool) -> void:
+	_fire_timer -= delta
+	if _fire_timer <= 0.45 and _fire_timer > 0.0 and not _telegraphing and _burst_left == 0:
+		_telegraphing = true
+		if _telegraph_light != null:
+			_telegraph_light.light_energy = 3.2
+	elif _fire_timer <= 0.0:
+		_stop_telegraph()
+		if _burst_left == 0:
+			_burst_left = 3 if is_imperial else 2
+		_burst_left -= 1
+		_fire_timer = 0.2 if _burst_left > 0 else fire_interval + randf_range(-0.35, 0.45)
+		_shoot_at(player, 7.0, 0.045 if moving else 0.022)
+
+
 func _tick_combat(delta: float) -> void:
 	var player := get_tree().get_first_node_in_group("player") as Node3D
 	if player == null or not player.visible:
@@ -467,14 +568,10 @@ func _tick_combat(delta: float) -> void:
 		_telegraphing = false
 		if _telegraph_light != null:
 			_telegraph_light.light_energy = 0.0
-		if role == Role.RAIDER_ENEMY:
-			_play_anim(&"idle")
 		return
 
 	var face_d := Vector3(diff.x, 0.0, diff.z).normalized()
 	_face_dir(face_d, delta)
-	if role == Role.RAIDER_ENEMY and _stagger_timer <= 0.0:
-		_play_anim(&"aim_blaster")
 
 	_fire_timer -= delta
 	if _fire_timer <= 0.45 and _fire_timer > 0.0 and not _telegraphing:
@@ -489,17 +586,21 @@ func _tick_combat(delta: float) -> void:
 		_shoot_at(player)
 
 
-func _shoot_at(player: Node3D) -> void:
+func _shoot_at(player: Node3D, damage: float = 12.0, spread: float = 0.0) -> void:
 	var muzzle_y: float = 1.68 if role == Role.TRAINING_TURRET else 1.38
 	var origin: Vector3 = global_position + Vector3(0.0, muzzle_y, 0.0) + (-global_basis.z * 0.65)
 	var target: Vector3 = player.global_position + Vector3(0.0, 1.28, 0.0)
+	if spread > 0.0 and player is CharacterBody3D:
+		# Aim ahead of a running hero, never perfectly
+		target += (player as CharacterBody3D).velocity * origin.distance_to(target) / 26.0 * randf_range(0.2, 0.9)
 	var dir: Vector3 = (target - origin).normalized()
+	dir = (dir + Vector3(randf_range(-spread, spread), randf_range(-spread, spread), randf_range(-spread, spread))).normalized()
 	var bolt := BlasterBolt.new()
 	var host: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
 	host.add_child(bolt)
-	bolt.setup(origin, dir, true, 12.0, self, 26.0)
+	bolt.setup(origin, dir, true, damage, self, 26.0)
 	AudioDirector.play_sfx_3d("blaster_enemy_fire", origin, -4.5, 0.08, 42.0)
-	if role == Role.RAIDER_ENEMY:
+	if role == Role.RAIDER_ENEMY and velocity.length_squared() < 0.1:
 		_play_anim(&"shoot_recoil")
 
 

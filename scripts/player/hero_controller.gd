@@ -48,6 +48,7 @@ var is_rolling: bool = false
 var is_sliding: bool = false
 var is_climbing: bool = false
 var is_mantling: bool = false
+var _live_weapon_hash: int = 0
 var is_plunging: bool = false
 var is_blocking: bool = false
 var is_jetpacking: bool = false
@@ -608,6 +609,7 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 		equipped_grenade = stats.equipped_grenade.duplicate(true)
 	grenade_count = clampi(stats.grenade_count, 0, max_grenades)
 	active_blaster_slot = clampi(stats.active_blaster_slot, 0, 1)
+	_live_weapon_hash = 0
 	# Restore saved equipped gear (helmet / armor / weapon / weapon_2 / grenade / special) without duplicating inventory items
 	for slot in ["helmet", "armor", "grenade", "special"]:
 		var rec: Dictionary = stats.equipped_gear.get(slot, {})
@@ -642,6 +644,7 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 		weapon_mode = m_rest
 	else:
 		weapon_mode = WeaponMode.UNARMED
+	_load_weapon_for_mode()
 	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access() and has_equipped_saber():
 		if saber_3p != null:
 			saber_3p.set_ignited(true, true)
@@ -1158,18 +1161,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _is_record_saber(rec: Variant) -> bool:
-	if not (rec is Dictionary) or (rec as Dictionary).is_empty():
-		return false
-	var d: Dictionary = rec
-	if d.has("modular_loadout") and d["modular_loadout"] is Dictionary:
-		var ml: Dictionary = d["modular_loadout"]
-		var tid: String = str(ml.get("template_id", ""))
-		if tid == "exile_saber":
-			return true
-		var tpl: Dictionary = ModularCatalog.get_template("weapon", tid)
-		return str(tpl.get("kind", "blaster")) == "lightsaber"
-	var nm: String = str(d.get("name", "")).to_lower()
-	return nm.contains("saber")
+	return HeroStats.is_saber_record(rec)
 
 
 func has_equipped_saber() -> bool:
@@ -1177,10 +1169,7 @@ func has_equipped_saber() -> bool:
 		return has_force_access()
 	if GameSettings != null and GameSettings.dev_mode:
 		return has_force_access()
-	for slot in ["weapon", "weapon_2"]:
-		if _is_record_saber(stats.equipped_gear.get(slot, {})):
-			return true
-	return false
+	return not (stats.equipped_gear.get("saber", {}) as Dictionary).is_empty()
 
 
 func has_equipped_blaster(slot: int = -1) -> bool:
@@ -1190,10 +1179,10 @@ func has_equipped_blaster(slot: int = -1) -> bool:
 		return true
 	if slot == 0:
 		var r0: Variant = stats.equipped_gear.get("weapon", {})
-		return r0 is Dictionary and not (r0 as Dictionary).is_empty() and not _is_record_saber(r0)
+		return r0 is Dictionary and not (r0 as Dictionary).is_empty()
 	if slot == 1:
 		var r1: Variant = stats.equipped_gear.get("weapon_2", {})
-		return r1 is Dictionary and not (r1 as Dictionary).is_empty() and not _is_record_saber(r1)
+		return r1 is Dictionary and not (r1 as Dictionary).is_empty()
 	return has_equipped_blaster(0) or has_equipped_blaster(1)
 
 
@@ -1209,9 +1198,11 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 		GameEvents.toast_message.emit("No grenades carried")
 		new_mode = WeaponMode.UNARMED
 	if weapon_mode == new_mode:
+		_load_weapon_for_mode()
 		_sync_weapon_visibility()
 		return
 	weapon_mode = new_mode
+	_load_weapon_for_mode()
 	is_blocking = false
 	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and has_equipped_saber()
 	_sync_weapon_visibility()
@@ -1221,6 +1212,18 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 		fp_rig.set_weapon_mode(int(weapon_mode))
 		fp_rig.set_blocking(false)
 	_emit_ui_state(true)
+
+
+# The saber and both blasters share one custom mesh and stat set, so load the record of what is in hand.
+func _load_weapon_for_mode() -> void:
+	if stats == null or not (weapon_mode in [WeaponMode.LIGHTSABER, WeaponMode.BLASTER]):
+		return
+	var slot: String = "saber" if weapon_mode == WeaponMode.LIGHTSABER else ("weapon_2" if active_blaster_slot == 1 else "weapon")
+	var rec: Dictionary = stats.equipped_gear.get(slot, {})
+	if rec.is_empty() and stats.hero_id == "":
+		return
+	if rec.hash() != _live_weapon_hash:
+		_apply_blaster_record(rec)
 
 
 func _sync_weapon_visibility() -> void:
@@ -1257,6 +1260,19 @@ func set_mounted_vehicle_pose(mounted: bool) -> void:
 		_release_grapple()
 		release_telekinesis()
 		is_blocking = false
+		# A mantle, climb or roll frozen by mounting would resume on exit and drag the hero back to the mount spot.
+		is_mantling = false
+		is_climbing = false
+		is_rolling = false
+		is_sliding = false
+		is_plunging = false
+		is_jetpacking = false
+		climb_state = ClimbState.NONE
+		_climb_weapon_holstered = false
+		set_ship_gravity_frame(null)
+		if health != null:
+			health.invulnerable = (GameSettings != null and GameSettings.dev_mode and GameSettings.dev_god_mode)
+			health.damage_mult = 1.0
 		switch_weapon(WeaponMode.UNARMED)
 		if animator != null:
 			animator.cancel_action_and_override()
@@ -1638,6 +1654,10 @@ func fire_blaster() -> void:
 	add_trauma(0.14)
 
 
+const FORCE_PUSH_ANIM_SPEED: float = 2.6
+const FORCE_PUSH_REACH_TIME: float = 0.38  # when the "force_push" clip has the arm stretched out
+
+
 func trigger_force_push() -> void:
 	if not has_force_access():
 		GameEvents.toast_message.emit("Force Push requires Force sensitivity")
@@ -1651,7 +1671,14 @@ func trigger_force_push() -> void:
 	_force_cooldown = 1.15
 	spend_stamina(20.0)
 	if animator != null:
-		animator.play_action_oneshot(&"force_push", false, 0.04, 0.16)
+		animator.play_action_oneshot(&"force_push", false, 0.04, 0.16, FORCE_PUSH_ANIM_SPEED)
+	get_tree().create_timer(FORCE_PUSH_REACH_TIME / FORCE_PUSH_ANIM_SPEED, false).timeout.connect(_release_force_push)
+
+
+# The push itself, when the hand is fully stretched out
+func _release_force_push() -> void:
+	if is_downed or not is_inside_tree():
+		return
 	AudioDirector.play_sfx("force_push", 0.0, 0.04)
 	add_trauma(0.32)
 	if HolonetNet.is_online_coop():
@@ -1839,6 +1866,19 @@ func grant_force_xp(amount: int) -> void:
 	commit_hero_progress()
 
 
+func eat_food_item(item_id: String) -> bool:
+	for i in stats.gear_inventory.size():
+		var item: Dictionary = stats.gear_inventory[i]
+		if str(item.get("item_id", "")) == item_id and item.has("food"):
+			stats.gear_inventory.remove_at(i)
+			apply_food_buff(str(item["food"]))
+			GameEvents.inventory_changed.emit()
+			commit_hero_progress()
+			GameEvents.toast_message.emit("Enjoyed %s!" % str(item.get("name", "Food")))
+			return true
+	return false
+
+
 func apply_food_buff(kind: String) -> void:
 	match kind:
 		"jerky":
@@ -1875,7 +1915,7 @@ func try_saber_throw() -> bool:
 		return false
 	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 	if not bool(fspec["saber_throw"]):
-		GameEvents.toast_message.emit("Train Force Mastery to 650 (Hero Lvl 6) for Saber Throw")
+		GameEvents.toast_message.emit("Train Force Mastery to 650 (Hero Lvl 13) for Saber Throw")
 		return false
 	if _saber_throw_cooldown > 0.0 or _saber_thrown_out or stamina < 22.0 or weapon_mode != WeaponMode.LIGHTSABER:
 		return false
@@ -2294,7 +2334,7 @@ func _physics_process(delta: float) -> void:
 						ForceTraining.add_mastery(stats, 3.0)
 					elif not has_djump and _double_jump_hint_cd <= 0.0:
 						_double_jump_hint_cd = 4.0
-						GameEvents.toast_message.emit("Train Force Mastery to 200 (Hero Lvl 2) for Force Double Jump")
+						GameEvents.toast_message.emit("Train Force Mastery to 200 (Hero Lvl 4) for Force Double Jump")
 				elif Input.is_action_pressed("jump") and _air_jumps_left <= 0 and jetpack_fuel > 4.0 and equipped_gadgets.has("jetpack"):
 					is_jetpacking = true
 					var flight_mode: bool = (GameSettings == null or GameSettings.jetpack_flight_mode)
@@ -2468,7 +2508,8 @@ func swap_blaster_slot(target_slot: int = -1) -> void:
 
 
 func _apply_blaster_record(rec: Dictionary) -> void:
-	if rec.is_empty():
+	_live_weapon_hash = rec.hash()
+	if not (rec.get("modular_loadout") is Dictionary) and not (rec.get("bp_dict") is Dictionary):
 		if _custom_weapon_mesh != null:
 			_custom_weapon_mesh.queue_free(); _custom_weapon_mesh = null
 		if _custom_weapon_root_3p != null:
@@ -2507,11 +2548,18 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 			if kind == "lightsaber" and not has_force_access():
 				GameEvents.toast_message.emit("Only Force-sensitive heroes can wield a lightsaber")
 				return
-			var eq_slot: String = target_slot if target_slot != "" else "weapon"
+			var eq_slot: String = "saber" if kind == "lightsaber" else (target_slot if target_slot != "" else "weapon")
 			if stats != null:
 				if stash_old:
 					var prev_w: Dictionary = stats.equipped_gear.get(eq_slot, {})
-					if not prev_w.is_empty():
+					if eq_slot == "saber" and source_meta.is_empty() and prev_w.get("modular_loadout") is Dictionary:
+						# A saber is no bag item: building a new one takes the old one apart again
+						if not bool(prev_w.get("loaner", false)):
+							var prev_ml: Dictionary = prev_w["modular_loadout"]
+							var prev_sd: Dictionary = ModularCatalog.compute_loadout_stats("weapon", str(prev_ml.get("template_id", "")), prev_ml.get("parts", {}))
+							stats.add_resources(prev_sd["recipe"])
+							GameEvents.resources_changed.emit(stats.resources.duplicate(true), stats.credits)
+					elif not prev_w.is_empty():
 						stats.gear_inventory.append(prev_w.duplicate(true))
 				var new_w := {
 					"item_id": "mod_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)],
@@ -2525,10 +2573,11 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 				if owner_hid != "":
 					new_w["owner_hero_id"] = owner_hid
 				stats.equipped_gear[eq_slot] = new_w
+				_live_weapon_hash = new_w.hash()
 				if eq_slot == "weapon_2":
 					active_blaster_slot = 1
 					stats.active_blaster_slot = 1
-				else:
+				elif eq_slot == "weapon":
 					active_blaster_slot = 0
 					stats.active_blaster_slot = 0
 				GameEvents.inventory_changed.emit()
@@ -2686,9 +2735,11 @@ func pickup_world_item(item_data: Dictionary) -> Dictionary:
 	elif owner_id != "" and stats != null and owner_id == stats.hero_id:
 		copy.erase("loaner")
 	# Auto-equip picked-up blasters into the first free blaster slot!
-	if stats != null and str(copy.get("category", "")) == "weapon" and not _is_record_saber(copy):
+	if stats != null and str(copy.get("category", "")) == "weapon" and (not _is_record_saber(copy) or has_force_access()):
 		var free_slot: String = ""
-		if (stats.equipped_gear.get("weapon", {}) as Dictionary).is_empty():
+		if _is_record_saber(copy):
+			free_slot = "saber" if (stats.equipped_gear.get("saber", {}) as Dictionary).is_empty() else ""
+		elif (stats.equipped_gear.get("weapon", {}) as Dictionary).is_empty():
 			free_slot = "weapon"
 		elif (stats.equipped_gear.get("weapon_2", {}) as Dictionary).is_empty():
 			free_slot = "weapon_2"
@@ -2701,13 +2752,10 @@ func pickup_world_item(item_data: Dictionary) -> Dictionary:
 				return copy
 			else:
 				stats.equipped_gear[free_slot] = copy.duplicate(true)
-				if free_slot == "weapon_2":
-					active_blaster_slot = 1
-					stats.active_blaster_slot = 1
-				else:
-					active_blaster_slot = 0
-					stats.active_blaster_slot = 0
-				switch_weapon(WeaponMode.BLASTER)
+				if free_slot != "saber":
+					active_blaster_slot = 1 if free_slot == "weapon_2" else 0
+					stats.active_blaster_slot = active_blaster_slot
+				switch_weapon(WeaponMode.LIGHTSABER if free_slot == "saber" else WeaponMode.BLASTER)
 				GameEvents.inventory_changed.emit()
 				commit_hero_progress()
 				return copy
@@ -2723,7 +2771,7 @@ func strip_loaner_gear(reason: String = "") -> int:
 		if bool((stats.gear_inventory[i] as Dictionary).get("loaner", false)):
 			stats.gear_inventory.remove_at(i)
 			removed += 1
-	for slot in ["weapon", "weapon_2", "helmet", "armor", "grenade", "special"]:
+	for slot in ["weapon", "weapon_2", "saber", "helmet", "armor", "grenade", "special"]:
 		var eq: Variant = stats.equipped_gear.get(slot, {})
 		if eq is Dictionary and bool((eq as Dictionary).get("loaner", false)):
 			var loaner_id: String = str((eq as Dictionary).get("item_id", ""))
@@ -2746,6 +2794,9 @@ func equip_inventory_item_to_slot(item_id: String, target_slot: String = "") -> 
 	for i in stats.gear_inventory.size():
 		var rec: Dictionary = stats.gear_inventory[i]
 		if str(rec.get("item_id", "")) == item_id:
+			if _is_record_saber(rec) and not has_force_access():
+				GameEvents.toast_message.emit("Only Force-sensitive heroes can wield a lightsaber")
+				return false
 			stats.gear_inventory.remove_at(i)
 			if rec.has("modular_loadout"):
 				var ml: Dictionary = rec["modular_loadout"]
@@ -2794,25 +2845,27 @@ func unequip_gear_slot(slot: String) -> bool:
 			equipped_grenade = {"name": "Thermal Detonator", "kind": "thermal", "damage": 76.0, "radius": 8.5, "fuse": 1.8, "impact_fuse": false}
 			if weapon_mode == WeaponMode.GRENADE:
 				switch_weapon(WeaponMode.UNARMED)
-		"weapon", "weapon_2":
-			var was_saber: bool = _is_record_saber(old_rec)
-			var is_active_slot: bool = (slot == "weapon" and active_blaster_slot == 0) or (slot == "weapon_2" and active_blaster_slot == 1)
-			if was_saber and weapon_mode == WeaponMode.LIGHTSABER:
+		"saber":
+			if weapon_mode == WeaponMode.LIGHTSABER:
 				_clear_active_weapon_meshes()
 				switch_weapon(WeaponMode.UNARMED)
-			elif is_active_slot or was_saber:
+			_emit_ui_state(true)
+		"weapon", "weapon_2":
+			var is_active_slot: bool = (slot == "weapon" and active_blaster_slot == 0) or (slot == "weapon_2" and active_blaster_slot == 1)
+			if is_active_slot:
 				var fallback_slot: String = "weapon_2" if slot == "weapon" else "weapon"
 				var fb: Dictionary = stats.equipped_gear.get(fallback_slot, {})
-				if not fb.is_empty() and not _is_record_saber(fb):
+				if not fb.is_empty():
 					active_blaster_slot = 1 if fallback_slot == "weapon_2" else 0
 					stats.active_blaster_slot = active_blaster_slot
-					_apply_blaster_record(fb)
+					_load_weapon_for_mode()
 				else:
 					active_blaster_slot = 0
 					stats.active_blaster_slot = 0
-					_clear_active_weapon_meshes()
-					_apply_blaster_record({})
-					if weapon_mode == WeaponMode.BLASTER or weapon_mode == WeaponMode.LIGHTSABER:
+					if weapon_mode != WeaponMode.LIGHTSABER:
+						_clear_active_weapon_meshes()
+						_apply_blaster_record({})
+					if weapon_mode == WeaponMode.BLASTER:
 						switch_weapon(WeaponMode.UNARMED)
 			_sync_weapon_visibility()
 			_emit_ui_state(true)
@@ -2862,11 +2915,17 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 	var cat: String = bp.category
 
 	if track_in_inventory and cat in ["weapon", "helmet", "armor"]:
-		var prev: Dictionary = stats.equipped_gear.get(cat, {})
+		var slot: String = "saber" if str(stats_dict.get("weapon_kind", "")) == "lightsaber" else cat
+		if slot == "saber" and not has_force_access():
+			GameEvents.toast_message.emit("Only Force-sensitive heroes can wield a lightsaber")
+			return stats_dict
+		var prev: Dictionary = stats.equipped_gear.get(slot, {})
 		if not prev.is_empty():
 			stats.gear_inventory.append(prev.duplicate(true))
 		var rec: Dictionary = existing_record.duplicate(true) if not existing_record.is_empty() else _build_gear_record(bp_dict, stats_dict)
-		stats.equipped_gear[cat] = rec
+		stats.equipped_gear[slot] = rec
+		if cat == "weapon":
+			_live_weapon_hash = rec.hash()
 		GameEvents.inventory_changed.emit()
 
 	if model_root == null:

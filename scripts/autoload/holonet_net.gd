@@ -206,6 +206,26 @@ func save_hero_progress(delta: Dictionary) -> void:
 	rpc_save_hero_progress.rpc_id(1, hid, delta)
 
 
+# Rewards must go through the live hero when one exists: its next commit overwrites the save.
+func grant_hero_reward(xp: int, credits: int, resource_delta: Dictionary = {}, tag: String = "", force_trial: String = "") -> Dictionary:
+	if active_hero.is_empty():
+		return {}
+	var live: Node = get_tree().get_first_node_in_group("player")
+	if live is HeroController:
+		if force_trial != "":
+			(live as HeroController).stats.record_force_trial(force_trial, 1)
+		return (live as HeroController).grant_reward(xp, credits, resource_delta, tag)
+	var st := HeroStats.new()
+	st.load_from_hero_dict(active_hero)
+	if force_trial != "":
+		st.record_force_trial(force_trial, 1)
+	var res: Dictionary = st.grant_xp(xp, tag)
+	st.credits += credits
+	st.add_resources(resource_delta)
+	save_hero_progress(st.to_progress_dict())
+	return res
+
+
 func broadcast_hero_appearance(appearance: Dictionary, kyber_id: String) -> void:
 	if not active_hero.is_empty():
 		active_hero["appearance"] = appearance.duplicate(true)

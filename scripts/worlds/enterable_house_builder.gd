@@ -213,10 +213,33 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 		_append_colored_box(vc_solid_st, Vector3(1.22, 0.10, 0.12), Vector3(0.0, 0.26, -d * 0.5 + 0.98), Vector3.ZERO, w_brass)
 		_append_colored_box(vc_unshaded_st, Vector3(1.00, 1.68, 0.05), Vector3(0.0, 1.16, -d * 0.5 + 1.00), Vector3.ZERO, Color(0.24, 0.76, 0.94))
 		_append_colored_box(vc_unshaded_st, Vector3(0.92, 0.10, 0.20), Vector3(0.0, 2.34, -d * 0.5 + 0.92), Vector3.ZERO, Color(1.0, 0.78, 0.36))
+	elif interact_kind == "relay":
+		# Imperial relay console: wide black control desk in front of a tall crest wall, lit in red
+		var back_z: float = -d * 0.5 + 0.55
+		var black := Color(0.012, 0.012, 0.018)
+		var steel := Color(0.09, 0.10, 0.12)
+		var red := Color(1.0, 0.012, 0.006)
+		locker_sb = _box(root, Vector3(2.3, 0.86, 0.80), Vector3(0.0, 0.43, back_z + 0.45), metal_mat, Vector3.ZERO, true, batches, false)
+		locker_sb.name = "ImperialRelayConsole"
+		_box_collider(root, Vector3(2.5, 2.4, 0.24), Vector3(0.0, 1.2, back_z - 0.05))
+		_append_colored_box(vc_solid_st, Vector3(2.5, 2.4, 0.20), Vector3(0.0, 1.2, back_z - 0.05), Vector3.ZERO, black)
+		_append_colored_box(vc_solid_st, Vector3(2.4, 0.10, 0.92), Vector3(0.0, 0.93, back_z + 0.48), Vector3(14.0, 0.0, 0.0), black)
+		for sx in [-1.0, 1.0]:
+			_append_colored_box(vc_solid_st, Vector3(0.20, 2.62, 0.34), Vector3(sx * 1.26, 1.31, back_z), Vector3.ZERO, steel)
+			_append_colored_box(vc_unshaded_st, Vector3(0.06, 2.20, 0.03), Vector3(sx * 1.26, 1.36, back_z + 0.185), Vector3.ZERO, red)
+			_append_colored_box(vc_unshaded_st, Vector3(0.52, 0.02, 0.34), Vector3(sx * 0.72, 1.00, back_z + 0.46), Vector3(14.0, 0.0, 0.0), Color(0.03, 0.50, 0.85))
+		_append_colored_box(vc_unshaded_st, Vector3(0.30, 0.05, 0.30), Vector3(0.0, 1.01, back_z + 0.46), Vector3(14.0, 0.0, 0.0), red)
+		_append_colored_box(vc_unshaded_st, Vector3(2.1, 0.04, 0.03), Vector3(0.0, 0.18, back_z + 0.86), Vector3.ZERO, red)
+		# Crest: a hub and rim plates joined by six spokes
+		for k in 6:
+			var a: float = float(k) * 60.0
+			var spoke := Vector3(sin(deg_to_rad(a)), cos(deg_to_rad(a)), 0.0)
+			_append_colored_box(vc_unshaded_st, Vector3(0.07, 0.30, 0.02), Vector3(0.0, 1.78, back_z + 0.06) + spoke * 0.23, Vector3(0.0, 0.0, -a), Color(0.92, 0.94, 0.98))
+			_append_colored_box(vc_unshaded_st, Vector3(0.36, 0.08, 0.02), Vector3(0.0, 1.78, back_z + 0.06) + spoke * 0.40, Vector3(0.0, 0.0, -a), Color(0.92, 0.94, 0.98))
+		_append_colored_box(vc_unshaded_st, Vector3(0.20, 0.20, 0.02), Vector3(0.0, 1.78, back_z + 0.07), Vector3(0.0, 0.0, 45.0), Color(0.92, 0.94, 0.98))
 	else:
 		locker_sb = _box(root, Vector3(1.1, 1.65, 0.55), locker_pos, metal_mat, Vector3.ZERO, true, batches, false)
-		var scr_col := Color(0.28, 0.88, 1.0) if interact_kind == "relay" else Color(0.95, 0.68, 0.24)
-		_append_colored_box(vc_unshaded_st, Vector3(0.72, 0.44, 0.06), Vector3(0.0, 1.24, -d * 0.5 + 1.08), Vector3.ZERO, scr_col)
+		_append_colored_box(vc_unshaded_st, Vector3(0.72, 0.44, 0.06), Vector3(0.0, 1.24, -d * 0.5 + 1.08), Vector3.ZERO, Color(0.95, 0.68, 0.24))
 
 	# Commit batched ArrayMesh MeshInstance3Ds grouped by Material
 	_commit_batch_dict(root, "ExtShadow", batches["ext_shadow"], GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 220.0)

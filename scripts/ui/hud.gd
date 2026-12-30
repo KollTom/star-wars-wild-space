@@ -28,6 +28,8 @@ var _popup_layer: Control
 var _hp_bar: ProgressBar
 var _stamina_bar: ProgressBar
 var _fuel_bar: ProgressBar
+var _vehicle_boost_row: HBoxContainer
+var _vehicle_boost_bar: ProgressBar
 var _weapon_label: Label
 var _weapon_state_label: Label
 var _loc_label: Label
@@ -35,6 +37,8 @@ var _cam_label: Label
 var _fps_label: Label
 var _room_label: Label
 var _toast_label: Label
+var _requirement_label: Label
+var _requirement_tween: Tween
 var _toast_timer: float = 0.0
 var _crosshair: Control
 var _crosshair_color: Color = Color(0.93, 0.90, 0.85, 0.78)
@@ -147,6 +151,7 @@ func _ready() -> void:
 	GameEvents.damage_dealt.connect(_on_damage_dealt)
 	GameEvents.hit_confirmed.connect(_on_hit_confirmed)
 	GameEvents.toast_message.connect(_show_toast)
+	GameEvents.mission_requirement_met.connect(_show_requirement_met)
 	GameEvents.revive_prompt_changed.connect(_on_revive_prompt)
 	GameEvents.session_info_changed.connect(_on_session_info)
 	GameEvents.helmet_hud_chips_changed.connect(_on_hud_chips_changed)
@@ -179,6 +184,9 @@ func set_hero(hero: HeroController) -> void:
 			for cid in hero.stats.helmet_chip_toggles.keys():
 				_chip_enabled[str(cid)] = bool(hero.stats.helmet_chip_toggles[cid])
 			_refresh_chip_visibility()
+		# The hero loads its profile before this HUD exists, so replay the state it already announced.
+		hero._emit_ui_state(true)
+		hero._emit_progression_state()
 
 
 func set_location_label(loc_text: String) -> void:
@@ -458,6 +466,23 @@ func _build_ui() -> void:
 	_fuel_bar.visible = false
 	vp_v.add_child(_fuel_bar)
 
+	# Speeder repulsor boost gauge (same read as the ship HUD's boost bar), only while riding
+	_vehicle_boost_row = HBoxContainer.new()
+	_vehicle_boost_row.name = "VehicleBoostRow"
+	_vehicle_boost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vehicle_boost_row.add_theme_constant_override("separation", 6)
+	_vehicle_boost_row.visible = false
+	var boost_lbl := Label.new()
+	boost_lbl.text = "BOOST"
+	boost_lbl.add_theme_font_size_override("font_size", 10)
+	boost_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_vehicle_boost_row.add_child(boost_lbl)
+	_vehicle_boost_bar = _make_slim_bar(COL_ACCENT, 180.0, 9.0, 100.0)
+	_vehicle_boost_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_vehicle_boost_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_vehicle_boost_row.add_child(_vehicle_boost_bar)
+	vp_v.add_child(_vehicle_boost_row)
+
 	var bot_center := VBoxContainer.new()
 	bot_center.size_flags_vertical = Control.SIZE_SHRINK_END
 	bot_center.alignment = BoxContainer.ALIGNMENT_END
@@ -607,7 +632,7 @@ func _build_ui() -> void:
 	key_strip.add_theme_constant_override("separation", 6)
 	bot_right.add_child(key_strip)
 	_key_strip_caps.clear()
-	for pair in [[&"weapon_wheel", "U", "Wheel"], [&"character_sheet", "Tab", "Hero"], [&"inventory", "I", "Bag"], [&"galaxy_map", "M", "Map"]]:
+	for pair in [[&"weapon_wheel", "B", "Wheel"], [&"character_sheet", "Tab", "Hero"], [&"inventory", "I", "Bag"], [&"galaxy_map", "M", "Map"]]:
 		var cap := _make_keycap(InputPromptHelper.key_label(pair[0], pair[1]))
 		key_strip.add_child(cap)
 		_key_strip_caps.append({"action": pair[0], "fallback": pair[1], "label": cap})
@@ -664,6 +689,12 @@ func _build_ui() -> void:
 	_toast_label.visible = false
 	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_toast_label)
+
+	# Own line under the toast, so a loot or kill toast in the same moment can't replace it
+	_requirement_label = _toast_label.duplicate()
+	_requirement_label.offset_top = 106
+	_requirement_label.add_theme_color_override("font_color", FrontierTheme.COL_OK)
+	_root.add_child(_requirement_label)
 
 	# Escape Pause Overlay (bigger, darker blurred backdrop, NO Quit button, full-screen Settings!)
 	_pause_backdrop = FrontierTheme.make_blur_backdrop(Color(0.015, 0.024, 0.044, 0.84), 3.4)
@@ -1302,10 +1333,12 @@ func _refresh_inventory_panel() -> void:
 			int(rm.get("beskar", 0)), int(rm.get("kyber", 0))
 		]
 
-	for slot_def in [["weapon", "Primary"], ["weapon_2", "Blaster 2"], ["helmet", "Helmet"], ["armor", "Armor"], ["grenade", "Grenade"], ["special", "Special"]]:
+	for slot_def in [["weapon", "Primary"], ["weapon_2", "Blaster 2"], ["saber", "Lightsaber"], ["helmet", "Helmet"], ["armor", "Armor"], ["grenade", "Grenade"], ["special", "Special"]]:
 		var slot: String = str(slot_def[0])
 		var slot_title: String = str(slot_def[1])
 		var rec: Dictionary = _hero_ref.stats.equipped_gear.get(slot, {})
+		if slot == "saber" and rec.is_empty() and not _hero_ref.has_force_access():
+			continue
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		_sheet_equipped_box.add_child(row)
@@ -1321,7 +1354,7 @@ func _refresh_inventory_panel() -> void:
 		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nlbl.add_theme_font_size_override("font_size", 12)
 		if rec.is_empty():
-			nlbl.text = "Empty" if slot in ["weapon_2", "helmet", "armor", "special"] else "Standard issue"
+			nlbl.text = "Empty" if slot in ["weapon_2", "saber", "helmet", "armor", "special"] else "Standard issue"
 			nlbl.add_theme_color_override("font_color", COL_INK_SUBTLE)
 			row.add_child(nlbl)
 		else:
@@ -1330,6 +1363,8 @@ func _refresh_inventory_panel() -> void:
 			nlbl.text = "%s%s (%s)" % [eq_prefix, str(rec.get("name", "Gear")), str(rec.get("stats_summary", ""))]
 			nlbl.add_theme_color_override("font_color", Color(0.45, 0.86, 0.98) if is_loaned_eq else COL_INK_PRIMARY)
 			row.add_child(nlbl)
+			if slot == "saber":
+				continue
 			var slot_cap: String = slot
 			var ubtn := Button.new()
 			ubtn.text = "Unequip"
@@ -1355,7 +1390,16 @@ func _refresh_inventory_panel() -> void:
 		empty_l.add_theme_color_override("font_color", COL_INK_SUBTLE)
 		_sheet_bag_box.add_child(empty_l)
 	else:
+		var food_counts: Dictionary = {}
 		for item in inv:
+			if item.has("food"):
+				food_counts[item["food"]] = int(food_counts.get(item["food"], 0)) + 1
+		for item in inv:
+			var food_n: int = int(food_counts.get(item["food"], 0)) if item.has("food") else 1
+			if food_n == 0:
+				continue  # already listed with its count
+			if item.has("food"):
+				food_counts.erase(item["food"])
 			var iid: String = str(item.get("item_id", ""))
 			var icat: String = str(item.get("category", ""))
 			var is_blaster_item: bool = false
@@ -1369,12 +1413,20 @@ func _refresh_inventory_panel() -> void:
 			var ilbl := Label.new()
 			var is_loaned_it: bool = bool(item.get("loaner", false))
 			var it_prefix: String = "[Loaned] " if is_loaned_it else ""
-			ilbl.text = "%s%s · %s" % [it_prefix, str(item.get("name", "Item")), str(item.get("stats_summary", icat.capitalize()))]
+			ilbl.text = "%s%s%s · %s" % [it_prefix, str(item.get("name", "Item")), " x%d" % food_n if food_n > 1 else "", str(item.get("stats_summary", icat.capitalize()))]
 			ilbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ilbl.add_theme_font_size_override("font_size", 11)
 			ilbl.add_theme_color_override("font_color", Color(0.45, 0.86, 0.98) if is_loaned_it else COL_INK_PRIMARY)
 			brow.add_child(ilbl)
-			if is_blaster_item:
+			if item.has("food"):
+				var eat_btn := Button.new()
+				eat_btn.text = "Eat"
+				eat_btn.custom_minimum_size = Vector2(56, 24)
+				eat_btn.pressed.connect(func() -> void:
+					_hero_ref.eat_food_item(iid)
+					_refresh_inventory_panel())
+				brow.add_child(eat_btn)
+			elif is_blaster_item:
 				var eq1_btn := Button.new()
 				eq1_btn.text = "#1"
 				eq1_btn.tooltip_text = "Equip as Primary Blaster"
@@ -1998,6 +2050,18 @@ func _draw_radar() -> void:
 	_radar.draw_colored_polygon(PackedVector2Array([ctr + Vector2(0, -6), ctr + Vector2(4, 4), ctr + Vector2(-4, 4)]), COL_ACCENT)
 
 
+func _show_requirement_met(label: String) -> void:
+	_requirement_label.text = "Requirement met: %s" % label
+	_requirement_label.modulate.a = 1.0
+	_requirement_label.visible = true
+	if _requirement_tween != null:
+		_requirement_tween.kill()
+	_requirement_tween = create_tween()
+	_requirement_tween.tween_interval(4.0)
+	_requirement_tween.tween_property(_requirement_label, "modulate:a", 0.0, 0.5)
+	_requirement_tween.tween_callback(_requirement_label.hide)
+
+
 func _show_toast(text: String) -> void:
 	_toast_label.text = text
 	_toast_label.modulate.a = 1.0
@@ -2077,6 +2141,11 @@ func _process(delta: float) -> void:
 		_pulse_reveal_timer = maxf(0.0, _pulse_reveal_timer - delta)
 		if _pulse_reveal_timer <= 0.0:
 			_update_chip_overlay_visibility()
+	var ridden: HoverVehicle = (_hero_ref.get_parent() as HoverVehicle) if is_instance_valid(_hero_ref) else null
+	if _vehicle_boost_row.visible != (ridden != null):
+		_vehicle_boost_row.visible = ridden != null
+	if ridden != null and absf(_vehicle_boost_bar.value - ridden.boost_fuel) > 0.05:
+		_vehicle_boost_bar.value = ridden.boost_fuel
 	# Contextual jetpack fuel gauge: fade in only when below 99%
 	var target_a: float = 1.0 if _fuel_ratio_current < 0.99 else 0.0
 	if absf(_fuel_bar.modulate.a - target_a) > 0.001:

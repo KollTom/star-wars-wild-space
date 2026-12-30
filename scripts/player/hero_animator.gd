@@ -143,9 +143,11 @@ func setup(model_root: Node3D) -> bool:
 	_blend_tree = AnimationNodeBlendTree.new()
 	_blend_tree.add_node(&"LocoSM", sm, Vector2(-360, 0))
 	_blend_tree.add_node(&"ActionClip", _action_anim_node, Vector2(-360, 220))
+	_blend_tree.add_node(&"ActionSpeed", AnimationNodeTimeScale.new(), Vector2(-200, 220))
 	_blend_tree.add_node(&"ActionShot", _oneshot_node, Vector2(-60, 60))
 	_blend_tree.connect_node(&"ActionShot", 0, &"LocoSM")
-	_blend_tree.connect_node(&"ActionShot", 1, &"ActionClip")
+	_blend_tree.connect_node(&"ActionSpeed", 0, &"ActionClip")
+	_blend_tree.connect_node(&"ActionShot", 1, &"ActionSpeed")
 	_blend_tree.connect_node(&"output", 0, &"ActionShot")
 
 	anim_tree.tree_root = _blend_tree
@@ -213,7 +215,7 @@ func cancel_action_and_override() -> void:
 		anim_tree.set("parameters/ActionShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
 
 
-func play_action_oneshot(clip_name: StringName, full_body: bool = false, fade_in: float = 0.03, fade_out: float = 0.14) -> void:
+func play_action_oneshot(clip_name: StringName, full_body: bool = false, fade_in: float = 0.03, fade_out: float = 0.14, speed: float = 1.0) -> void:
 	if not _initialized or anim_tree == null or not anim_player.has_animation(clip_name):
 		return
 	if full_body:
@@ -222,6 +224,7 @@ func play_action_oneshot(clip_name: StringName, full_body: bool = false, fade_in
 		play_fullbody_override(clip_name, dur * 0.92)
 		return
 	_action_anim_node.animation = clip_name
+	anim_tree.set("parameters/ActionSpeed/scale", speed)
 	_oneshot_node.fadein_time = fade_in
 	_oneshot_node.fadeout_time = fade_out
 	anim_tree.set("parameters/ActionShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
