@@ -248,11 +248,11 @@ const TEMPLATES: Dictionary = {
 					{"id": "std", "label": "Corellian drive", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
 					{"id": "vector_boosters", "label": "Kessel run boosters", "req_level": 6, "style": "thruster_pod_amber", "cost": {"beskar": 2, "tibanna": 3}, "speed_bonus": 18.0},
 				]},
-				{"slot": "utility", "label": "Defense", "pos": Vector3(0.0, 3.8, 0.4), "normal": Vector3(0, 1, 0), "options": [
+				{"slot": "utility", "label": "Defense", "pos": Vector3(0.0, 4.2, 0.9), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Twin quad turrets", "req_level": 1, "style": "none", "cost": {}, "has_turret": true},
 					{"id": "shield_dome", "label": "Military shield dome", "req_level": 6, "style": "shield_dome", "cost": {"circuits": 4, "kyber": 1}, "shields_bonus": 120.0, "has_turret": true},
 				]},
-				{"slot": "hull", "label": "Hull plating", "pos": Vector3(-5.2, 2.2, 0.0), "normal": Vector3(-1, 0, 0), "options": [
+				{"slot": "hull", "label": "Hull plating", "pos": Vector3(-5.2, 3.0, 0.0), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "std", "label": "Stock plating", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
 					{"id": "beskar_plate", "label": "Beskar bulkheads", "req_level": 8, "style": "armor_plate", "cost": {"beskar": 4}, "hull_bonus": 150.0},
 				]},
@@ -320,7 +320,7 @@ const TEMPLATES: Dictionary = {
 			"base_speed": 56.0,
 			"base_cost": {"durasteel": 14, "circuits": 6, "tibanna": 2},
 			"hardpoints": [
-				{"slot": "hull", "label": "Armor skirt", "pos": Vector3(-3.2, 1.5, 0.0), "normal": Vector3(-1, 0, 0), "options": [
+				{"slot": "hull", "label": "Armor skirt", "pos": Vector3(-3.95, 1.5, 0.0), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "std", "label": "Patrol plating", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
 					{"id": "beskar_plate", "label": "Beskar hull plating", "req_level": 7, "style": "armor_plate", "cost": {"beskar": 3}, "hull_bonus": 120.0},
 				]},
@@ -336,7 +336,7 @@ const TEMPLATES: Dictionary = {
 			"base_speed": 60.0,
 			"base_cost": {"durasteel": 12, "circuits": 5},
 			"hardpoints": [
-				{"slot": "utility", "label": "Roof mount", "pos": Vector3(0.0, 3.3, 0.0), "normal": Vector3(0, 1, 0), "options": [
+				{"slot": "utility", "label": "Roof mount", "pos": Vector3(0.0, 3.75, -0.2), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Stock mount", "req_level": 1, "style": "none", "cost": {}, "shields_bonus": 0.0},
 					{"id": "dorsal_turret", "label": "Heavy door turret", "req_level": 5, "style": "turret_pod", "cost": {"durasteel": 4, "circuits": 2}, "has_turret": true},
 				]},

@@ -34,40 +34,7 @@ func _build_visual() -> void:
 	col.position = Vector3(0.0, 0.5, 0.0)
 	add_child(col)
 
-	var metal_dark := StandardMaterial3D.new()
-	metal_dark.albedo_color = Color(0.24, 0.23, 0.22)
-	metal_dark.metallic = 0.72
-	metal_dark.roughness = 0.48
-
-	var brass := StandardMaterial3D.new()
-	brass.albedo_color = Color(0.68, 0.48, 0.24)
-	brass.metallic = 0.80
-	brass.roughness = 0.36
-
-	# Main heavy durasteel drafting bench
-	_add_box(Vector3(2.3, 0.92, 1.2), Vector3(0.0, 0.46, 0.0), metal_dark)
-	_add_box(Vector3(2.4, 0.10, 1.3), Vector3(0.0, 0.96, 0.0), brass)
-	# Overhead gantry arch
-	_add_box(Vector3(0.14, 1.25, 0.14), Vector3(-1.02, 1.56, -0.45), metal_dark)
-	_add_box(Vector3(0.14, 1.25, 0.14), Vector3(1.02, 1.56, -0.45), metal_dark)
-	_add_box(Vector3(2.18, 0.16, 0.22), Vector3(0.0, 2.18, -0.45), brass)
-
-	# Glowing amber CRT / holo build emitter ring
-	var pad := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.46
-	cyl.bottom_radius = 0.50
-	cyl.height = 0.06
-	var pm := StandardMaterial3D.new()
-	pm.albedo_color = Color(0.20, 0.78, 1.0)
-	pm.emission_enabled = true
-	pm.emission = Color(0.18, 0.76, 1.0)
-	pm.emission_energy_multiplier = 2.4
-	cyl.material = pm
-	pad.mesh = cyl
-	pad.position = Vector3(0.0, 1.03, 0.04)
-	pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(pad)
+	add_child((load("res://assets/models/worlds/mos_vespera/fabrication_workbench.glb") as PackedScene).instantiate())
 
 	# Holographic scan cone above build pad
 	var holo_shader := load("res://assets/shaders/hologram_crt.gdshader") as Shader
@@ -130,17 +97,6 @@ func _build_visual() -> void:
 	qm.material = sm
 	_sparks.draw_pass_1 = qm
 	add_child(_sparks)
-
-
-func _add_box(sz: Vector3, pos: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
-	mi.position = pos
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
 
 
 func play_fabricate_fx(bp_dict: Dictionary) -> void:

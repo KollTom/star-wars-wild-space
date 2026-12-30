@@ -558,10 +558,8 @@ def main():
     build_tie_ln()
     build_tie_in()
     build_delta7()
-    build_firespray()
-    build_uwing()
-    build_wildspace_custom()
-    print("ALL_7_AAA_FLEET_SHIPS_DONE")
+    # firespray, uwing and wildspace_custom now come from build_medium_ships.py
+    print("AAA_FLEET_SHIPS_DONE")
 
 
 if __name__ == "__main__":

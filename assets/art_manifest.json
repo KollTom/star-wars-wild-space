@@ -254,6 +254,11 @@
       "license": "CC0-1.0",
       "type": "glb_model"
     },
+    "assets/models/worlds/mos_vespera/fabrication_workbench.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
     "assets/models/worlds/mos_vespera/mission_table.glb": {
       "source": "blender_5.3_mcp_procedural",
       "license": "CC0-1.0",

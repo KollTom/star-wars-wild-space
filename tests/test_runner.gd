@@ -2518,6 +2518,50 @@ func test_ship_hull_fire_probabilistic_and_small_arms() -> bool:
 	return true
 
 
+# Flood-fills the hero's capsule from the foot of the ramp and returns the stations it cannot get close to.
+func _unreachable_ship_stations(spec: Dictionary) -> Array:
+	const STEP := 0.12
+	var ship := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(ship)
+	ship.global_position = Vector3(0.0, 900.0, 0.0)
+	ship.call("load_ship_spec", spec)
+	ship.set_physics_process(false)
+	await physics_frame
+	await physics_frame
+	var hinge: Vector3 = (ship.get("_boarding_ramp") as Node3D).position
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.36
+	cap.height = 1.78
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.collision_mask = 1
+	q.exclude = [ship.get_rid()]
+	var space := ship.get_world_3d().direct_space_state
+	var start := Vector2i(0, int((hinge.z + 2.6) / STEP))
+	var seen := {start: true}
+	var todo: Array[Vector2i] = [start]
+	while not todo.is_empty():
+		var c: Vector2i = todo.pop_back()
+		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			var n: Vector2i = c + d
+			var x: float = n.x * STEP
+			var z: float = n.y * STEP
+			if seen.has(n) or absf(x) > (1.2 if z > hinge.z else 6.0) or z > hinge.z + 2.7 or z < -7.0:
+				continue
+			var fy: float = 0.31 if z <= hinge.z else maxf(0.0, hinge.y * (1.0 - (z - hinge.z) / 3.0)) + 0.20
+			q.transform = Transform3D(Basis(), ship.global_position + Vector3(x, fy + 0.89, z))
+			if space.intersect_shape(q, 1).is_empty():
+				seen[n] = true
+				todo.append(n)
+	var goals: Array = (spec["interior_stations"] as Array).duplicate()
+	goals.append({"id": "exit", "pos": (spec["cabin_bounds"] as Dictionary)["exit_local"], "reach": 0.2})
+	var stuck: Array = goals.filter(func(g: Dictionary) -> bool:
+		var p := Vector2(g["pos"].x, g["pos"].z)
+		return not seen.keys().any(func(c: Vector2i) -> bool: return (Vector2(c) * STEP).distance_to(p) < float(g.get("reach", 1.2))))
+	ship.queue_free()
+	return stuck.map(func(g: Dictionary) -> String: return str(g["id"]))
+
+
 func test_capital_dock_hitboxes_interior_and_walkable_ships() -> bool:
 	var cat := load("res://scripts/flight/ship_catalog.gd") as GDScript
 	# 1. Walkable ships enlarged with cabin_bounds, interior_stations, and BoardingRamp!
@@ -2530,6 +2574,9 @@ func test_capital_dock_hitboxes_interior_and_walkable_ships() -> bool:
 		sh.call("load_ship_spec", sp)
 		assert_true(sh.get("_boarding_ramp") != null, "%s GLB includes animated BoardingRamp" % sid)
 		sh.queue_free()
+	for sid in ["firespray", "yt1300", "uwing", "wildspace_custom"]:
+		var stuck: Array = await _unreachable_ship_stations(cat.call("get_spec", sid))
+		assert_true(stuck.is_empty(), "%s: hero can walk up the ramp to every station (blocked: %s)" % [sid, str(stuck)])
 
 	# 2. Capital ship uses hollow compound hitboxes, open Hangar Bay & live built-in interior (no hide-swap)!
 	var cap := (load("res://scenes/ships/player_ship.tscn") as PackedScene).instantiate() as CharacterBody3D

@@ -1,9 +1,10 @@
 """
-Star Wars: Wild Space — Mission Table and Grappling Hook kit.
-Run: blender --background --python tools/blender_scripts/build_mission_table_and_grapple.py [-- table grapple]
+Star Wars: Wild Space — Mission Table, Fabrication Workbench and Grappling Hook kit.
+Run: blender --background --python tools/blender_scripts/build_mission_table_and_grapple.py [-- table workbench grapple]
 
 Blender +Y exports to Godot -Z, so grapple parts are modelled firing along +Y.
   - worlds/mos_vespera/mission_table.glb   (2.2 x 1.3 m footprint, map readable from Godot +Z)
+  - worlds/mos_vespera/fabrication_workbench.glb   (2.4 x 1.3 m, build pad at Y -0.04, top Z 1.06; hologram and sparks are added in code)
   - weapons/grapple_launcher.glb           (muzzle at Y +0.15, reel hub at X +0.036)
   - weapons/grapple_head_{claw,tensile,mag}.glb   (origin at the muzzle)
   - weapons/grapple_reel_{std,quick,turbo}.glb    (origin at the reel hub, axle along +X)
@@ -258,6 +259,169 @@ def build_mission_table():
     export_glb(os.path.join(MODELS, "worlds", "mos_vespera", "mission_table.glb"))
 
 
+# ---------------------------------------------------------------- fabrication workbench
+
+def build_workbench():
+    clear_scene()
+    mats = [
+        make_pbr_mat("BenchPlate", "durasteel_panel", TEX_KESS, (0.62, 0.60, 0.58, 1), 0.6, 0.5),       # 0
+        make_pbr_mat("BenchBronze", "oxidized_bronze", TEX_KESS, (0.95, 0.80, 0.62, 1), 0.8, 0.4),      # 1
+        make_pbr_mat("Iron", None, tint=(0.075, 0.077, 0.085, 1), metallic=0.75, roughness=0.48),       # 2
+        make_pbr_mat("Brass", None, tint=(0.66, 0.46, 0.20, 1), metallic=0.88, roughness=0.32),         # 3
+        make_pbr_mat("Steel", None, tint=(0.52, 0.54, 0.58, 1), metallic=0.90, roughness=0.28),         # 4
+        make_pbr_mat("Rubber", None, tint=(0.030, 0.030, 0.034, 1), metallic=0.0, roughness=0.80),      # 5
+        make_pbr_mat("Leather", None, tint=(0.24, 0.115, 0.06, 1), metallic=0.0, roughness=0.70),       # 6
+        make_pbr_mat("Crimson", None, tint=(0.50, 0.06, 0.04, 1), metallic=0.1, roughness=0.55),        # 7
+        make_pbr_mat("HoloCyan", None, tint=(0.01, 0.05, 0.07, 1), emission=((0.05, 0.62, 0.95, 1), 1.4)),   # 8
+        make_pbr_mat("LampAmber", None, tint=(0.08, 0.04, 0.01, 1), emission=((1, 0.42, 0.08, 1), 1.6)),     # 9
+        make_pbr_mat("Console", "cockpit_console_panel", TEX_SHIPS, metallic=0.5, roughness=0.4, use_emission_map=True, em_strength=1.4),  # 10
+        make_pbr_mat("TableWood", "weathered_wood", TEX_KESS, (0.70, 0.52, 0.38, 1), 0.0, 0.78),        # 11
+    ]
+    PLATE, BRONZE, IRON, BRASS, STEEL, RUBBER, LEATHER, CRIMSON, CYAN, AMBER, CONSOLE, WOOD = range(12)
+    bm = bmesh.new()
+
+    # Pedestals: left drawers, right power unit, open knee space with the feed tank between them
+    for sx in (-1, 1):
+        x = sx * 0.80
+        add_box(bm, IRON, (0.68, 1.12, 0.10), (x, 0, 0.05), bevel=0.02)
+        add_box(bm, PLATE, (0.62, 1.06, 0.76), (x, 0, 0.48), bevel=0.03)
+        for sy in (-1, 1):
+            for dx in (-1, 1):
+                add_box(bm, IRON, (0.07, 0.07, 0.80), (x + dx * 0.30, sy * 0.52, 0.48), bevel=0.012)
+    for k, (z, h) in enumerate(((0.24, 0.24), (0.47, 0.18), (0.66, 0.16), (0.81, 0.10))):
+        add_box(bm, BRONZE if k % 2 else PLATE, (0.50, 0.03, h - 0.02), (-0.80, -0.540, z), bevel=0.010)
+        ycyl(bm, BRASS, 0.007, -0.590, -0.550, x=-0.90, z=z, segs=8)
+        ycyl(bm, BRASS, 0.007, -0.590, -0.550, x=-0.70, z=z, segs=8)
+        xcyl(bm, BRASS, 0.011, -0.93, -0.67, y=-0.592, z=z, segs=10)
+    for x in (0.655, 0.80, 0.945):  # power cells behind a guard
+        add_cyl(bm, AMBER, 0.046, 0.40, (x, -0.550, 0.42), segs=16)
+        for z in (0.22, 0.42, 0.62):
+            add_cyl(bm, IRON, 0.057, 0.05, (x, -0.550, z), segs=16)
+    for z in (0.30, 0.54):
+        add_box(bm, BRASS, (0.50, 0.018, 0.022), (0.80, -0.612, z), bevel=0.004)
+    for x in (0.56, 1.04):
+        add_box(bm, IRON, (0.03, 0.075, 0.46), (x, -0.578, 0.42), bevel=0.006)
+    add_box(bm, CONSOLE, (0.46, 0.02, 0.12), (0.80, -0.540, 0.76), bevel=0.004)
+    add_box(bm, IRON, (1.0, 0.08, 0.60), (0, 0.42, 0.52), bevel=0.02)
+    xcyl(bm, BRONZE, 0.17, -0.36, 0.36, y=0.18, z=0.30)
+    for x in (-0.26, 0.0, 0.26):
+        xcyl(bm, BRASS, 0.178, x - 0.02, x + 0.02, y=0.18, z=0.30)
+    add_box(bm, IRON, (0.92, 0.06, 0.05), (0, -0.40, 0.16), bevel=0.015)
+    for x, m in ((-0.16, 7), (0.0, 5), (0.16, 3)):  # hoses from the tank to the pad
+        sweep(bm, m, [(x, 0.18, 0.46), (x * 1.5, 0.10, 0.62), (x * 0.9, -0.02, 0.74), (x * 0.7, -0.04, 0.88)], [0.022] * 4, 10)
+
+    # Top: steel plate, bronze lip, wooden edge for the hands, cutting mat
+    add_box(bm, IRON, (2.32, 1.22, 0.06), (0, 0, 0.90), bevel=0.012)
+    add_box(bm, PLATE, (2.34, 1.24, 0.07), (0, 0, 0.955), bevel=0.012)
+    for sy in (-1, 1):
+        add_box(bm, BRONZE, (2.40, 0.035, 0.105), (0, sy * 0.632, 0.94), bevel=0.010)
+    for sx in (-1, 1):
+        add_box(bm, BRONZE, (0.035, 1.30, 0.105), (sx * 1.183, 0, 0.94), bevel=0.010)
+        for k in range(5):
+            add_sphere(bm, BRASS, 0.013, (sx * 1.2, -0.5 + k * 0.25, 0.94), (0.6, 1, 1), 10, 6)
+    add_box(bm, WOOD, (1.36, 0.10, 0.035), (0, -0.560, 1.000), bevel=0.012)
+    top = 0.990
+
+    # Build pad: heavy turntable, graduated ring, glowing emitter rings
+    py = -0.04
+    add_cyl(bm, IRON, 0.52, 0.030, (0, py, top + 0.015), segs=48, r2=0.50)
+    add_cyl(bm, STEEL, 0.47, 0.024, (0, py, top + 0.040), segs=48)
+    add_torus(bm, CYAN, 0.485, 0.011, (0, py, top + 0.034), maj_segs=56, min_segs=8)
+    add_torus(bm, CYAN, 0.30, 0.006, (0, py, top + 0.052), maj_segs=48, min_segs=6)
+    add_cyl(bm, IRON, 0.17, 0.010, (0, py, top + 0.055), segs=36)
+    add_cyl(bm, CYAN, 0.10, 0.006, (0, py, top + 0.061), segs=28)
+    for k in range(24):
+        a = math.tau * k / 24
+        ln = 0.07 if k % 6 == 0 else 0.035
+        add_box(bm, BRASS if k % 6 == 0 else IRON, (ln, 0.008, 0.004), (math.cos(a) * 0.425, py + math.sin(a) * 0.425, top + 0.053), (0, 0, 360 * k / 24), bevel=0.0)
+
+    # Gantry: braced posts, twin-rail beam, print head, cable chain, work lamps
+    for sx in (-1, 1):
+        x = sx * 1.02
+        add_box(bm, IRON, (0.24, 0.26, 0.05), (x, 0.45, top + 0.025), bevel=0.012)
+        add_box(bm, PLATE, (0.12, 0.14, 1.16), (x, 0.45, 1.58), bevel=0.022)
+        add_box(bm, IRON, (0.145, 0.05, 0.98), (x, 0.45, 1.56), bevel=0.008)
+        for z in (1.16, 2.04):
+            add_box(bm, BRASS, (0.15, 0.17, 0.05), (x, 0.45, z), bevel=0.010)
+        sweep(bm, BRONZE, [(x, 0.45, 1.78), (sx * 0.93, 0.45, 1.99), (sx * 0.72, 0.45, 2.10)], [0.030] * 3, 10)
+        for dy in (-0.085, 0.085):
+            sweep(bm, RUBBER, [(sx * 1.10, 0.45 + dy, 1.05), (sx * 1.115, 0.45 + dy, 1.5), (sx * 1.09, 0.45 + dy, 2.0), (sx * 0.9, 0.45 + dy, 2.18)], [0.013] * 4, 8)
+    add_box(bm, BRONZE, (2.20, 0.17, 0.10), (0, 0.45, 2.19), bevel=0.022)
+    for dy in (-0.065, 0.065):
+        xcyl(bm, STEEL, 0.017, -0.96, 0.96, y=0.45 + dy, z=2.105, segs=12)
+    add_box(bm, IRON, (0.34, 0.24, 0.13), (0, 0.45, 2.09), bevel=0.02)
+    add_box(bm, PLATE, (0.17, 0.62, 0.09), (0, 0.19, 2.07), bevel=0.018)  # carriage arm over the pad
+    add_box(bm, CRIMSON, (0.175, 0.16, 0.095), (0, 0.24, 2.07), bevel=0.018)
+    add_cyl(bm, IRON, 0.075, 0.16, (0, py, 1.99), segs=24)
+    add_cyl(bm, BRASS, 0.062, 0.07, (0, py, 1.885), segs=24, r2=0.075)
+    add_cyl(bm, STEEL, 0.012, 0.09, (0, py, 1.82), segs=12, r2=0.028)
+    add_torus(bm, CYAN, 0.074, 0.006, (0, py, 1.94), maj_segs=28, min_segs=6)
+    for sx in (-1, 1):
+        add_box(bm, IRON, (0.40, 0.10, 0.045), (sx * 0.52, 0.34, 2.10), (24, 0, 0), bevel=0.012)
+        add_box(bm, AMBER, (0.34, 0.055, 0.012), (sx * 0.52, 0.330, 2.078), (24, 0, 0), bevel=0.0)
+
+    # Folded assembly arms either side of the pad
+    for sx in (-1, 1):
+        bx, by = sx * 0.70, 0.30
+        add_cyl(bm, IRON, 0.105, 0.05, (bx, by, top + 0.025), segs=24)
+        add_cyl(bm, BRONZE, 0.080, 0.10, (bx, by, top + 0.10), segs=24)
+        joints = [Vector((bx, by, top + 0.16)), Vector((sx * 0.80, 0.24, top + 0.52)), Vector((sx * 0.60, 0.02, top + 0.62)), Vector((sx * 0.50, -0.04, top + 0.42))]
+        for (a, b), r in zip(zip(joints, joints[1:]), (0.040, 0.032, 0.022)):
+            sweep(bm, PLATE, [a, b], [r, r * 0.8], 12)
+            off = Vector((0, 0.045, 0.02))
+            sweep(bm, STEEL, [a.lerp(b, 0.15) + off, a.lerp(b, 0.8) + off], [0.010, 0.010], 8)
+        for j, r in zip(joints[:3], (0.062, 0.054, 0.044)):
+            ycyl(bm, IRON, r, j.y - 0.05, j.y + 0.05, x=j.x, z=j.z)
+            ycyl(bm, BRASS, r * 0.55, j.y - 0.058, j.y + 0.058, x=j.x, z=j.z)
+        tip = joints[3]
+        if sx < 0:  # welder
+            add_cyl(bm, BRASS, 0.010, 0.08, (tip.x + 0.012, tip.y, tip.z - 0.035), (0, -18, 0), segs=12, r2=0.022)
+            add_sphere(bm, AMBER, 0.010, (tip.x + 0.024, tip.y, tip.z - 0.076), segs=10, rings=6)
+        else:  # gripper
+            for d in (-1, 1):
+                sweep(bm, STEEL, [tip, tip + Vector((0, d * 0.035, -0.035)), tip + Vector((0, d * 0.012, -0.085))], [0.012, 0.010, 0.005], 8)
+
+    # Hand tools: vice and mallet left, parts bins and datapad right
+    vx, vy = -0.96, -0.30
+    add_box(bm, IRON, (0.15, 0.20, 0.035), (vx, vy, top + 0.018), bevel=0.008)
+    add_box(bm, CRIMSON, (0.11, 0.12, 0.085), (vx, vy + 0.03, top + 0.075), bevel=0.014)
+    for dy in (-0.075, -0.015):
+        add_box(bm, STEEL, (0.15, 0.028, 0.055), (vx, vy + dy, top + 0.130), bevel=0.005)
+    ycyl(bm, STEEL, 0.013, vy - 0.17, vy - 0.06, x=vx, z=top + 0.078, segs=12)
+    xcyl(bm, BRASS, 0.007, vx - 0.07, vx + 0.07, y=vy - 0.165, z=top + 0.078, segs=8)
+    ycyl(bm, WOOD, 0.013, -0.50, -0.24, x=-0.76, z=top + 0.018, segs=10)
+    xcyl(bm, BRASS, 0.030, -0.815, -0.705, y=-0.235, z=top + 0.031, segs=16)
+    for k in range(3):
+        y = -0.36 + k * 0.17
+        add_box(bm, (CRIMSON, BRONZE, PLATE)[k], (0.21, 0.145, 0.065), (0.99, y, top + 0.033), bevel=0.008)
+        add_box(bm, RUBBER, (0.18, 0.115, 0.006), (0.99, y, top + 0.066), bevel=0.0)
+        for j in range(6):
+            px, qy = 0.93 + (j % 3) * 0.058, y - 0.028 + (j // 3) * 0.056
+            if k == 0:
+                add_cyl(bm, STEEL, 0.018, 0.018, (px, qy, top + 0.075), segs=6)
+            elif k == 1:
+                add_sphere(bm, BRASS, 0.020, (px, qy, top + 0.074), segs=10, rings=6)
+            else:
+                add_cyl(bm, CYAN if j % 2 else AMBER, 0.012, 0.05, (px, qy, top + 0.078), (90, 0, 0), segs=8)
+    add_box(bm, IRON, (0.17, 0.23, 0.020), (0.70, -0.40, top + 0.014), (0, 0, -12), bevel=0.006)
+    add_box(bm, CONSOLE, (0.135, 0.165, 0.004), (0.704, -0.385, top + 0.0255), (0, 0, -12), bevel=0.0)
+    # Back rack: hanging tools and a readout, below the beam
+    add_box(bm, IRON, (1.80, 0.035, 0.34), (0, 0.56, 1.24), bevel=0.010)
+    for z in (1.08, 1.40):
+        add_box(bm, BRASS, (1.82, 0.045, 0.022), (0, 0.56, z), bevel=0.005)
+    add_box(bm, CONSOLE, (0.42, 0.02, 0.24), (0, 0.537, 1.24), bevel=0.004)
+    for k in range(5):
+        for sx in (-1, 1):
+            x, ln = sx * (0.32 + k * 0.11), (0.20, 0.15, 0.22, 0.17, 0.19)[k]
+            add_box(bm, (STEEL, BRASS, STEEL, LEATHER, STEEL)[k], (0.022, 0.014, ln), (x, 0.533, 1.36 - ln / 2), bevel=0.004)
+            if k % 2 == 0:
+                add_torus(bm, STEEL, 0.022, 0.007, (x, 0.533, 1.36 - ln), (90, 0, 0), 14, 6)
+            else:
+                add_box(bm, IRON, (0.060, 0.030, 0.030), (x, 0.533, 1.36), bevel=0.006)
+
+    finish("FabricationWorkbench", bm, mats, "worlds", "mos_vespera", "fabrication_workbench.glb", uv_scale=0.9)
+
+
 # ---------------------------------------------------------------- grappling hook
 
 def grapple_mats(textured=False):
@@ -479,9 +643,11 @@ def build_reel_turbo():
 
 
 if __name__ == "__main__":
-    want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["table", "grapple"]
+    want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["table", "workbench", "grapple"]
     if "table" in want:
         build_mission_table()
+    if "workbench" in want:
+        build_workbench()
     if "grapple" in want:
         for fn in (build_launcher, build_head_claw, build_head_tensile, build_head_mag,
                    build_reel_std, build_reel_quick, build_reel_turbo):
