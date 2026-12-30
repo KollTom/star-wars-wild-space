@@ -1298,6 +1298,19 @@ func set_mounted_vehicle_pose(mounted: bool) -> void:
 		_release_grapple()
 		release_telekinesis()
 		is_blocking = false
+		# A mantle, climb or roll frozen by mounting would resume on exit and drag the hero back to the mount spot.
+		is_mantling = false
+		is_climbing = false
+		is_rolling = false
+		is_sliding = false
+		is_plunging = false
+		is_jetpacking = false
+		climb_state = ClimbState.NONE
+		_climb_weapon_holstered = false
+		set_ship_gravity_frame(null)
+		if health != null:
+			health.invulnerable = (GameSettings != null and GameSettings.dev_mode and GameSettings.dev_god_mode)
+			health.damage_mult = 1.0
 		switch_weapon(WeaponMode.UNARMED)
 		if animator != null:
 			animator.cancel_action_and_override()

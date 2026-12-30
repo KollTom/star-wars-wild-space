@@ -28,6 +28,8 @@ var _popup_layer: Control
 var _hp_bar: ProgressBar
 var _stamina_bar: ProgressBar
 var _fuel_bar: ProgressBar
+var _vehicle_boost_row: HBoxContainer
+var _vehicle_boost_bar: ProgressBar
 var _weapon_label: Label
 var _weapon_state_label: Label
 var _loc_label: Label
@@ -179,6 +181,9 @@ func set_hero(hero: HeroController) -> void:
 			for cid in hero.stats.helmet_chip_toggles.keys():
 				_chip_enabled[str(cid)] = bool(hero.stats.helmet_chip_toggles[cid])
 			_refresh_chip_visibility()
+		# The hero loads its profile before this HUD exists, so replay the state it already announced.
+		hero._emit_ui_state(true)
+		hero._emit_progression_state()
 
 
 func set_location_label(loc_text: String) -> void:
@@ -457,6 +462,23 @@ func _build_ui() -> void:
 	_fuel_bar.modulate.a = 0.0
 	_fuel_bar.visible = false
 	vp_v.add_child(_fuel_bar)
+
+	# Speeder repulsor boost gauge (same read as the ship HUD's boost bar), only while riding
+	_vehicle_boost_row = HBoxContainer.new()
+	_vehicle_boost_row.name = "VehicleBoostRow"
+	_vehicle_boost_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vehicle_boost_row.add_theme_constant_override("separation", 6)
+	_vehicle_boost_row.visible = false
+	var boost_lbl := Label.new()
+	boost_lbl.text = "BOOST"
+	boost_lbl.add_theme_font_size_override("font_size", 10)
+	boost_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_vehicle_boost_row.add_child(boost_lbl)
+	_vehicle_boost_bar = _make_slim_bar(COL_ACCENT, 180.0, 9.0, 100.0)
+	_vehicle_boost_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_vehicle_boost_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_vehicle_boost_row.add_child(_vehicle_boost_bar)
+	vp_v.add_child(_vehicle_boost_row)
 
 	var bot_center := VBoxContainer.new()
 	bot_center.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -2077,6 +2099,11 @@ func _process(delta: float) -> void:
 		_pulse_reveal_timer = maxf(0.0, _pulse_reveal_timer - delta)
 		if _pulse_reveal_timer <= 0.0:
 			_update_chip_overlay_visibility()
+	var ridden: HoverVehicle = (_hero_ref.get_parent() as HoverVehicle) if is_instance_valid(_hero_ref) else null
+	if _vehicle_boost_row.visible != (ridden != null):
+		_vehicle_boost_row.visible = ridden != null
+	if ridden != null and absf(_vehicle_boost_bar.value - ridden.boost_fuel) > 0.05:
+		_vehicle_boost_bar.value = ridden.boost_fuel
 	# Contextual jetpack fuel gauge: fade in only when below 99%
 	var target_a: float = 1.0 if _fuel_ratio_current < 0.99 else 0.0
 	if absf(_fuel_bar.modulate.a - target_a) > 0.001:

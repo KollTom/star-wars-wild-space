@@ -2230,6 +2230,8 @@ func _spawn_hangar_ship(ship_id: String) -> void:
 
 func _on_hero_death_state_changed(is_dead: bool, _t: float, _c: bool) -> void:
 	if is_dead:
+		if _player_mode == "vehicle":
+			_exit_speeder_mode()
 		_force_release_all_ships()
 
 
@@ -4121,6 +4123,9 @@ func _enter_speeder_mode() -> void:
 	if _active_speeder == null or _active_speeder.is_destroyed:
 		return
 	_player_mode = "vehicle"
+	# Leftover aboard-ship state would clamp the hero back into that ship's cabin on exit.
+	_hero_aboard_ship = false
+	_boarded_ship = null
 	_hero.visible = true
 	_hero.set_physics_process(false)
 	_hero.studio_open = false
@@ -4152,6 +4157,7 @@ func _exit_speeder_mode() -> void:
 	_hero.visible = true
 	_hero.set_physics_process(true)
 	_hero.studio_open = false
+	_hero._yaw = speeder_yaw
 	_hero.global_transform = Transform3D(Basis(Vector3.UP, speeder_yaw), speeder_exit)
 	_hero.velocity = Vector3.ZERO
 	if _hero.is_inside_tree():
@@ -4202,7 +4208,8 @@ func _on_speeder_destroyed(_pilot_killed: bool) -> void:
 			_hero.velocity = Vector3(0.0, 5.5, 0.0) + (-_hero.global_basis.z * 3.0)
 	GameEvents.toast_message.emit("Speeder exploded! You were thrown clear — replacing at bay...")
 	get_tree().create_timer(3.0).timeout.connect(func() -> void:
-		if is_instance_valid(self) and _active_speeder != null:
+		# Skip when the player already deployed a new speeder during the delay.
+		if is_instance_valid(self) and _active_speeder != null and _active_speeder.is_destroyed:
 			_active_speeder.load_vehicle_spec(VehicleCatalog.get_spec(_selected_speeder_id))
 			var saved_vr: Dictionary = _get_saved_vehicle_upgrades(_selected_speeder_id)
 			if not saved_vr.is_empty():

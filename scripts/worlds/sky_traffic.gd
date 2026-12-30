@@ -118,11 +118,7 @@ class TrafficShip extends CharacterBody3D:
 			VehicleCrashFX.spawn_impact_vfx(p_n, hit_pos, "catastrophic")
 			VehicleCrashFX.spawn_wreckage_breakup(p_n, global_transform, velocity, Color(0.48, 0.46, 0.44), 0.95)
 		if HolonetNet != null and not HolonetNet.active_hero.is_empty():
-			var st := HeroStats.new()
-			st.load_from_hero_dict(HolonetNet.active_hero)
-			st.grant_xp(65, "space_combat")
-			st.credits += 30
-			HolonetNet.save_hero_progress(st.to_progress_dict())
+			HolonetNet.grant_hero_reward(65, 30, {}, "space_combat")
 			GameEvents.toast_message.emit("%s downed · +65 XP · +30 cr" % display_name)
 		get_tree().create_timer(24.0).timeout.connect(func() -> void:
 			if is_instance_valid(self):

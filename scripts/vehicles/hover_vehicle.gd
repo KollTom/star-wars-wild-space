@@ -8,6 +8,10 @@ extends CharacterBody3D
 signal vehicle_destroyed(pilot_killed: bool)
 signal pilot_impact_damage(amount: float, lethal: bool)
 
+# The mouse only looks around; the camera eases back behind the speeder after this long without mouse input.
+const LOOK_YAW_MAX: float = 2.4
+const LOOK_RECENTER_DELAY: float = 1.4
+
 var vehicle_spec: Dictionary = {}
 var vehicle_id: String = "speeder_74z"
 var hull: float = 110.0
@@ -31,7 +35,8 @@ var _cockpit_cam: Camera3D
 var _thruster_fx: GPUParticles3D
 var _crash_cooldown: float = 0.0
 var _fire_cd: float = 0.0
-var _mouse_dx: float = 0.0
+var _look_yaw: float = 0.0
+var _look_idle_t: float = 0.0
 var _aim_pitch: float = 0.0
 var _yaw_input: float = 0.0
 var _bank_rad: float = 0.0
@@ -99,7 +104,17 @@ func _ready() -> void:
 
 func load_vehicle_spec(spec: Dictionary) -> void:
 	vehicle_spec = spec.duplicate(true)
-	vehicle_id = str(spec.get("id", "speeder_74z"))
+	var next_id: String = str(spec.get("id", "speeder_74z"))
+	if next_id != vehicle_id:
+		_applied_upgrades = {}
+		upgrade_speed_mult = 1.0
+		upgrade_damage_mult = 1.0
+		has_weapon = false
+	vehicle_id = next_id
+	var old_fire := find_child("VehicleFirePlume", true, false)
+	if old_fire != null:
+		old_fire.get_parent().remove_child(old_fire)
+		old_fire.queue_free()
 	max_hull = float(spec.get("hull", 110.0))
 	hull = max_hull
 	is_destroyed = false
@@ -279,17 +294,18 @@ func enter_vehicle() -> void:
 		return
 	pilot_active = true
 	controls_locked = false
-	_mouse_dx = 0.0
+	_look_yaw = 0.0
 	_aim_pitch = 0.0
 	collision_layer = 1 << 1
 	sync_camera_preference()
 	GameSettings.capture_mouse_if_focused()
-	GameEvents.toast_message.emit("%s online — W/S gas & brake · A/D steer · Shift boost · F exit" % str(vehicle_spec.get("name", "Speeder")))
+	GameEvents.toast_message.emit("%s online — W/S gas & brake · A/D steer · Mouse look · %s boost · %s exit" % [str(vehicle_spec.get("name", "Speeder")), InputPromptHelper.key_label(&"sprint", "Shift"), InputPromptHelper.key_label(&"force_push", "F")])
 
 
 func exit_vehicle() -> Vector3:
 	pilot_active = false
 	controls_locked = false
+	_look_yaw = 0.0
 	_aim_pitch = 0.0
 	collision_layer = 1 << 0
 	if _cockpit_cam != null:
@@ -325,8 +341,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
-		_mouse_dx += mm.screen_relative.x
 		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
+		_look_yaw = clampf(_look_yaw - mm.screen_relative.x * 0.0028 * g_sens, -LOOK_YAW_MAX, LOOK_YAW_MAX)
+		_look_idle_t = 0.0
 		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
 		_aim_pitch = clampf(_aim_pitch - mm.screen_relative.y * 0.0026 * g_sens * inv_y, deg_to_rad(-38.0), deg_to_rad(52.0))
 	elif event.is_action_pressed("camera_toggle"):
@@ -458,11 +475,11 @@ func _physics_process(delta: float) -> void:
 	if pilot_active and not controls_locked:
 		var fwd_in: float = Input.get_axis("move_back", "move_forward")
 		var turn_in: float = Input.get_axis("move_right", "move_left") * 1.15
-		var mdx: float = _mouse_dx
-		_mouse_dx = 0.0
-		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
 		var turn_rate: float = float(vehicle_spec.get("turn_rate", 2.4))
-		rotation.y += turn_in * turn_rate * delta - mdx * 0.0028 * g_sens
+		rotation.y += turn_in * turn_rate * delta
+		_look_idle_t += delta
+		if _look_idle_t > LOOK_RECENTER_DELAY and Vector2(velocity.x, velocity.z).length() > 3.0:
+			_look_yaw = lerpf(_look_yaw, 0.0, 1.0 - exp(-3.0 * delta))
 
 		boosting = Input.is_action_pressed("sprint") and boost_fuel > 4.0 and fwd_in > 0.0
 		if boosting:
@@ -497,12 +514,12 @@ func _physics_process(delta: float) -> void:
 		_thruster_fx.emitting = pilot_active and (Vector2(velocity.x, velocity.z).length() > 3.5 or boosting)
 
 	if _cockpit_cam != null and pilot_active:
-		_cockpit_cam.rotation = Vector3(_aim_pitch, 0.0, 0.0)
+		_cockpit_cam.rotation = Vector3(_aim_pitch, _look_yaw, 0.0)
 	if _chase_cam != null and pilot_active:
 		var chase_h: float = float(vehicle_spec.get("chase_height", 2.35))
 		var chase_d: float = float(vehicle_spec.get("chase_dist", 6.4))
-		_chase_cam.position = Vector3(0.0, chase_h - sin(_aim_pitch) * chase_d * 0.48, cos(_aim_pitch) * chase_d)
-		_chase_cam.rotation = Vector3(_aim_pitch, 0.0, 0.0)
+		_chase_cam.position = Vector3(0.0, chase_h - sin(_aim_pitch) * chase_d * 0.48, cos(_aim_pitch) * chase_d).rotated(Vector3.UP, _look_yaw)
+		_chase_cam.rotation = Vector3(_aim_pitch, _look_yaw, 0.0)
 		_chase_cam.fov = lerpf(_chase_cam.fov, 86.0 if boosting else 72.0, 1.0 - exp(-6.0 * delta))
 		_chase_cam.h_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16
 		_chase_cam.v_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16

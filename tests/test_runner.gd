@@ -126,6 +126,8 @@ func run_all() -> void:
 		"test_m72_ownership_loaners_vendors_and_force_trials",
 		"test_m73_cutscene_missions_npcs_and_manual",
 		"test_m74_unified_space_slicing_and_encounters",
+		"test_space_rewards_survive_commit_and_hud_shows_spawn_weapon",
+		"test_speeder_respawn_steering_and_boost_bar",
 		"test_playtest_polish_pass",
 	]:
 		var res: Variant = await call(t)
@@ -4883,5 +4885,96 @@ func test_playtest_polish_pass() -> bool:
 	return true
 
 
+func test_space_rewards_survive_commit_and_hud_shows_spawn_weapon() -> bool:
+	var net := root.get_node("HolonetNet")
+	var prev_hero: Dictionary = net.get("active_hero")
+	var profile := {"hero_id": "h_space_reward", "archetype": "Frontier Hunter", "credits": 120, "level": 1, "xp": 0,
+		"attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 2, "cha": 3}}
+
+	# No live hero (orbit_arena): the reward goes straight to the save
+	net.set("active_hero", profile.duplicate(true))
+	net.call("grant_hero_reward", 10, 40, {}, "space_combat", "fighters_destroyed")
+	assert_eq(int(net.get("active_hero")["credits"]), 160, "Space reward reaches the save without a live hero")
+
+	# Live hero: the reward must survive the hero's next commit
+	net.set("active_hero", profile.duplicate(true))
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate()
+	hero.add_to_group("player")
+	root.add_child(hero)
+	await process_frame
+	hero.call("apply_hero_profile", net.get("active_hero"))
+	net.call("grant_hero_reward", 10, 40, {}, "space_combat", "fighters_destroyed")
+	hero.call("commit_hero_progress")
+	var saved: Dictionary = net.get("active_hero")
+	assert_eq(int(saved["credits"]), 160, "Space credits survive the next hero commit")
+	assert_eq(int(saved["xp"]), 10, "Space XP survives the next hero commit")
+	assert_eq(int(saved["force_trials"]["fighters_destroyed"]), 1, "Fighter kill counts once toward Force Trials")
+
+	# A HUD created after the hero shows the weapon it actually spawned with
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate()
+	root.add_child(hud)
+	await process_frame
+	hud.call("set_hero", hero)
+	assert_eq(str(hud.get("_weapon_label").text), "Unarmed", "HUD shows the spawn weapon, not the lightsaber default")
+
+	hud.queue_free()
+	hero.queue_free()
+	net.set("active_hero", prev_hero)
+	await process_frame
+	return true
 
 
+func test_speeder_respawn_steering_and_boost_bar() -> bool:
+	var hv := (load("res://scripts/vehicles/hover_vehicle.gd") as GDScript).new() as CharacterBody3D
+	root.add_child(hv)
+	await process_frame
+	var spec: Dictionary = (load("res://scripts/vehicles/vehicle_catalog.gd") as GDScript).call("get_spec", "speeder_74z")
+
+	# A destroyed speeder comes back without its old fire
+	var plume := Node3D.new()
+	plume.name = "VehicleFirePlume"
+	hv.add_child(plume)
+	hv.set("is_destroyed", true)
+	hv.set("hull", 0.0)
+	hv.set("boost_fuel", 3.0)
+	hv.call("load_vehicle_spec", spec)
+	assert_true(hv.find_child("VehicleFirePlume", true, false) == null, "Respawned speeder is not on fire")
+	assert_eq(float(hv.get("hull")), float(spec["hull"]), "Respawned speeder has full hull")
+	assert_eq(float(hv.get("boost_fuel")), 100.0, "Respawned speeder has full boost")
+
+	# Looking around does not steer; A/D does
+	hv.set("pilot_active", true)
+	hv.set("_look_yaw", 1.2)
+	var yaw0: float = hv.rotation.y
+	hv.call("_physics_process", 1.0 / 60.0)
+	assert_true(absf(hv.rotation.y - yaw0) < 0.0001, "Look direction does not steer the speeder")
+	Input.action_press("move_left")
+	for _i in 6:
+		hv.call("_physics_process", 1.0 / 60.0)
+	Input.action_release("move_left")
+	assert_true(hv.rotation.y > yaw0 + 0.05, "A steers the speeder left")
+
+	# Boost bar follows the ridden speeder and hides on foot
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	var hud := (load("res://scenes/ui/hud.tscn") as PackedScene).instantiate()
+	root.add_child(hud)
+	await process_frame
+	hud.call("set_hero", hero)
+	await process_frame
+	assert_true(not hud.get("_vehicle_boost_row").visible, "Boost bar hidden on foot")
+	hero.set("is_mantling", true)
+	hero.call("set_mounted_vehicle_pose", true)
+	assert_true(not bool(hero.get("is_mantling")), "Mounting clears a half-finished mantle")
+	hv.call("attach_rider", hero)
+	hv.set("pilot_active", false)
+	hv.set("boost_fuel", 40.0)
+	await process_frame
+	await process_frame
+	assert_true(hud.get("_vehicle_boost_row").visible, "Boost bar shows while riding")
+	assert_true(absf(float(hud.get("_vehicle_boost_bar").value) - 40.0) < 3.0, "Boost bar shows remaining boost")
+
+	hud.queue_free()
+	hv.queue_free()
+	await process_frame
+	return true
