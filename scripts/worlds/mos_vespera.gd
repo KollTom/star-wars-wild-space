@@ -2875,7 +2875,7 @@ func _process(delta: float) -> void:
 	if _hero == null or _active_ship == null:
 		return
 	if _heat_sys != null and _heat_sys.heat_pips > 0:
-		_heat_sys.tick(delta, false)
+		_heat_sys.tick(delta)
 
 	# Seamless atmosphere <-> space sky & fog blending with hysteresis so players never flicker between orbit & surface!
 	var fly_ship: SixDofShip = _controlled_ship if (_controlled_ship != null and is_instance_valid(_controlled_ship)) else _active_ship
@@ -4266,7 +4266,7 @@ func _on_enemy_defeated(role_tag: String, planet_id: String, _wpos: Vector3) -> 
 			_hero.stats.active_bounty = res["bounty"]
 			_hero.commit_hero_progress()
 	if _heat_sys != null and role_tag == "imperial" and _hero != null:
-		_heat_sys.add_heat(25.0, "Imperial trooper eliminated", _hero.global_position)
+		_heat_sys.add_heat(10.0, "Imperial trooper eliminated", _hero.global_position)
 	if role_tag == "boss" and _hero != null and _hero.stats != null:
 		_hero.stats.record_force_trial("bosses_defeated", 1)
 		_hero.commit_hero_progress()

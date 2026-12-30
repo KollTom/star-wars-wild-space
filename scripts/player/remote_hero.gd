@@ -113,7 +113,7 @@ func apply_appearance(appearance_raw: Variant, new_kyber_id: String = "") -> voi
 func play_remote_combat(action_name: StringName) -> void:
 	if _animator != null:
 		var heavy: bool = action_name == &"saber_swing_3"
-		_animator.play_action_oneshot(action_name, heavy, 0.03, 0.14)
+		_animator.play_action_oneshot(action_name, heavy, 0.03, 0.14, HeroController.FORCE_PUSH_ANIM_SPEED if action_name == &"force_push" else 1.0)
 
 
 func _process(delta: float) -> void:

@@ -1695,6 +1695,10 @@ func fire_blaster() -> void:
 	add_trauma(0.14)
 
 
+const FORCE_PUSH_ANIM_SPEED: float = 2.6
+const FORCE_PUSH_REACH_TIME: float = 0.38  # when the "force_push" clip has the arm stretched out
+
+
 func trigger_force_push() -> void:
 	if not has_force_access():
 		GameEvents.toast_message.emit("Force Push requires Force sensitivity")
@@ -1708,7 +1712,14 @@ func trigger_force_push() -> void:
 	_force_cooldown = 1.15
 	spend_stamina(20.0)
 	if animator != null:
-		animator.play_action_oneshot(&"force_push", false, 0.04, 0.16)
+		animator.play_action_oneshot(&"force_push", false, 0.04, 0.16, FORCE_PUSH_ANIM_SPEED)
+	get_tree().create_timer(FORCE_PUSH_REACH_TIME / FORCE_PUSH_ANIM_SPEED, false).timeout.connect(_release_force_push)
+
+
+# The push itself, when the hand is fully stretched out
+func _release_force_push() -> void:
+	if is_downed or not is_inside_tree():
+		return
 	AudioDirector.play_sfx("force_push", 0.0, 0.04)
 	add_trauma(0.32)
 	if HolonetNet.is_online_coop():

@@ -130,6 +130,7 @@ func run_all() -> void:
 		"test_speeder_respawn_steering_and_boost_bar",
 		"test_map_mission_panel_galaxy_button_and_wheel_key",
 		"test_saber_slot_food_and_slower_progression",
+		"test_enemies_move_hunt_and_land_by_skiff",
 		"test_playtest_polish_pass",
 	]:
 		var res: Variant = await call(t)
@@ -1201,7 +1202,10 @@ func test_grid_builder_snap_place_dismantle_and_persist() -> bool:
 func test_imperial_heat_bounty_and_resource_economy() -> bool:
 	var heat := (load("res://scripts/worlds/imperial_heat_system.gd") as GDScript).new() as Node
 	root.add_child(heat)
-	assert_eq(int(heat.call("add_heat", 30.0, "test", Vector3.ZERO)), 2, "30 heat raises to 2/5 pips")
+	assert_eq(int(heat.call("add_heat", 10.0, "test", Vector3.ZERO)), 1, "first trooper raises heat to 1/5")
+	assert_eq(int(heat.call("add_heat", 20.0, "test", Vector3.ZERO)), 1, "two more troopers keep it at 1/5")
+	assert_eq(int(heat.call("add_heat", 10.0, "test", Vector3.ZERO)), 2, "the fourth raises it to 2/5")
+	assert_eq(int(heat.call("add_heat", 120.0, "test", Vector3.ZERO)), 4, "sixteen troopers are not enough for full heat")
 	assert_eq(int(heat.call("add_heat", 120.0, "test", Vector3.ZERO)), 5, "heat clamps at 5/5 pips")
 	heat.call("clear_heat", "relay")
 	assert_eq(int(heat.get("heat_pips")), 0, "relay clears Imperial Heat to 0")
@@ -5135,5 +5139,91 @@ func test_saber_slot_food_and_slower_progression() -> bool:
 
 	bv.queue_free()
 	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_enemies_move_hunt_and_land_by_skiff() -> bool:
+	var arena := Node3D.new()
+	root.add_child(arena)
+	var floor_sb := StaticBody3D.new()
+	var floor_cs := CollisionShape3D.new()
+	floor_cs.shape = WorldBoundaryShape3D.new()
+	floor_sb.add_child(floor_cs)
+	arena.add_child(floor_sb)
+	# A long wall between them: the enemy has to walk around it
+	var wall := StaticBody3D.new()
+	var wall_cs := CollisionShape3D.new()
+	var wall_box := BoxShape3D.new()
+	wall_box.size = Vector3(10.0, 4.0, 0.6)
+	wall_cs.shape = wall_box
+	wall.add_child(wall_cs)
+	arena.add_child(wall)
+	wall.position = Vector3(0.0, 2.0, -14.0)
+	var player := CharacterBody3D.new()
+	player.add_to_group("player")
+	arena.add_child(player)
+	var npc_ps := load("res://scenes/npcs/frontier_npc.tscn") as PackedScene
+	var foe := npc_ps.instantiate() as CharacterBody3D
+	foe.set("role", 4)
+	foe.set("hunter", true)
+	foe.position = Vector3(0.0, 0.1, -34.0)
+	arena.add_child(foe)
+	var guard := npc_ps.instantiate() as CharacterBody3D
+	guard.set("role", 4)
+	guard.position = Vector3(200.0, 0.1, 0.0)
+	arena.add_child(guard)
+	await physics_frame
+	assert_true((foe.get("anim_player") as AnimationPlayer).has_animation("walk_aim"), "Enemies can aim while walking")
+	var step: float = 1.0 / 30.0
+	var saw: bool = false
+	var strafed: float = 0.0
+	for i in 420:
+		# Moves the body by hand, so the test does not depend on how fast the machine runs
+		foe.call("_physics_process", step)
+		saw = saw or bool(foe.get("brain").get("sees_target"))
+		if saw and foe.velocity.length() > 1.0:
+			strafed += step
+		if i % 20 == 0:
+			await physics_frame
+	var gap: float = foe.global_position.distance_to(player.global_position)
+	assert_true(saw, "Hunter finds its way around a wall and sees the hero")
+	assert_true(gap > 3.0 and gap < 26.0, "Hunter closes in but keeps shooting distance (%.1f m)" % gap)
+	assert_true(strafed > 1.0, "Enemy keeps moving while it fights")
+
+	# A guard hit from out of sight goes looking
+	guard.global_position = Vector3(60.0, 0.1, 0.0)
+	guard.get_node("HealthComponent").call("take_damage", 5.0, false, Vector3.ZERO, "blaster")
+	assert_true(bool(guard.get("brain").call("is_alerted")), "Shot guard is alerted")
+
+	# Reinforcements: far away, then towards the hero; skiff drops everyone and flies off
+	for b in get_nodes_in_group("combat_enemies"):
+		b.queue_free()
+	await process_frame
+	var heat := (load("res://scripts/worlds/imperial_heat_system.gd") as GDScript).new() as Node
+	arena.add_child(heat)
+	heat.set("spawn_parent", arena)
+	heat.call("add_heat", 10.0, "", Vector3.ZERO)
+	var patrol: Array = heat.get("spawned_units")
+	assert_eq(patrol.size(), 2, "First pip sends a patrol of two")
+	assert_true((patrol[0] as Node3D).global_position.length() > 45.0, "Patrol spawns well away from the hero")
+	heat.call("clear_heat", "")
+	await process_frame
+	heat.call("_spawn_skiff", 6, 3, Vector3.ZERO)
+	var units: Array = (heat.get("spawned_units") as Array).duplicate()
+	var skiff: Node3D = units.pop_back()
+	assert_true(skiff.global_position.length() > 90.0, "Skiff comes in from far away")
+	for i in 900:
+		if not is_instance_valid(skiff) or skiff.is_queued_for_deletion():
+			break
+		skiff.call("_process", step)
+	assert_true(skiff.is_queued_for_deletion(), "Skiff leaves again")
+	var landed: int = 0
+	for u in units:
+		if (u as Node).get_parent() == arena and (u as Node).can_process() and (u as Node3D).global_position.length() > 25.0:
+			landed += 1
+	assert_eq(landed, 6, "All six troopers got off at a distance")
+	assert_true(int(heat.get("heat_pips")) == 0, "Skiff itself adds no heat")
+	arena.queue_free()
 	await process_frame
 	return true
