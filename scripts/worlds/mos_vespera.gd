@@ -832,7 +832,29 @@ func _build_capital_fleet_dock(pad_mat: Material) -> void:
 	_booth_nodes["capital_terminal"] = term
 
 	# Wide gentle connecting ramp from Mos Vespera eastern dune trail onto the drydock apron
-	_add_solid_box(Vector3(44.0, 0.9, 12.0), Vector3(-128.0, -2.2, -14.0), pad_mat, Vector3(0.0, 0.0, 5.8), false, dock)
+	# Runs from the apron's west edge down until it disappears in the sand, never steeper than 1:5
+	const RAMP_Z: float = -14.0
+	var run: float = 10.0
+	var drop: float = 0.0
+	while run < 90.0:
+		var low: float = INF
+		for side_z in [-6.0, 0.0, 6.0]:
+			low = minf(low, KessaraTerrainBuilder.sample_height(CAPITAL_DOCK_POS.x - 110.0 - run, CAPITAL_DOCK_POS.z + RAMP_Z + side_z))
+		drop = deck_y - low + 0.6
+		if drop <= run * 0.2:
+			break
+		run += 2.0
+	var slope: float = atan2(drop, run)
+	var ramp_mid := Vector3(-110.0 - run * 0.5, -drop * 0.5, RAMP_Z) - Vector3(-sin(slope), cos(slope), 0.0) * 0.45
+	var ramp: StaticBody3D = _add_solid_box(Vector3(Vector2(run, drop).length(), 0.9, 12.0), ramp_mid, pad_mat, Vector3(0.0, 0.0, rad_to_deg(slope)), false, dock)
+	ramp.name = "BoardingRamp"
+	var foreman := NPC_SCENE.instantiate() as FrontierNPC
+	foreman.role = FrontierNPC.Role.CANTINA_PATRON
+	foreman.visual_variant = "merchant"
+	foreman.display_name = "Drydock Foreman"
+	foreman.position = Vector3(-84.0, 0.1, -35.0)
+	foreman.rotation_degrees.y = 60.0
+	dock.add_child(foreman)
 	for gi in dock.find_children("*", "GeometryInstance3D", true, false):
 		(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

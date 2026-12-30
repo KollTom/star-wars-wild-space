@@ -52,6 +52,7 @@ var _anim_paused_far: bool = false
 
 func _ready() -> void:
 	_home_local = position
+	NpcDialogue.apply_to(self)
 	floor_snap_length = 0.25
 	add_to_group("force_pushable")
 

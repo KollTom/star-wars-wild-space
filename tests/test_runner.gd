@@ -131,6 +131,7 @@ func run_all() -> void:
 		"test_map_mission_panel_galaxy_button_and_wheel_key",
 		"test_saber_slot_food_and_slower_progression",
 		"test_enemies_move_hunt_and_land_by_skiff",
+		"test_drydock_ramp_relay_console_and_kessara_dialogue",
 		"test_playtest_polish_pass",
 	]:
 		var res: Variant = await call(t)
@@ -5225,5 +5226,44 @@ func test_enemies_move_hunt_and_land_by_skiff() -> bool:
 	assert_eq(landed, 6, "All six troopers got off at a distance")
 	assert_true(int(heat.get("heat_pips")) == 0, "Skiff itself adds no heat")
 	arena.queue_free()
+	await process_frame
+	return true
+
+
+func test_drydock_ramp_relay_console_and_kessara_dialogue() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await physics_frame
+	await physics_frame
+	var ramp := mv.find_child("BoardingRamp", true, false) as StaticBody3D
+	var half: float = ((ramp.get_child(0) as CollisionShape3D).shape as BoxShape3D).size.x * 0.5
+	var top: Vector3 = ramp.to_global(Vector3(half, 0.45, 0.0))
+	var foot: Vector3 = ramp.to_global(Vector3(-half, 0.45, 0.0))
+	var dock_y: float = (ramp.get_parent() as Node3D).global_position.y
+	assert_true(absf(top.y - dock_y) < 0.05, "Ramp meets the drydock deck")
+	assert_true(rad_to_deg(ramp.rotation.z) < 15.0, "Ramp is gentle enough to walk")
+	# Walk a line from the sand onto the deck: no step higher than a stride, no gap
+	var space := mv.get_world_3d().direct_space_state
+	var prev_y: float = INF
+	var worst: float = 0.0
+	for i in 81:
+		var x: float = lerpf(foot.x - 6.0, top.x + 6.0, float(i) / 80.0)
+		var hit: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, dock_y + 20.0, foot.z), Vector3(x, dock_y - 40.0, foot.z), 1))
+		if hit.is_empty():
+			worst = INF
+			break
+		if prev_y != INF:
+			worst = maxf(worst, absf((hit["position"] as Vector3).y - prev_y))
+		prev_y = (hit["position"] as Vector3).y
+	assert_true(worst < 0.35, "Ramp touches the ground and the deck without a step (%.2f m)" % worst)
+
+	assert_true(mv.find_child("ImperialRelayConsole", true, false) != null, "Heat console has its own design")
+	var talkers: Dictionary = {}
+	for n in mv.find_children("*", "CharacterBody3D", true, false):
+		if n.get("can_talk") == true and (n as Node3D).global_position.length() > 100.0 and (n.get("dialogue_lines") as PackedStringArray).size() >= 2:
+			talkers[str(n.get("display_name"))] = true
+	for who in ["Moisture Farmer", "Oasis Pathfinder", "Sanctuary Hermit", "Stranded Salvager", "Imperial Deserter", "Dune Smuggler", "Windsteppe Ranger", "Drydock Foreman"]:
+		assert_true(talkers.has(who), "%s has something to say" % who)
+	mv.queue_free()
 	await process_frame
 	return true
