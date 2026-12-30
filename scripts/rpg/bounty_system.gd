@@ -91,6 +91,8 @@ func abandon_bounty() -> void:
 func record_kill(role_tag: String, planet_id: String) -> Dictionary:
 	if active_bounty.is_empty():
 		return {"progressed": false, "completed": false, "reward": {}, "bounty": {}}
+	if role_tag == "tie_fighter":
+		role_tag = "tie"
 	var req_role: String = str(active_bounty.get("target_role", ""))
 	var req_planet: String = str(active_bounty.get("planet", ""))
 	var role_match: bool = (req_role == role_tag) or (req_role == "raider" and role_tag == "turret")

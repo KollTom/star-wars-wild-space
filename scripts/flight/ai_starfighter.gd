@@ -122,6 +122,7 @@ func _explode() -> void:
 		if p_n != null:
 			VehicleCrashFX.spawn_impact_vfx(p_n, global_position, "catastrophic")
 			VehicleCrashFX.spawn_wreckage_breakup(p_n, global_transform, velocity, Color(0.26, 0.28, 0.32), 0.85)
+	GameEvents.enemy_defeated.emit("tie_fighter", "space", global_position)
 	destroyed.emit(self)
 
 	# Track Force Trial fighters_destroyed + grant XP & credits to active hero save
