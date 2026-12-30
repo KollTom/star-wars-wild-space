@@ -159,7 +159,7 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 
 	var resolved_attrs: Dictionary = HeroStats.default_attributes()
 	if not attributes.is_empty():
-		var val_res: Dictionary = HeroStats.validate_attributes(attributes)
+		var val_res: Dictionary = HeroStats.validate_attributes(attributes, archetype)
 		if not bool(val_res["ok"]):
 			return {"ok": false, "error": str(val_res["error"])}
 		resolved_attrs = val_res["attributes"]
@@ -225,10 +225,10 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"seen_intro_cutscene": false,
 		"slicer_spikes": 0,
 		"equipped_grenade": {},
-		"grenade_count": 3,
+		"grenade_count": 0,
 		"helmet_chip_toggles": {},
 		"companion_droid_template": "bd7_unit",
-		"weapon_mode": -1,
+		"weapon_mode": 2,
 		"active_blaster_slot": 0,
 		"blueprints": [],
 		"modular_loadouts": {},

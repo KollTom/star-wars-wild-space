@@ -42,7 +42,6 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Ship & UI","action": "galaxy_map",      "label": "Galaxy / Surface map"},
 	{"group": "Ship & UI","action": "inventory",       "label": "Inventory"},
 	{"group": "Ship & UI","action": "character_sheet", "label": "Character sheet"},
-	{"group": "Ship & UI","action": "build_mode",      "label": "Base build mode"},
 	{"group": "Ship & UI","action": "power_wep",       "label": "Ship power: Weapons"},
 	{"group": "Ship & UI","action": "power_eng",       "label": "Ship power: Engines"},
 	{"group": "Ship & UI","action": "power_shd",       "label": "Ship power: Shields"},

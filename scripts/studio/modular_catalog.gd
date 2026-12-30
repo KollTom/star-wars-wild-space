@@ -769,25 +769,56 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 					root.add_child(b_inst)
 					return root
 	elif category == "special":
+		var brass := StandardMaterial3D.new()
+		brass.albedo_color = Color(0.82, 0.64, 0.30)
+		brass.metallic = 0.80
+		brass.roughness = 0.32
+		# Ergonomic pistol grip housing
+		var grip := MeshInstance3D.new()
+		var gm := BoxMesh.new()
+		gm.size = Vector3(0.038, 0.14, 0.056)
+		grip.mesh = gm; grip.position = Vector3(0.0, -0.08, 0.06); grip.rotation_degrees = Vector3(-18, 0, 0); grip.material_override = dark
+		root.add_child(grip)
+		# Main ribbed ascension barrel
 		var body := MeshInstance3D.new()
 		var bcyl := CylinderMesh.new()
-		bcyl.top_radius = 0.045; bcyl.bottom_radius = 0.055; bcyl.height = 0.24; bcyl.radial_segments = 14
-		body.mesh = bcyl; body.rotation_degrees = Vector3(90, 0, 0); body.material_override = dark
+		bcyl.top_radius = 0.038; bcyl.bottom_radius = 0.048; bcyl.height = 0.28; bcyl.radial_segments = 16
+		body.mesh = bcyl; body.rotation_degrees = Vector3(90, 0, 0); body.material_override = metal
 		root.add_child(body)
+		# Brass emitter collar & glowing cyan lock ring
+		var collar := MeshInstance3D.new()
+		var ccyl := CylinderMesh.new()
+		ccyl.top_radius = 0.052; ccyl.bottom_radius = 0.052; ccyl.height = 0.055; ccyl.radial_segments = 16
+		collar.mesh = ccyl; collar.rotation_degrees = Vector3(90, 0, 0); collar.position = Vector3(0.0, 0.0, -0.13); collar.material_override = brass
+		root.add_child(collar)
+		var lock_ring := MeshInstance3D.new()
+		var ltor := TorusMesh.new()
+		ltor.inner_radius = 0.038; ltor.outer_radius = 0.052
+		lock_ring.mesh = ltor; lock_ring.rotation_degrees = Vector3(90, 0, 0); lock_ring.position = Vector3(0.0, 0.0, 0.10); lock_ring.material_override = glow
+		root.add_child(lock_ring)
+		# Side cable spool drum
 		var spool := MeshInstance3D.new()
 		var scyl := CylinderMesh.new()
-		scyl.top_radius = 0.068; scyl.bottom_radius = 0.068; scyl.height = 0.08; scyl.radial_segments = 16
-		spool.mesh = scyl; spool.rotation_degrees = Vector3(0, 0, 90); spool.position = Vector3(0.03, 0.0, 0.02); spool.material_override = metal
+		scyl.top_radius = 0.064; scyl.bottom_radius = 0.064; scyl.height = 0.075; scyl.radial_segments = 16
+		spool.mesh = scyl; spool.rotation_degrees = Vector3(0, 0, 90); spool.position = Vector3(0.048, -0.01, 0.02); spool.material_override = dark
 		root.add_child(spool)
-		for ang_d in [0.0, 120.0, 240.0]:
+		# 4-prong articulated grapple claw with brass barbed tips
+		for ang_d in [45.0, 135.0, 225.0, 315.0]:
+			var ar: float = deg_to_rad(ang_d)
 			var prong := MeshInstance3D.new()
 			var pm := BoxMesh.new()
-			pm.size = Vector3(0.018, 0.022, 0.14)
+			pm.size = Vector3(0.016, 0.022, 0.16)
 			prong.mesh = pm; prong.material_override = metal
-			var ar: float = deg_to_rad(ang_d)
-			prong.position = Vector3(cos(ar) * 0.052, sin(ar) * 0.052, -0.15)
-			prong.rotation_degrees = Vector3(sin(ar) * 18.0, cos(ar) * -18.0, 0.0)
+			prong.position = Vector3(cos(ar) * 0.068, sin(ar) * 0.068, -0.19)
+			prong.rotation = Vector3(-0.46 * sin(ar), 0.46 * cos(ar), ar)
 			root.add_child(prong)
+			var barb := MeshInstance3D.new()
+			var bm_t := BoxMesh.new()
+			bm_t.size = Vector3(0.014, 0.018, 0.06)
+			barb.mesh = bm_t; barb.material_override = brass
+			barb.position = Vector3(cos(ar) * 0.098, sin(ar) * 0.098, -0.26)
+			barb.rotation = Vector3(0.5 * sin(ar), -0.5 * cos(ar), ar)
+			root.add_child(barb)
 		return root
 	elif category == "grenade":
 		var sm := SphereMesh.new()

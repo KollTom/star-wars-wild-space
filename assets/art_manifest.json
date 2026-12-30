@@ -460,6 +460,42 @@
       "source": "gemini_nano_banana_i2i_from_virelia_ortho_guide",
       "license": "project_generated",
       "type": "surface_map_1to1"
+    },
+    "assets/textures/ui/missions/*": {
+      "source": "gemini_nano_banana_ai_generated + painterly_repo_vista_composites",
+      "license": "project_generated",
+      "type": "mission_dossier_art",
+      "assets": [
+        "parchment_dossier_bg.png",
+        "card_kessara_dust.png",
+        "card_kyber_shrine.png",
+        "card_canyon_speeder.png",
+        "card_first_ship.png",
+        "card_smuggler_freighter.png",
+        "card_ignis_forge.png",
+        "card_virelia_sanctuary.png",
+        "card_capital_heist.png",
+        "card_darth_vader.png",
+        "card_death_star.png",
+        "card_frontier_ops.png"
+      ]
+    },
+    "assets/textures/ui/manual/*": {
+      "source": "project_generated_tactical_plates_over_mission_art",
+      "license": "project_generated",
+      "type": "field_manual_illustrations",
+      "assets": [
+        "manual_movement.png",
+        "manual_combat.png",
+        "manual_materials.png",
+        "manual_studio.png",
+        "manual_force.png",
+        "manual_flight.png",
+        "manual_slicing.png",
+        "manual_worlds.png",
+        "manual_vader.png",
+        "manual_death_star.png"
+      ]
     }
   }
 }

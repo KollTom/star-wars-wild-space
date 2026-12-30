@@ -100,7 +100,7 @@ func _build_ui() -> void:
 	v.add_child(_footer_lbl)
 
 
-static func build_unlock_bullets(new_level: int, unspent_points: int, has_force: bool, eng_level: int) -> PackedStringArray:
+static func build_unlock_bullets(new_level: int, unspent_points: int, has_force: bool, eng_level: int, new_manual_pages: PackedStringArray = PackedStringArray()) -> PackedStringArray:
 	var out := PackedStringArray()
 	var sheet_key: String = InputPromptHelper.bracket(&"character_sheet", "Tab")
 	var pts_lbl: String = "+%d Attribute Points available (%s Character Sheet)" % [maxi(2, unspent_points), sheet_key]
@@ -113,12 +113,15 @@ static func build_unlock_bullets(new_level: int, unspent_points: int, has_force:
 		out.append("Engineering Tier %d — keep leveling to unlock higher Studio mods" % maxi(1, eng_level))
 	if has_force:
 		out.append("Force Mastery capacity raised for Level %d" % new_level)
-	if new_level in [2, 4, 6, 8]:
+	if not new_manual_pages.is_empty():
+		for mp in new_manual_pages:
+			out.append("Field Manual unlocked: %s" % str(mp))
+	elif new_level in [2, 4, 6, 8]:
 		out.append("Check your Frontier Field Manual for newly recorded guidance")
 	return out
 
 
-func show_level_up(old_level: int, new_level: int, unspent_points: int, has_force: bool, eng_level: int) -> void:
+func show_level_up(old_level: int, new_level: int, unspent_points: int, has_force: bool, eng_level: int, new_manual_pages: PackedStringArray = PackedStringArray()) -> void:
 	if _card == null:
 		return
 	if _tw != null and _tw.is_valid():
@@ -128,7 +131,7 @@ func show_level_up(old_level: int, new_level: int, unspent_points: int, has_forc
 	_footer_lbl.text = "Press %s or click to dismiss" % InputPromptHelper.key_label(&"jump", "Space")
 	for ch in _bullets_box.get_children():
 		ch.queue_free()
-	for line in build_unlock_bullets(new_level, unspent_points, has_force, eng_level):
+	for line in build_unlock_bullets(new_level, unspent_points, has_force, eng_level, new_manual_pages):
 		var lbl := Label.new()
 		lbl.text = "◆  " + line
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

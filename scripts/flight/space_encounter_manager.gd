@@ -203,18 +203,27 @@ func _on_escort_destroyed(enc_id: String) -> void:
 	for enc in _active_encounters:
 		if str(enc.get("id", "")) != enc_id or bool(enc.get("resolved", false)):
 			continue
+		var root_n := enc.get("root", null) as Node3D
+		var evt_pos: Vector3 = root_n.global_position if (root_n != null and is_instance_valid(root_n)) else Vector3.ZERO
+		GameEvents.enemy_defeated.emit("tie_fighter", "space", evt_pos)
 		enc["remaining_escorts"] = maxi(0, int(enc.get("remaining_escorts", 1)) - 1)
 		if int(enc["remaining_escorts"]) <= 0:
 			enc["resolved"] = true
 			var rew: Dictionary = enc.get("reward", {})
-			if HolonetNet != null and not HolonetNet.active_hero.is_empty():
+			var xp_amt: int = int(rew.get("xp", 120))
+			var cr_amt: int = int(rew.get("credits", 200))
+			var res_d: Dictionary = rew.get("resources", {}) if rew.get("resources", {}) is Dictionary else {}
+			var player: Node = get_tree().get_first_node_in_group("player") if get_tree() != null else null
+			if player != null and player.has_method("grant_reward"):
+				player.call("grant_reward", xp_amt, cr_amt, res_d, "space_encounter")
+			elif HolonetNet != null and not HolonetNet.active_hero.is_empty():
 				var st := HeroStats.new()
 				st.load_from_hero_dict(HolonetNet.active_hero)
-				st.grant_xp(int(rew.get("xp", 120)), "space_encounter")
-				st.credits += int(rew.get("credits", 200))
-				st.add_resources(rew.get("resources", {}))
+				st.grant_xp(xp_amt, "space_encounter")
+				st.credits += cr_amt
+				st.add_resources(res_d)
 				HolonetNet.save_hero_progress(st.to_progress_dict())
-			GameEvents.toast_message.emit("Encounter cleared: %s · +%d cr · +%d XP" % [str(enc["label"]), int(rew.get("credits", 0)), int(rew.get("xp", 0))])
+			GameEvents.toast_message.emit("Encounter cleared: %s · +%d cr · +%d XP" % [str(enc["label"]), cr_amt, xp_amt])
 			encounter_resolved.emit(enc_id, rew)
 		return
 

@@ -476,6 +476,15 @@ func set_yaw_deg(deg: float) -> void:
 		_turntable.rotation_degrees.y = _yaw_deg
 
 
+func set_empty(empty: bool) -> void:
+	if _turntable != null:
+		_turntable.visible = not empty
+	if _zoom_btn != null:
+		_zoom_btn.visible = not empty
+	if _hint_lbl != null:
+		_hint_lbl.visible = not empty
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton

@@ -30,6 +30,7 @@ signal remote_structure_removed(planet_id: String, piece_id: String)
 signal object_transform_received(peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3)
 signal peer_appearance_received(peer_id: int, appearance: Dictionary, kyber_id: String)
 signal slicing_target_disabled(target_id: String, ship_id: String, subsystem: String, slicer_peer_id: int)
+signal mission_synced(action: String, payload: Dictionary, sender_peer_id: int)
 
 var is_server_mode: bool = false
 var is_offline_solo: bool = true
@@ -41,6 +42,7 @@ var current_room_peers: Dictionary[int, Dictionary] = {}
 var current_ship_crew: Dictionary = {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}
 var current_moved_objects: Dictionary = {}
 var sliced_targets: Dictionary = {}
+var shared_missions: Array = []
 var pending_orbit_seat_kind: String = "pilot"
 var pending_orbit_turret_idx: int = -1
 
@@ -151,6 +153,7 @@ func start_offline_solo(hero_data: Dictionary) -> void:
 	current_room_code = ""
 	current_room_peers.clear()
 	sliced_targets.clear()
+	shared_missions.clear()
 	GameEvents.session_info_changed.emit("Offline", "", 1)
 
 
@@ -160,6 +163,7 @@ func disconnect_session() -> void:
 	current_room_code = ""
 	current_room_peers.clear()
 	sliced_targets.clear()
+	shared_missions.clear()
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -520,6 +524,7 @@ func rpc_room_entered(room_info: Dictionary) -> void:
 	current_room_peers.clear()
 	current_moved_objects = (room_info.get("moved_objects", {}) as Dictionary).duplicate(true)
 	sliced_targets = (room_info.get("sliced_targets", {}) as Dictionary).duplicate(true)
+	shared_missions = (room_info.get("shared_missions", []) as Array).duplicate(true)
 	var my_id: int = multiplayer.get_unique_id()
 	for entry in (room_info.get("peers", []) as Array):
 		var pid: int = int(entry["peer_id"])
@@ -889,3 +894,109 @@ func rpc_relay_slice_target_success(slicer_peer_id: int, target_id: String, ship
 	}
 	slicing_target_disabled.emit(target_id, ship_id, subsystem, slicer_peer_id)
 	GameEvents.slicing_target_disabled.emit(target_id, ship_id, subsystem)
+
+
+func broadcast_mission_accept(mission_dict: Dictionary) -> void:
+	if mission_dict.is_empty():
+		return
+	var mid: String = str(mission_dict.get("mission_id", ""))
+	if mid != "":
+		var exists := false
+		for em in shared_missions:
+			if em is Dictionary and str((em as Dictionary).get("mission_id", "")) == mid:
+				exists = true
+				break
+		if not exists:
+			shared_missions.append(mission_dict.duplicate(true))
+	if is_online_coop():
+		rpc_mission_accept.rpc_id(1, mission_dict)
+
+
+func broadcast_mission_progress(mission_id: String, step_idx: int, progress: int) -> void:
+	if mission_id == "":
+		return
+	for i in shared_missions.size():
+		var m: Dictionary = shared_missions[i]
+		if str(m.get("mission_id", "")) != mission_id:
+			continue
+		var steps: Array = m.get("steps", [])
+		if step_idx >= 0 and step_idx < steps.size():
+			var sd: Dictionary = steps[step_idx]
+			sd["progress"] = maxi(int(sd.get("progress", 0)), clampi(progress, 0, int(sd.get("target", 1))))
+			steps[step_idx] = sd
+			m["steps"] = steps
+			shared_missions[i] = m
+		break
+	if is_online_coop():
+		rpc_mission_progress.rpc_id(1, mission_id, step_idx, progress)
+
+
+func broadcast_mission_complete(mission_id: String) -> void:
+	if mission_id == "":
+		return
+	for i in range(shared_missions.size() - 1, -1, -1):
+		if str((shared_missions[i] as Dictionary).get("mission_id", "")) == mission_id:
+			shared_missions.remove_at(i)
+	if is_online_coop():
+		rpc_mission_complete.rpc_id(1, mission_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_mission_accept(mission_dict: Dictionary) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.record_shared_mission_accept(sender, mission_dict)
+	if not bool(res.get("ok", false)):
+		return
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_relay_mission_accept.rpc_id(pid, sender, res["mission"])
+
+
+@rpc("any_peer", "reliable")
+func rpc_relay_mission_accept(sender_peer_id: int, mission_dict: Dictionary) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	shared_missions.append(mission_dict.duplicate(true))
+	mission_synced.emit("accept", {"mission": mission_dict}, sender_peer_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_mission_progress(mission_id: String, step_idx: int, progress: int) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.record_shared_mission_progress(sender, mission_id, step_idx, progress)
+	if not bool(res.get("ok", false)):
+		return
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_relay_mission_progress.rpc_id(pid, sender, mission_id, step_idx, int(res["progress"]))
+
+
+@rpc("any_peer", "reliable")
+func rpc_relay_mission_progress(sender_peer_id: int, mission_id: String, step_idx: int, progress: int) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	mission_synced.emit("progress", {"mission_id": mission_id, "step_idx": step_idx, "progress": progress}, sender_peer_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_mission_complete(mission_id: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.record_shared_mission_complete(sender, mission_id)
+	if not bool(res.get("ok", false)):
+		return
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_relay_mission_complete.rpc_id(pid, sender, mission_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_relay_mission_complete(sender_peer_id: int, mission_id: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	for i in range(shared_missions.size() - 1, -1, -1):
+		if str((shared_missions[i] as Dictionary).get("mission_id", "")) == mission_id:
+			shared_missions.remove_at(i)
+	mission_synced.emit("complete", {"mission_id": mission_id}, sender_peer_id)

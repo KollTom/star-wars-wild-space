@@ -68,6 +68,7 @@ func create_room(host_peer_id: int, host_username: String, hero_data: Dictionary
 		"structures": {},
 		"moved_objects": {},
 		"sliced_targets": {},
+		"shared_missions": [],
 	}
 	_rooms[code] = room
 	_peer_to_room[host_peer_id] = code
@@ -345,6 +346,69 @@ func record_sliced_target(peer_id: int, target_id: String, ship_id: String, subs
 	return {"ok": true, "record": rec}
 
 
+func record_shared_mission_accept(peer_id: int, mission_dict: Dictionary) -> Dictionary:
+	if not _peer_to_room.has(peer_id) or mission_dict.is_empty():
+		return {"ok": false}
+	var mid: String = str(mission_dict.get("mission_id", ""))
+	if mid == "":
+		return {"ok": false}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false}
+	var room: Dictionary = _rooms[code]
+	var sm: Array = room.get("shared_missions", [])
+	for existing in sm:
+		if existing is Dictionary and str((existing as Dictionary).get("mission_id", "")) == mid:
+			return {"ok": false, "reason": "already_shared"}
+	var rec: Dictionary = mission_dict.duplicate(true)
+	sm.append(rec)
+	room["shared_missions"] = sm
+	_rooms[code] = room
+	return {"ok": true, "mission": rec}
+
+
+func record_shared_mission_progress(peer_id: int, mission_id: String, step_idx: int, progress: int) -> Dictionary:
+	if not _peer_to_room.has(peer_id) or mission_id == "":
+		return {"ok": false}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false}
+	var room: Dictionary = _rooms[code]
+	var sm: Array = room.get("shared_missions", [])
+	for i in sm.size():
+		var m: Dictionary = sm[i]
+		if str(m.get("mission_id", "")) != mission_id:
+			continue
+		var steps: Array = m.get("steps", [])
+		if step_idx >= 0 and step_idx < steps.size():
+			var sd: Dictionary = steps[step_idx]
+			sd["progress"] = maxi(int(sd.get("progress", 0)), clampi(progress, 0, int(sd.get("target", 1))))
+			steps[step_idx] = sd
+			m["steps"] = steps
+			sm[i] = m
+			room["shared_missions"] = sm
+			_rooms[code] = room
+			return {"ok": true, "mission_id": mission_id, "step_idx": step_idx, "progress": int(sd["progress"])}
+	return {"ok": false}
+
+
+func record_shared_mission_complete(peer_id: int, mission_id: String) -> Dictionary:
+	if not _peer_to_room.has(peer_id) or mission_id == "":
+		return {"ok": false}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false}
+	var room: Dictionary = _rooms[code]
+	var sm: Array = room.get("shared_missions", [])
+	for i in range(sm.size() - 1, -1, -1):
+		if str((sm[i] as Dictionary).get("mission_id", "")) == mission_id:
+			sm.remove_at(i)
+			room["shared_missions"] = sm
+			_rooms[code] = room
+			return {"ok": true, "mission_id": mission_id}
+	return {"ok": false}
+
+
 func _public_room_info(room: Dictionary) -> Dictionary:
 	var peer_list: Array = []
 	var peers: Dictionary = room["peers"]
@@ -362,4 +426,5 @@ func _public_room_info(room: Dictionary) -> Dictionary:
 		"ship_crew": (room.get("ship_crew", {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}) as Dictionary).duplicate(true),
 		"moved_objects": (room.get("moved_objects", {}) as Dictionary).duplicate(true),
 		"sliced_targets": (room.get("sliced_targets", {}) as Dictionary).duplicate(true),
+		"shared_missions": (room.get("shared_missions", []) as Array).duplicate(true),
 	}

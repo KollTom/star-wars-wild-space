@@ -115,8 +115,8 @@ static func get_interactive_stations() -> Array[Dictionary]:
 		{"id": "shipyard_broker", "pos": Vector3(13.2, 0.0, 10.5),    "radius": 3.2, "prompt": "Shipyard & Speeder Broker"},
 		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
 		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
-		{"id": "relay",           "pos": Vector3(11.5, 0.0, -14.5),   "radius": 3.0, "prompt": "Slice Imperial Relay (clear Heat)"},
 		{"id": "slicing_terminal","pos": Vector3(6.8, 0.0, -11.5),    "radius": 3.0, "prompt": "Open Slicing Console"},
+		{"id": "mission_table",   "pos": Vector3(4.5, 0.0, -5.5),     "radius": 3.0, "prompt": "Open Mission Table"},
 		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
 		{"id": "capital_terminal","pos": IGNIS_CAPITAL_TERM_POS,      "radius": 4.2, "prompt": "Open Ignis Drydock Terminal (Capital Ships)"},
 	]
@@ -466,6 +466,9 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 			hub.add_child(wf_mi)
 
 	# 7. Resources & Interactive Forge Lighting
+	# Mission Table (weathered brass holo-parchment table, clear of Slicing Console)
+	_solid_box(hub, Vector3(2.2, 0.88, 1.3), Vector3(4.5, 0.44, -5.5), Color(0.26, 0.19, 0.14), 0.35, 0.72)
+	_solid_box(hub, Vector3(1.85, 0.06, 0.98), Vector3(4.5, 0.91, -5.5), Color(0.90, 0.78, 0.52), 0.05, 0.60, 0.35)
 	for info in [
 		[Vector3(-3.0, 0.0, 14.0), "beskar"],
 		[Vector3(8.5, 0.0, -8.5), "tibanna"],
@@ -500,10 +503,30 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 	hub.add_child(embers)
 
 	# 9. Living Cinderforge Citizens, Merchants, Droids & Garrison! (Safe outfit tints, zero rig edits!)
-	_spawn_npc(hub, Vector3(-7.6, 0.1, 1.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Foundry Armorer", Color(0.55, 0.24, 0.14, 0.68), "ignis", [], 90.0)
-	_spawn_npc(hub, Vector3(-7.6, 0.1, -4.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Rations Quartermaster", Color(0.36, 0.28, 0.20, 0.62), "ignis", [], 90.0)
-	_spawn_npc(hub, Vector3(-16.0, 0.45, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Smelter Boss", Color(0.68, 0.34, 0.16, 0.65), "ignis", [], 90.0)
+	var n_arm := _spawn_npc(hub, Vector3(-7.6, 0.1, 1.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Foundry Armorer", Color(0.55, 0.24, 0.14, 0.68), "ignis", [], 90.0)
+	n_arm.can_talk = true
+	n_arm.npc_role_title = "Cinderforge Master Smith"
+	n_arm.mission_hook_id = "q_ignis_forge"
+	n_arm.dialogue_lines = PackedStringArray([
+		"The lava canals run hot tonight, off-worlder. If you want true Beskar, earn it past the Ashfall ridges.",
+		"Check the Mission Table when you're ready to push the raiders back from the refinery.",
+	])
+	var n_rat := _spawn_npc(hub, Vector3(-7.6, 0.1, -4.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Rations Quartermaster", Color(0.36, 0.28, 0.20, 0.62), "ignis", [], 90.0)
+	n_rat.can_talk = true
+	n_rat.npc_role_title = "Citadel Quartermaster"
+	n_rat.dialogue_lines = PackedStringArray([
+		"Smoked rations keep the heat off your lungs down on the smelter decks.",
+		"Step up to the booth if you need stims or travel packs.",
+	])
+	var n_smelt := _spawn_npc(hub, Vector3(-16.0, 0.45, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Smelter Boss", Color(0.68, 0.34, 0.16, 0.65), "ignis", [], 90.0)
+	n_smelt.can_talk = true
+	n_smelt.npc_role_title = "Refinery Foreman"
+	n_smelt.dialogue_lines = PackedStringArray([
+		"Imperial armor patrols swept past the Obsidian Sanctum an hour ago.",
+		"Don't go looking for trouble up north unless you're ready for a legend.",
+	])
 	_spawn_npc(hub, Vector3(0.5, 0.1, -6.5), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Forge Worker", Color(0.28, 0.24, 0.24, 0.72), "ignis", [Vector3(-4.0, 0.0, 2.0), Vector3(5.0, 0.0, 3.0), Vector3(0.0, 0.0, -7.0)])
+	_spawn_npc(hub, Vector3(-2.5, 0.1, 1.5), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Foundry Courier", Color(0.42, 0.26, 0.20, 0.64), "ignis", [Vector3(0.0, 0.0, 0.0), Vector3(6.0, 0.0, -3.0), Vector3(2.0, 0.0, 5.0)])
 	_spawn_npc(hub, Vector3(3.2, 0.1, 4.5), FrontierNPC.Role.ASTROMECH_DROID, "", "R5-C9 Foundry Unit", Color(0, 0, 0, 0), "ignis", [Vector3(4.5, 0.0, 0.0), Vector3(-2.5, 0.0, 3.5)])
 	_spawn_npc(hub, Vector3(-2.6, 0.1, 5.2), FrontierNPC.Role.GONK_DROID, "", "GNK-4 Power Core", Color(0, 0, 0, 0), "ignis", [Vector3(-2.5, 0.0, -2.5), Vector3(2.0, 0.0, 1.5)])
 	_spawn_npc(hub, Vector3(0.0, 0.1, -54.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Magma Trooper", Color(0.24, 0.22, 0.22, 0.70), "ignis", [], 0.0, true)

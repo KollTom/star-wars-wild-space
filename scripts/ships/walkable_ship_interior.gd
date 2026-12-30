@@ -17,6 +17,8 @@ var _studio: BlueprintStudio
 var _slicing_layer: CanvasLayer
 var _slicing_backdrop: ColorRect
 var _slicing_ui: HackingTerminalUI
+var _mission_ui: MissionTableUI
+var _mission_mgr: MissionManager
 var _active_station: String = ""
 
 const STATIONS: Array[Dictionary] = [
@@ -25,6 +27,7 @@ const STATIONS: Array[Dictionary] = [
 	{"id": "bacta",           "pos": Vector3(2.95, 1.0, -1.85), "prompt": "Use bacta healing pod",           "radius": 2.2},
 	{"id": "bench",           "pos": Vector3(3.15, 0.8, 2.1),   "prompt": "Onboard fabrication workbench",   "radius": 2.4},
 	{"id": "slicing_terminal","pos": Vector3(-2.65, 0.8, 2.1),  "prompt": "Open Slicing Console",            "radius": 2.3},
+	{"id": "mission_table",   "pos": Vector3(-2.65, 0.8, -1.4), "prompt": "Open Mission Table",              "radius": 2.3},
 	{"id": "ramp",            "pos": Vector3(0.0, 0.4, 7.6),    "prompt": "Disembark to Mos Vespera",        "radius": 2.6},
 ]
 
@@ -86,6 +89,17 @@ func _load_interior_glb() -> void:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
 			mi.create_trimesh_collision()
+	if ResourceLoader.exists("res://assets/models/npcs/droid_astromech.glb"):
+		var dps := load("res://assets/models/npcs/droid_astromech.glb") as PackedScene
+		if dps != null:
+			var dinst := dps.instantiate() as Node3D
+			dinst.name = "InteriorAstromechDroid"
+			dinst.position = Vector3(2.45, 0.05, 4.1)
+			dinst.rotation_degrees = Vector3(0.0, -120.0, 0.0)
+			dinst.set_meta("no_curve", true)
+			for gi in dinst.find_children("*", "GeometryInstance3D", true, false):
+				(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(dinst)
 
 
 func _spawn_hero_and_ui() -> void:
@@ -126,14 +140,24 @@ func _spawn_hero_and_ui() -> void:
 	var scc := CenterContainer.new()
 	scc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_slicing_backdrop.add_child(scc)
+	_mission_mgr = MissionManager.new()
 	_slicing_ui = HackingTerminalUI.new()
 	_slicing_ui.closed.connect(_close_slicing_modal)
 	scc.add_child(_slicing_ui)
+
+	_mission_ui = MissionTableUI.new()
+	_mission_ui.visible = false
+	_mission_ui.closed.connect(_close_slicing_modal)
+	scc.add_child(_mission_ui)
 
 	GameEvents.toast_message.emit("Boarded ship — E at pilot seat to launch")
 
 
 func _close_slicing_modal() -> void:
+	if _slicing_ui != null:
+		_slicing_ui.visible = false
+	if _mission_ui != null:
+		_mission_ui.visible = false
 	if _slicing_backdrop != null:
 		_slicing_backdrop.visible = false
 	if _hero != null:
@@ -197,7 +221,21 @@ func _unhandled_input(event: InputEvent) -> void:
 				_studio.open_mode(true)
 			"slicing_terminal":
 				if _slicing_ui != null and _slicing_backdrop != null:
+					if _mission_ui != null:
+						_mission_ui.visible = false
+					_slicing_ui.visible = true
 					_slicing_ui.open_terminal(_hero)
+					_slicing_backdrop.visible = true
+					_hero.studio_open = true
+					if not DisplayServer.get_name().begins_with("headless"):
+						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			"mission_table":
+				if _mission_ui != null and _slicing_backdrop != null:
+					if _slicing_ui != null:
+						_slicing_ui.visible = false
+					_mission_ui.visible = true
+					var sq_sz: int = (HolonetNet.current_room_peers.size() + 1) if (HolonetNet != null and HolonetNet.is_online_coop()) else 1
+					_mission_ui.open_table(_hero, _mission_mgr, sq_sz)
 					_slicing_backdrop.visible = true
 					_hero.studio_open = true
 					if not DisplayServer.get_name().begins_with("headless"):

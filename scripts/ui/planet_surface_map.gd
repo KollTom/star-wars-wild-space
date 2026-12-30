@@ -27,6 +27,7 @@ var waypoint_active: bool = false
 var waypoint_planet: String = ""
 var waypoint_world := Vector2.ZERO
 var _teammates: Array = []
+var _mission_markers: Array = []
 
 var _map_tex: Texture2D
 var _map_textures: Dictionary = {}
@@ -91,6 +92,12 @@ func set_markers(player_pos: Vector3, player_yaw: float, ship_pos: Vector3, has_
 			var dist: float = Vector2(player_pos.x, player_pos.z).distance_to(waypoint_world)
 			wp_txt = "  ·  Pin: %.0fm" % dist
 		_coord_lbl.text = "%s  ·  X %.0f  Z %.0f%s" % [planet_id.capitalize(), wrapf(player_pos.x, -720.0, 720.0), wrapf(player_pos.z, -720.0, 720.0), wp_txt]
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
+func set_mission_markers(markers: Array) -> void:
+	_mission_markers = markers.duplicate(true)
 	if _canvas != null:
 		_canvas.queue_redraw()
 
@@ -300,13 +307,26 @@ func _on_canvas_input(event: InputEvent) -> void:
 			var mr: Rect2 = _map_rect()
 			var found: String = ""
 			var regs: Dictionary = _get_planet_regions()
-			for rid in regs.keys():
-				var r: Dictionary = regs[rid]
-				var rp: Vector2 = mr.position + world_to_uv(r["pos"].x, r["pos"].y) * mr.size
-				if mm.position.distance_to(rp) < 22.0:
-					found = str(rid)
-					_hover_lbl.text = "%s — %s" % [str(r["name"]), str(r["desc"])]
+			for m_var in _mission_markers:
+				if not (m_var is Dictionary):
+					continue
+				var md: Dictionary = m_var
+				if str(md.get("planet", planet_id)).to_lower() != planet_id:
+					continue
+				var mp_v: Vector2 = md.get("pos", Vector2.ZERO)
+				var mp: Vector2 = mr.position + world_to_uv(mp_v.x, mp_v.y) * mr.size
+				if mm.position.distance_to(mp) < 22.0:
+					found = "mission:" + str(md.get("label", ""))
+					_hover_lbl.text = "Mission: %s — %s" % [str(md.get("label", "Objective")), str(md.get("desc", ""))]
 					break
+			if found == "":
+				for rid in regs.keys():
+					var r: Dictionary = regs[rid]
+					var rp: Vector2 = mr.position + world_to_uv(r["pos"].x, r["pos"].y) * mr.size
+					if mm.position.distance_to(rp) < 22.0:
+						found = str(rid)
+						_hover_lbl.text = "%s — %s" % [str(r["name"]), str(r["desc"])]
+						break
 			if found != _hovered_region:
 				_hovered_region = found
 				if found == "":
@@ -352,12 +372,12 @@ func _draw_map() -> void:
 			_canvas.draw_string(font, lpos, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_SEPIA)
 
 	if planet_id == "kessara":
-		# Capital Fleet Mooring Dock pin (east of Mos Vespera)
-		var cd_p: Vector2 = mr.position + world_to_uv(118.0, 38.0) * mr.size
-		_canvas.draw_rect(Rect2(cd_p - Vector2(5, 5), Vector2(10, 10)), Color(0.14, 0.22, 0.28, 0.92))
-		_canvas.draw_rect(Rect2(cd_p - Vector2(5, 5), Vector2(10, 10)), COL_CYAN, false, 1.8)
+		# Capital Fleet Drydock pin (open desert field south-west of Mos Vespera)
+		var cd_p: Vector2 = mr.position + world_to_uv(-190.0, 220.0) * mr.size
+		_canvas.draw_rect(Rect2(cd_p - Vector2(6, 6), Vector2(12, 12)), Color(0.14, 0.22, 0.28, 0.94))
+		_canvas.draw_rect(Rect2(cd_p - Vector2(6, 6), Vector2(12, 12)), COL_CYAN, false, 1.8)
 		if font != null and zoom >= 0.95:
-			_canvas.draw_string(font, cd_p + Vector2(8, 4), "Capital Dock", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_CYAN)
+			_canvas.draw_string(font, cd_p + Vector2(10, 4), "Capital Drydock", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_CYAN)
 
 	# Active Ship & Speeder icons
 	if _has_ship:
@@ -370,6 +390,31 @@ func _draw_map() -> void:
 	if _has_speeder:
 		var vpp: Vector2 = mr.position + world_to_uv(_speeder_pos.x, _speeder_pos.z) * mr.size
 		_canvas.draw_circle(vpp, 4.0, Color(0.95, 0.72, 0.24))
+
+	# Active Mission Objective & Collect Reward Markers (current planet only)
+	for m_var in _mission_markers:
+		if not (m_var is Dictionary):
+			continue
+		var md: Dictionary = m_var
+		if str(md.get("planet", planet_id)).to_lower() != planet_id:
+			continue
+		var mp_v: Vector2 = md.get("pos", Vector2.ZERO)
+		var m_kind: String = str(md.get("kind", "objective"))
+		var m_col: Color = Color(0.24, 0.86, 0.48) if m_kind == "ready" else Color(0.32, 0.68, 1.0)
+		var mp: Vector2 = mr.position + world_to_uv(mp_v.x, mp_v.y) * mr.size
+		_canvas.draw_circle(mp, 13.0, Color(m_col.r, m_col.g, m_col.b, 0.26))
+		_canvas.draw_colored_polygon(PackedVector2Array([
+			mp + Vector2(0, -9), mp + Vector2(9, 0), mp + Vector2(0, 9), mp + Vector2(-9, 0)
+		]), m_col)
+		_canvas.draw_polyline(PackedVector2Array([
+			mp + Vector2(0, -9), mp + Vector2(9, 0), mp + Vector2(0, 9), mp + Vector2(-9, 0), mp + Vector2(0, -9)
+		]), Color.WHITE, 1.6)
+		if font != null:
+			var mlbl: String = str(md.get("label", "Objective"))
+			var msz: Vector2 = font.get_string_size(mlbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+			var mlp: Vector2 = mp + Vector2(12, 4)
+			_canvas.draw_rect(Rect2(mlp + Vector2(-3, -10), Vector2(msz.x + 6, 14)), Color(0.06, 0.10, 0.16, 0.90))
+			_canvas.draw_string(font, mlp, mlbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, m_col.lightened(0.25))
 
 	# Custom temporary Waypoint Pin (only shown on the planet it was pinned on!)
 	if waypoint_active and waypoint_planet == planet_id:

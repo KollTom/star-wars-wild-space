@@ -66,7 +66,6 @@ func run_all() -> void:
 		"test_inventory_equip_unequip_and_world_drop_pickup",
 		"test_force_training_progression_and_abilities",
 		"test_corellian_sabacc_rules_and_scoring",
-		"test_grid_builder_snap_place_dismantle_and_persist",
 		"test_imperial_heat_bounty_and_resource_economy",
 		"test_three_landable_planets_and_companion_droid",
 		"test_modular_outfitter_templates_snap_and_stats",
@@ -125,7 +124,9 @@ func run_all() -> void:
 		"test_per_hero_models_and_sw_presets",
 		"test_m71_polish_locks_prompts_and_levelup",
 		"test_m72_ownership_loaners_vendors_and_force_trials",
+		"test_m73_cutscene_missions_npcs_and_manual",
 		"test_m74_unified_space_slicing_and_encounters",
+		"test_playtest_polish_pass",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -457,8 +458,8 @@ func test_hero_stats_presets_and_modifier_stack() -> bool:
 	assert_eq(presets.size(), 6, "6 hero presets defined")
 	for p_var in presets:
 		var p: Dictionary = p_var
-		var v: Dictionary = hs_cls.call("validate_attributes", p["attributes"])
-		assert_true(bool(v["ok"]), "preset %s sums to 23 cleanly" % str(p["name"]))
+		var v: Dictionary = hs_cls.call("validate_attributes", p["attributes"], str(p.get("archetype", "Force Exile")))
+		assert_true(bool(v["ok"]), "preset %s sums cleanly" % str(p["name"]))
 
 	var bad_v: Dictionary = hs_cls.call("validate_attributes", {"str": 10, "agi": 10, "int": 10, "vit": 2, "for": 2})
 	assert_eq(bool(bad_v["ok"]), false, "invalid attribute sum rejected")
@@ -1411,7 +1412,7 @@ func test_periodic_kessara_terrain_wrap_and_surface_map() -> bool:
 	var hz: float = float(kt.call("sample_height", 120.0, -85.0 + 1440.0))
 	assert_true(absf(h0 - hx) < 0.01, "Kessara terrain X wraps periodically seamlessly")
 	assert_true(absf(h0 - hz) < 0.01, "Kessara terrain Z wraps periodically seamlessly")
-	assert_true((kt.get("REGIONS") as Dictionary).size() == 8, "all 8 Kessara biome regions registered")
+	assert_true((kt.get("REGIONS") as Dictionary).size() == 9, "all 9 Kessara biome regions registered (incl. capital_drydock)")
 
 	var smap := (load("res://scripts/ui/planet_surface_map.gd") as GDScript).new() as Control
 	root.add_child(smap)
@@ -1500,7 +1501,7 @@ func test_aerial_plunge_and_1p_gloved_hands() -> bool:
 	assert_true(fp != null, "FirstPersonRig attached")
 	assert_true(fp.find_child("SaberRightHand1P", true, false) != null, "1P gloved right hand attached to lightsaber")
 	assert_true(fp.find_child("BlasterRightHand1P", true, false) != null, "1P gloved right hand attached to blaster")
-	assert_true((fp.get("BLASTER_ADS_POS") as Vector3).y > -0.10, "1P blaster ADS raised to eye-level sight alignment")
+	assert_true((fp.get("BLASTER_ADS_POS") as Vector3).y <= -0.14, "1P blaster ADS lowered so weapon does not obstruct view")
 	assert_true(bool(hero.call("trigger_aerial_plunge")), "airborne lightsaber triggers mace-style aerial plunge")
 	assert_eq(bool(hero.get("is_plunging")), true, "hero enters plunging state")
 	assert_true(hero.velocity.y < -15.0, "aerial plunge drives fast downward dive")
@@ -1904,14 +1905,7 @@ func test_curved_world_complete_coverage() -> bool:
 	assert_true(virelia_fog.g > virelia_fog.r, "Virelia uses emerald mist haze")
 	assert_true(env.fog_depth_end < tb_wrap_half, "Virelia fog_depth_end hides ±720m wrap seam")
 
-	var gb := scene.get("_grid_builder") as Node3D
-	if gb != null:
-		var hero := scene.get("_hero") as Node3D
-		var p_res: Dictionary = gb.call("place_piece", "kessara", "wall", Vector3i(5, 0, -4), 0, false)
-		if bool(p_res.get("ok", false)):
-			assert_eq(_count_curvature_shader_meshes(gb), 0, "GridBuilder placed pieces have 0 curvature-bending shaders")
-			gb.call("remove_piece", str((p_res["piece"] as Dictionary)["piece_id"]), true)
-		assert_true(hero != null, "hero valid during grid check")
+	assert_true(scene.get("_grid_builder") == null, "GridBuilder removed from world")
 
 	scene.queue_free()
 	await process_frame
@@ -2080,9 +2074,9 @@ func test_character_limb_orientation_and_climbing_clips() -> bool:
 
 func test_force_only_lightsaber_gating() -> bool:
 	var hs := load("res://scripts/rpg/hero_stats.gd") as GDScript
-	assert_true(bool(hs.call("dict_has_force_access", {"archetype": "Force Exile", "attributes": {"for": 2}})), "Force Exile has Force access")
-	assert_true(bool(hs.call("dict_has_force_access", {"archetype": "Frontier Hunter", "attributes": {"for": 5}})), "FOR 4+ grants Force access")
-	assert_eq(bool(hs.call("dict_has_force_access", {"archetype": "Frontier Hunter", "attributes": {"for": 2}, "force_rank": 0})), false, "non-Force Frontier Hunter has NO Force access")
+	assert_true(bool(hs.call("dict_has_force_access", {"archetype": "Force Exile", "attributes": {"for": 4}})), "Force Exile has Force access")
+	assert_eq(bool(hs.call("dict_has_force_access", {"archetype": "Frontier Hunter", "attributes": {"for": 5}})), false, "non-Force archetype has NO Force access even if legacy for=5")
+	assert_eq(bool(hs.call("dict_has_force_access", {"archetype": "Frontier Hunter", "attributes": {"for": 0}, "force_rank": 0})), false, "non-Force Frontier Hunter has NO Force access")
 
 	var gs := root.get_node_or_null("GameSettings")
 	var saved_dev: bool = bool(gs.get("dev_mode")) if gs != null else false
@@ -2104,24 +2098,27 @@ func test_force_only_lightsaber_gating() -> bool:
 		"force_rank": 0,
 	})
 	assert_eq(bool(hero.call("has_force_access")), false, "non-Force hero reports no Force access")
-	assert_eq(int(hero.get("weapon_mode")), 1, "non-Force hero spawns in BLASTER mode")
+	assert_eq(int(hero.get("weapon_mode")), 2, "non-Force hero spawns UNARMED")
 	var s3p := hero.get("saber_3p") as Node3D
 	assert_true(s3p != null and not s3p.visible, "non-Force hero 3P lightsaber is hidden")
 	hero.call("switch_weapon", 0)
-	assert_eq(int(hero.get("weapon_mode")), 1, "non-Force hero blocked from switching to lightsaber")
+	assert_eq(int(hero.get("weapon_mode")), 2, "non-Force hero blocked from switching to lightsaber")
 	hero.call("toggle_saber_ignition")
 	assert_eq(bool(s3p.get("ignited")), false, "non-Force hero cannot ignite lightsaber")
 
-	# Apply Force Exile profile -> lightsaber enabled!
+	# Apply Force Exile profile with an equipped saber -> lightsaber enabled!
 	hero.call("apply_hero_profile", {
+		"hero_id": "test_kaelen",
 		"name": "Kaelen",
 		"archetype": "Force Exile",
 		"kyber_id": "cobalt",
 		"attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 7},
 		"force_rank": 1,
+		"equipped_gear": {"weapon": {"item_id": "saber_test", "name": "Exile Saber", "category": "weapon", "template_id": "exile_saber", "parts": {}}},
+		"weapon_mode": 0,
 	})
 	assert_true(bool(hero.call("has_force_access")), "Force Exile reports Force access")
-	assert_eq(int(hero.get("weapon_mode")), 0, "Force Exile spawns in LIGHTSABER mode")
+	assert_eq(int(hero.get("weapon_mode")), 0, "Force Exile with equipped saber spawns in LIGHTSABER mode")
 	s3p = hero.get("saber_3p") as Node3D
 	assert_true(s3p != null and s3p.visible and bool(s3p.get("ignited")), "Force Exile lightsaber visible and ignited")
 
@@ -3226,7 +3223,7 @@ func test_m64_ignis_and_virelia_towns_npcs_spawners_and_toroidal_wrap() -> bool:
 	smap.set("planet_id", "virelia")
 	assert_eq((smap.call("_get_planet_regions") as Dictionary).size(), 7, "SurfaceMap shows 7 Virelia pins")
 	smap.set("planet_id", "kessara")
-	assert_eq((smap.call("_get_planet_regions") as Dictionary).size(), 8, "SurfaceMap shows 8 Kessara pins")
+	assert_eq((smap.call("_get_planet_regions") as Dictionary).size(), 9, "SurfaceMap shows 9 Kessara pins (incl. Capital Drydock)")
 
 	mv.queue_free()
 	await process_frame
@@ -3392,6 +3389,7 @@ func test_batch6_studio_weapons_bolt_speed_grenades_and_helmet_wheel() -> bool:
 	assert_true(eye_p.distance_to(hero.global_position) < 1.75, "get_eye_position sits at hero eye level (not behind 3P camera)")
 	if cam_3p != null:
 		assert_true(eye_p.distance_to(cam_3p.global_position) > 0.5, "3P camera is offset from player eye position (d=%.2fm)" % eye_p.distance_to(cam_3p.global_position))
+	hero.set("grenade_count", 3)
 	var g_before: int = int(hero.get("grenade_count"))
 	assert_true(bool(hero.call("try_throw_grenade")), "try_throw_grenade launches GrenadeProjectile")
 	assert_eq(int(hero.get("grenade_count")), g_before - 1, "throwing grenade decrements count")
@@ -3814,8 +3812,8 @@ func test_batch10_polish_and_fixes() -> bool:
 	assert_true(mm.find_child("CharacterMenuButton", true, false) == null, "center Character button removed from hub")
 	var tr_btn: Button = mm.find_child("TopRightCharacterButton", true, false) as Button
 	assert_true(tr_btn != null and tr_btn.size.x >= 260.0, "bigger TopRightCharacterButton opens hero selection")
-	var sel_btn: Button = mm.find_child("SelectHeroButton", true, false) as Button
-	assert_true(sel_btn != null and sel_btn.text == "Select", "roster uses 'Select' button instead of direct Play solo")
+	var sel_btn: Button = mm.find_child("FinishHeroButton", true, false) as Button
+	assert_true(sel_btn != null and sel_btn.text == "Finish", "roster uses merged yellow 'Finish' button")
 	assert_true(mm.find_child("DeleteHeroButton", true, false) != null, "roster includes Delete hero button")
 	assert_true(mm.find_child("DeleteHeroConfirmOverlay", true, false) != null, "strict delete confirmation modal exists")
 	var c_lbls: String = ""
@@ -4016,6 +4014,7 @@ func test_batch11_combat_studio_and_fixes() -> bool:
 	assert_eq(tib_after_second, tib_after_first, "Re-saving owned ship upgrade costs ZERO materials")
 
 	# 5. Equippable grenade mode + 3D held grenade
+	hero.set("grenade_count", 3)
 	hero.call("switch_weapon", 3) # WeaponMode.GRENADE
 	assert_eq(int(hero.get("weapon_mode")), 3, "Hero equips WeaponMode.GRENADE")
 	assert_true(hero.find_child("GrenadeHeld3P", true, false) != null and (hero.find_child("GrenadeHeld3P", true, false) as Node3D).visible, "Held 3D grenade visible when equipped")
@@ -4339,8 +4338,12 @@ func test_m72_ownership_loaners_vendors_and_force_trials() -> bool:
 	var prog_chk: Dictionary = st_b.call("to_progress_dict")
 	assert_eq((prog_chk.get("gear_inventory", []) as Array).size(), 0, "to_progress_dict strips loaner from backpack")
 
-	assert_true(bool(hero_b.call("equip_inventory_item_to_slot", "drop_a_1", "weapon")), "friend can equip loaned gear in session")
 	var eq_w: Dictionary = (st_b.get("equipped_gear") as Dictionary).get("weapon", {})
+	if eq_w.is_empty():
+		assert_true(bool(hero_b.call("equip_inventory_item_to_slot", "drop_a_1", "weapon")), "friend can equip loaned gear in session")
+		eq_w = (st_b.get("equipped_gear") as Dictionary).get("weapon", {})
+	else:
+		assert_eq(str(eq_w.get("name", "")), "Friend Custom DL-44", "loaned blaster auto-equipped into free weapon slot")
 	assert_true(bool(eq_w.get("loaner", false)), "equipped loaner keeps loaner badge")
 	var prog_eq: Dictionary = st_b.call("to_progress_dict")
 	assert_true(((prog_eq.get("equipped_gear", {}) as Dictionary).get("weapon", {}) as Dictionary).is_empty(), "to_progress_dict strips equipped loaner")
@@ -4377,23 +4380,213 @@ func test_m72_ownership_loaners_vendors_and_force_trials() -> bool:
 	var cap_res: Dictionary = bv_cls.call("buy_ship", hero_b, "cr90_corvette")
 	assert_eq(bool(cap_res["ok"]), false, "Broker rejects capital ship purchase")
 
-	# 4. Force Training Trial Milestones
+	# 4. Force Training Trial Milestones (Rank 1 needs only Kessara meditation — no combat feat gate)
 	st_b.set("force_rank", 0)
 	st_b.set("force_mastery", 0.0)
 	st_b.set("level", 1)
 	st_b.set("force_trials", hs_cls.call("default_force_trials"))
-	assert_eq(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), false, "Rank 1 denied without deflect/push feats")
-	st_b.call("record_force_trial", "bolts_deflected", 5)
-	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 1 Initiate promoted after 5 deflects + Kessara meditation")
+	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 1 Initiate promoted after Kessara meditation without combat feat prereq")
 	assert_eq(int(st_b.get("force_rank")), 1, "force_rank is now 1 (Initiate)")
 	assert_eq(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), false, "Rank 2 denied before feats & Lvl 2")
-	st_b.call("record_force_trial", "bolts_deflected", 10)
+	st_b.call("record_force_trial", "bolts_deflected", 15)
 	st_b.call("record_force_trial", "push_hits", 8)
 	st_b.set("level", 2)
 	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 2 Padawan promoted once trials + Lvl 2 met")
 	assert_eq(int(st_b.get("force_rank")), 2, "force_rank is now 2 (Padawan)")
 
 	hero_b.queue_free()
+	await process_frame
+	return true
+
+
+func test_m73_cutscene_missions_npcs_and_manual() -> bool:
+	var mc_cls := load("res://scripts/rpg/mission_catalog.gd") as GDScript
+	var mm_cls := load("res://scripts/rpg/mission_manager.gd") as GDScript
+	var mt_cls := load("res://scripts/ui/mission_table_ui.gd") as GDScript
+	var ic_cls := load("res://scripts/ui/intro_cutscene.gd") as GDScript
+	var fm_cls := load("res://scripts/ui/field_manual_book.gd") as GDScript
+	var hs_cls := load("res://scripts/rpg/hero_stats.gd") as GDScript
+	var ht_cls := load("res://scripts/ui/hacking_terminal_ui.gd") as GDScript
+	var sem_cls := load("res://scripts/flight/space_encounter_manager.gd") as GDScript
+	var rm_cls := load("res://scripts/server/room_manager.gd") as GDScript
+	var sc_cls := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	var ig_cls := load("res://scripts/worlds/ignis_terrain_builder.gd") as GDScript
+	var vr_cls := load("res://scripts/worlds/virelia_terrain_builder.gd") as GDScript
+	var wsi_cls := load("res://scripts/ships/walkable_ship_interior.gd") as GDScript
+	var npc_cls := load("res://scripts/npcs/frontier_npc.gd") as GDScript
+
+	# 1. MissionCatalog: 13 Track A missions + Track B squad scaling
+	var order: PackedStringArray = mc_cls.get("TRACK_A_ORDER")
+	assert_eq(order.size(), 13, "MissionCatalog defines all 13 Track A story missions")
+	assert_true(absf(float(mc_cls.call("squad_scale_mult", 1)) - 1.0) < 0.001, "Track B squad mult 1.0 at solo")
+	assert_true(absf(float(mc_cls.call("squad_scale_mult", 3)) - 1.9) < 0.001, "Track B squad mult 1 + 0.45*(n-1) at squad 3")
+
+	# 2. MissionManager: prerequisite gating, force_only gating, non-repeat, dynamic ops & M7.4 slicing bridge
+	var st: RefCounted = hs_cls.new()
+	st.set("archetype", "Frontier Hunter")
+	var attrs_nf: Dictionary = {"str": 5, "agi": 7, "int": 4, "vit": 5, "for": 2}
+	st.set("attributes", attrs_nf)
+	var mgr: RefCounted = mm_cls.new()
+	assert_eq(bool((mm_cls.call("can_accept_track_a", st, "q_first_ship") as Dictionary)["ok"]), false, "q_first_ship locked before prereqs")
+	assert_eq(bool((mm_cls.call("can_accept_track_a", st, "q_kyber_awakening") as Dictionary)["ok"]), false, "q_kyber_awakening locked before q_grapple_rig")
+	assert_true(bool((mgr.call("accept_mission", st, "q_first_blaster", 1, false) as Dictionary)["ok"]), "Accepts starter mission q_first_blaster")
+	assert_eq(bool(st.call("owns_schematic", "dl44_pistol")), false, "q_first_blaster does NOT temporarily unlock dl44_pistol on accept")
+	mgr.call("record_event", st, "npc_talk", {"npc": "Rim Outfitter"}, null, false)
+	mgr.call("record_event", st, "gather", {"item": "durasteel"}, null, false)
+	mgr.call("record_event", st, "open_workbench", {}, null, false)
+	assert_true(bool(mm_cls.call("is_mission_ready", st, "q_first_blaster")), "q_first_blaster marked ready_to_claim when all 3 steps finish")
+	assert_eq(bool(mm_cls.call("is_mission_completed", st, "q_first_blaster")), false, "q_first_blaster waits for manual Collect Reward")
+	var claim_res: Dictionary = mgr.call("claim_mission_reward", st, "q_first_blaster", null, false)
+	assert_true(bool(claim_res.get("ok", false)), "claim_mission_reward succeeds for q_first_blaster")
+	assert_true(bool(st.call("owns_schematic", "dl44_pistol")), "q_first_blaster grants dl44_pistol schematic on Collect")
+	assert_true(bool(mm_cls.call("is_mission_completed", st, "q_first_blaster")), "q_first_blaster recorded in completed_missions")
+	assert_eq(bool((mm_cls.call("can_accept_track_a", st, "q_first_blaster") as Dictionary)["ok"]), false, "Track A mission never repeats after completion")
+
+	# Co-op helper mode: completed teammate can assist with zero duplicate Track A rewards
+	var q1_spec: Dictionary = mc_cls.call("get_track_a_spec", "q_first_blaster")
+	mgr.call("apply_remote_sync", st, "accept", {"mission": q1_spec}, null)
+	assert_true(bool(mm_cls.call("is_mission_active", st, "q_first_blaster")), "Co-op helper joins completed Track A mission")
+	var helper_res: Dictionary = mgr.call("claim_mission_reward", st, "q_first_blaster", null, false)
+	assert_true(bool(helper_res.get("coop_helper", false)), "Co-op helper claim grants no duplicate reward")
+
+	# Track B dynamic ops: 3-4 rotating, scaled, zero Track A duplication
+	var ops_solo: Array = mgr.call("get_dynamic_ops", st, 1, 10)
+	var ops_quad: Array = mgr.call("get_dynamic_ops", st, 4, 10)
+	assert_true(ops_solo.size() >= 3 and ops_solo.size() <= 4, "Track B generates 3-4 rotating dynamic ops")
+	var solo_cr: int = int(((ops_solo[0] as Dictionary)["rewards"] as Dictionary)["credits"])
+	var quad_cr: int = int(((ops_quad[0] as Dictionary)["rewards"] as Dictionary)["credits"])
+	assert_true(quad_cr > solo_cr, "Track B rewards scale up for larger co-op squads")
+	assert_true(bool((mgr.call("accept_mission", st, ops_solo[0], 1, false) as Dictionary)["ok"]), "Accepts Track B dynamic op")
+	var ops_after: Array = mgr.call("get_dynamic_ops", st, 1, 10)
+	var dup_found: bool = false
+	for o in ops_after:
+		if str((o as Dictionary).get("template_id", "")) == str((ops_solo[0] as Dictionary).get("template_id", "")):
+			dup_found = true
+	assert_eq(dup_found, false, "Track B does not duplicate active dynamic op template")
+	assert_true(bool(mgr.call("abandon_mission", st, str((ops_solo[0] as Dictionary)["mission_id"]))), "Track B dynamic op can be abandoned")
+
+	# q_kyber_awakening unlocks after q_grapple_rig for both Force & non-Force heroes
+	var comp_tmp: PackedStringArray = st.get("completed_missions")
+	comp_tmp.append("q_grapple_rig")
+	st.set("completed_missions", comp_tmp)
+	assert_true(bool((mm_cls.call("can_accept_track_a", st, "q_kyber_awakening") as Dictionary)["ok"]), "Non-Force hero can take q_kyber_awakening for alternate rewards")
+	st.set("archetype", "Force Exile")
+	assert_true(bool((mm_cls.call("can_accept_track_a", st, "q_kyber_awakening") as Dictionary)["ok"]), "Force Exile unlocks q_kyber_awakening after q_grapple_rig")
+
+	# M7.4 Bridge: HackingTerminalUI target IDs match MissionManager q_cr90_heist & slice_target advances step
+	var cr90_spec: Dictionary = mc_cls.call("get_track_a_spec", "q_cr90_heist")
+	var am_tmp: Array[Dictionary] = [cr90_spec.duplicate(true)]
+	st.set("active_missions", am_tmp)
+	var ht_targets: Array = ht_cls.call("get_available_targets", st)
+	assert_eq(ht_targets.size(), 1, "HackingTerminalUI recognizes MissionManager q_cr90_heist")
+	assert_eq(str((ht_targets[0] as Dictionary)["target_id"]), "cr90_hangar_relay", "HackingTerminalUI matches cr90_hangar_relay")
+	mgr.call("record_event", st, "slice_target", {"target_id": "cr90_hangar_relay"}, null, false)
+	var cur_cr90: Dictionary = (st.get("active_missions") as Array)[0]
+	var step0_prog: int = int(((cur_cr90["steps"] as Array)[0] as Dictionary)["progress"])
+	assert_eq(step0_prog, 1, "slice_target event advances q_cr90_heist step 0")
+
+	# 3. RoomManager shared_missions co-op sync
+	var rm: RefCounted = rm_cls.new()
+	rm.call("create_room", 1, "host", {"hero_id": "h1", "name": "Host"})
+	assert_true(bool((rm.call("record_shared_mission_accept", 1, cr90_spec) as Dictionary)["ok"]), "RoomManager stores shared mission accept")
+	assert_true(bool((rm.call("record_shared_mission_progress", 1, "q_cr90_heist", 0, 1) as Dictionary)["ok"]), "RoomManager updates shared mission progress")
+	var ri: Dictionary = rm.call("get_room_by_peer", 1)
+	assert_eq((ri.get("shared_missions", []) as Array).size(), 1, "Room info exposes shared_missions")
+	assert_true(bool((rm.call("record_shared_mission_complete", 1, "q_cr90_heist") as Dictionary)["ok"]), "RoomManager clears completed shared mission")
+
+	# 4. Physical Mission Table stations coexist non-overlapping with Slicing Consoles
+	var check_station_pair := func(arr: Array, lbl: String) -> void:
+		var mt_pos: Variant = null
+		var sl_pos: Variant = null
+		for item in arr:
+			if item is Dictionary:
+				var sid: String = str((item as Dictionary).get("id", ""))
+				if sid == "mission_table":
+					mt_pos = (item as Dictionary).get("pos", Vector3.ZERO)
+				elif sid == "slicing_terminal":
+					sl_pos = (item as Dictionary).get("pos", Vector3.ZERO)
+		assert_true(mt_pos != null, "%s has mission_table station" % lbl)
+		assert_true(sl_pos != null, "%s retains slicing_terminal station" % lbl)
+		if mt_pos is Vector3 and sl_pos is Vector3:
+			assert_true((mt_pos as Vector3).distance_to(sl_pos as Vector3) >= 1.8, "%s mission_table does not overlap slicing_terminal" % lbl)
+	check_station_pair.call(ig_cls.call("get_interactive_stations"), "Ignis")
+	check_station_pair.call(vr_cls.call("get_interactive_stations"), "Virelia")
+	check_station_pair.call(sc_cls.get("CAPITAL_INTERIOR_STATIONS"), "Capital ships")
+	check_station_pair.call((sc_cls.call("get_spec", "yt1300") as Dictionary).get("interior_stations", []), "YT-1300")
+	check_station_pair.call(wsi_cls.get("STATIONS"), "WalkableShipInterior")
+
+	# 5. IntroCutscene beats & skip callback
+	var ic_world := Node3D.new()
+	root.add_child(ic_world)
+	var ic := ic_cls.new() as CanvasLayer
+	ic_world.add_child(ic)
+	await process_frame
+	var finished_flag := {"done": false, "skipped": false}
+	ic.call("start_cutscene", ic_world, null, func(sk: bool) -> void:
+		finished_flag["done"] = true
+		finished_flag["skipped"] = sk)
+	assert_true(bool(ic.call("is_playing")), "IntroCutscene starts playing")
+	ic.call("advance_for_test", 6.0)
+	assert_eq(int(ic.call("get_beat_index")), 1, "IntroCutscene advances to beat 1")
+	ic.call("skip")
+	assert_true(bool(finished_flag["done"]) and bool(finished_flag["skipped"]), "IntroCutscene skip invokes callback cleanly")
+	ic_world.queue_free()
+
+	# 6. MissionTableUI renders roster & dossier cleanly
+	var mt_ui := mt_cls.new() as PanelContainer
+	root.add_child(mt_ui)
+	await process_frame
+	mt_ui.call("open_table", null, mgr, 2)
+	mt_ui.queue_free()
+
+	# 7. Progressive FieldManualBook: fresh hero has 2 starter spreads only, all 10 spread images exist
+	var fresh_st: RefCounted = hs_cls.new()
+	fresh_st.set("level", 1)
+	fresh_st.set("force_rank", 0)
+	fresh_st.set("discovered_lore", PackedStringArray())
+	var starter_spreads: Array = fm_cls.call("get_unlocked_spreads", fresh_st)
+	assert_eq(starter_spreads.size(), 2, "Fresh hero sees strictly 2 starter Field Manual spreads")
+	assert_true(bool(fm_cls.call("unlock_page_for_hero", fresh_st, "slicing_hacking", false)), "Unlocks slicing_hacking manual page")
+	assert_eq((fm_cls.call("get_unlocked_spreads", fresh_st) as Array).size(), 3, "Unlocked manual page appears in spread list")
+	for sp_var in (fm_cls.get("SPREADS") as Array):
+		var sp_d: Dictionary = sp_var
+		var ip: String = str(sp_d.get("image", ""))
+		assert_true(ip != "" and FileAccess.file_exists(ip), "Manual spread image exists: %s" % ip)
+	for mid_var in order:
+		var mspec: Dictionary = mc_cls.call("get_track_a_spec", str(mid_var))
+		var cip: String = str(mspec.get("card_image", ""))
+		assert_true(cip != "" and FileAccess.file_exists(cip), "Mission card image exists: %s" % cip)
+
+	# 8. FrontierNPC AI FSM (FACE_PLAYER & REACT) + live SpaceEncounterManager reward path
+	var npc := (load("res://scenes/npcs/frontier_npc.tscn") as PackedScene).instantiate() as CharacterBody3D
+	npc.set("display_name", "Test Contact")
+	npc.set("can_talk", true)
+	root.add_child(npc)
+	await process_frame
+	var lines: PackedStringArray = npc.call("start_interaction", Vector3(2.0, 0.0, 0.0))
+	assert_true(not lines.is_empty(), "Talkable NPC returns dialogue lines")
+	assert_eq(int(npc.call("get_ai_state")), int(npc_cls.AIState.FACE_PLAYER), "NPC enters FACE_PLAYER state on interaction")
+	npc.call("trigger_react", Vector3(-2.0, 0.0, 1.0), 1.0)
+	assert_eq(int(npc.call("get_ai_state")), int(npc_cls.AIState.REACT), "NPC enters REACT state")
+	npc.queue_free()
+
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	hero.add_to_group("player")
+	root.add_child(hero)
+	await process_frame
+	var hst: RefCounted = hero.get("stats")
+	var cr_before: int = int(hst.get("credits"))
+	var sem := sem_cls.new() as Node3D
+	root.add_child(sem)
+	await process_frame
+	var enc: Dictionary = sem.call("try_spawn_encounter", hero, "imperial_corvette")
+	var esc_count: int = int(enc.get("remaining_escorts", 0))
+	for _k in esc_count:
+		sem.call("_on_escort_destroyed", str(enc["id"]))
+	assert_true(int(hst.get("credits")) > cr_before, "SpaceEncounterManager awards live player hero credits on resolution")
+	sem.call("clear_all")
+	sem.queue_free()
+	hero.queue_free()
 	await process_frame
 	return true
 
@@ -4527,6 +4720,165 @@ func test_m74_unified_space_slicing_and_encounters() -> bool:
 	hero.queue_free()
 	focus.queue_free()
 	sector.queue_free()
+	await process_frame
+	return true
+
+
+func test_playtest_polish_pass() -> bool:
+	# 1. Base build mode & Imperial Relay completely removed
+	assert_eq(ResourceLoader.exists("res://scripts/building/grid_builder.gd"), false, "grid_builder.gd removed")
+	assert_eq(InputMap.has_action(&"build_mode"), false, "build_mode input action removed")
+	var ig_cls := load("res://scripts/worlds/ignis_terrain_builder.gd") as GDScript
+	var has_relay: bool = false
+	for st_d in (ig_cls.call("get_interactive_stations") as Array):
+		if str((st_d as Dictionary).get("id", "")) == "relay":
+			has_relay = true
+	assert_eq(has_relay, false, "Ignis relay station removed")
+
+	# 2. Kessara Capital Drydock moved to open desert & registered on map regions
+	var kt_cls := load("res://scripts/worlds/kessara_terrain_builder.gd") as GDScript
+	var kregs: Dictionary = kt_cls.get("REGIONS")
+	assert_true(kregs.has("capital_drydock"), "Kessara REGIONS includes capital_drydock")
+	assert_eq((kregs["capital_drydock"] as Dictionary)["pos"], Vector2(-190.0, 220.0), "capital_drydock sits in open desert field")
+
+	# 3. Curated Shipyard & Speeder Broker shop
+	var bv_cls := load("res://scripts/ui/bounty_vendor_ui.gd") as GDScript
+	assert_eq((bv_cls.get("SHOP_VEHICLES") as PackedStringArray).size(), 1, "Broker sells curated speeder stock (1)")
+	assert_eq((bv_cls.get("SHOP_SHIPS") as PackedStringArray).size(), 3, "Broker sells curated starship stock (3)")
+
+	# 4. Hero starts with 0 grenades & unarmed; pickup auto-equips blaster; drop clears hand; grapple release hides cable
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(hero)
+	await process_frame
+	assert_eq(int(hero.get("grenade_count")), 0, "Hero starts with 0 grenades")
+	var picked: Dictionary = hero.call("pickup_world_item", {"item_id": "test_dl44", "name": "Test DL-44", "category": "weapon", "template_id": "dl44_pistol", "parts": {}})
+	assert_eq(str(picked.get("category", "")), "weapon", "Pickup returned blaster item")
+	var eq_g: Dictionary = (hero.get("stats") as RefCounted).get("equipped_gear")
+	assert_true(eq_g.has("weapon") and not (eq_g["weapon"] as Dictionary).is_empty(), "Blaster pickup auto-equipped into weapon slot")
+	hero.call("switch_weapon", 1) # BLASTER
+	hero.call("drop_gear_item", "weapon", true)
+	assert_eq(int(hero.get("weapon_mode")), 2, "Dropping active blaster clears hand to UNARMED (2)")
+	hero.call("_release_grapple")
+	assert_eq(bool(hero.get("is_grappling")), false, "Releasing grapple clears is_grappling")
+	hero.queue_free()
+
+	# 5. WorldItemPickup builds real 3D model
+	var wip_cls := load("res://scripts/worlds/world_item_pickup.gd") as GDScript
+	var wip := wip_cls.new() as Node3D
+	root.add_child(wip)
+	wip.call("setup", "p_test", {"name": "Test Blaster", "category": "weapon", "template_id": "dl44_pistol", "parts": {}}, Vector3.ZERO)
+	assert_true(wip.get_child_count() >= 1, "WorldItemPickup builds child nodes for real 3D model")
+	wip.queue_free()
+
+	# 6. Lowered blaster ADS
+	var fp_cls := load("res://scripts/player/first_person_rig.gd") as GDScript
+	assert_true((fp_cls.get("BLASTER_ADS_POS") as Vector3).y <= -0.14, "BLASTER_ADS_POS lowered to <= -0.14")
+
+	# 7. Force Push gated until Force Rank >= 1 (after meditating once)
+	var f_hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(f_hero)
+	await process_frame
+	f_hero.call("apply_hero_profile", {
+		"hero_id": "test_push_gate",
+		"name": "Exile",
+		"archetype": "Force Exile",
+		"kyber_id": "cobalt",
+		"attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 7},
+		"force_rank": 0,
+	})
+	var stam_before: float = float(f_hero.get("stamina"))
+	f_hero.call("trigger_force_push")
+	assert_eq(float(f_hero.get("stamina")), stam_before, "Force Push blocked before meditating (force_rank == 0)")
+	var f_st := f_hero.get("stats") as RefCounted
+	f_st.set("force_rank", 1)
+	f_hero.call("trigger_force_push")
+	assert_true(float(f_hero.get("stamina")) < stam_before, "Force Push allowed after meditating (force_rank >= 1)")
+
+	# 8. Overhead Cleave ignores good NPCs and damages Raider enemies
+	var npc_ps := load("res://scenes/npcs/frontier_npc.tscn") as PackedScene
+	var good_npc := npc_ps.instantiate() as Node3D
+	good_npc.set("role", 0) # CITIZEN_PATROL
+	good_npc.position = Vector3(1.2, 0.0, 0.0)
+	root.add_child(good_npc)
+	var bad_npc := npc_ps.instantiate() as Node3D
+	bad_npc.set("role", 4) # RAIDER_ENEMY
+	bad_npc.position = Vector3(-1.2, 0.0, 0.0)
+	root.add_child(bad_npc)
+	await process_frame
+	var good_hc := good_npc.get_node_or_null("HealthComponent")
+	var bad_hc := bad_npc.get_node_or_null("HealthComponent")
+	var good_hp0: float = float(good_hc.get("hp")) if good_hc != null else 0.0
+	var bad_hp0: float = float(bad_hc.get("hp")) if bad_hc != null else 0.0
+	f_hero.global_position = Vector3.ZERO
+	f_hero.call("_execute_plunge_impact")
+	if good_hc != null:
+		assert_eq(float(good_hc.get("hp")), good_hp0, "Good NPC takes zero damage from Overhead Cleave")
+	if bad_hc != null:
+		assert_true(float(bad_hc.get("hp")) < bad_hp0, "Raider NPC takes damage from Overhead Cleave")
+	good_npc.queue_free()
+	bad_npc.queue_free()
+
+	# 9. HeroPreviewViewport.set_empty(true) hides turntable
+	var pv := (load("res://scripts/ui/hero_preview_viewport.gd") as GDScript).new() as Control
+	root.add_child(pv)
+	await process_frame
+	pv.call("set_empty", true)
+	var tt := pv.get("_turntable") as Node3D
+	assert_true(tt != null and not tt.visible, "HeroPreviewViewport.set_empty(true) hides turntable")
+	pv.queue_free()
+
+	# 10. Completed missions show all steps met & MissionTableUI auto-selects ready -> active -> next open
+	var hs_cls := load("res://scripts/rpg/hero_stats.gd") as GDScript
+	var mm_cls := load("res://scripts/rpg/mission_manager.gd") as GDScript
+	var mt_cls := load("res://scripts/ui/mission_table_ui.gd") as GDScript
+	var m_st: RefCounted = hs_cls.new()
+	m_st.set("archetype", "Force Exile")
+	var comp_arr: PackedStringArray = PackedStringArray(["q_first_blaster"])
+	m_st.set("completed_missions", comp_arr)
+	var roster: Array = mm_cls.call("get_track_a_roster", m_st)
+	var q1_entry: Dictionary = roster[0]
+	assert_eq(str(q1_entry.get("status", "")), "completed", "q_first_blaster listed as completed")
+	for sd in (q1_entry.get("steps", []) as Array):
+		assert_eq(int((sd as Dictionary).get("progress", 0)), int((sd as Dictionary).get("target", 1)), "Completed quest step shows full progress")
+	f_hero.set("stats", m_st)
+	var mt := mt_cls.new() as Control
+	root.add_child(mt)
+	await process_frame
+	var mgr: RefCounted = mm_cls.new()
+	mt.call("open_table", f_hero, mgr, 1)
+	var sel_next: Dictionary = mt.get("_selected_item")
+	assert_eq(str(sel_next.get("mission_id", "")), "q_grapple_rig", "MissionTableUI auto-selects next mission after last completed")
+	mgr.call("accept_mission", m_st, "q_grapple_rig", 1, false)
+	mt.call("open_table", f_hero, mgr, 1)
+	assert_eq(str((mt.get("_selected_item") as Dictionary).get("mission_id", "")), "q_grapple_rig", "MissionTableUI auto-selects active mission")
+	mt.queue_free()
+	f_hero.queue_free()
+
+	# 11. PlanetSurfaceMap stores mission markers cleanly
+	var smap := (load("res://scripts/ui/planet_surface_map.gd") as GDScript).new() as Control
+	root.add_child(smap)
+	await process_frame
+	smap.call("set_mission_markers", [{"planet": "kessara", "pos": Vector2(420.0, 40.0), "label": "Scrap & Repulsors", "desc": "Defeat Raiders", "kind": "objective"}])
+	assert_eq((smap.get("_mission_markers") as Array).size(), 1, "PlanetSurfaceMap stores mission markers")
+	smap.queue_free()
+
+	# 12. Unowned _pad_ship on Mos Vespera has hidden mesh AND zero active child StaticBody3D collision
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	var pad_ship := mv.get("_pad_ship") as Node3D
+	var mv_hero := mv.get("_hero") as Node3D
+	var mv_st: RefCounted = mv_hero.get("stats") if mv_hero != null else null
+	var gs := root.get_node_or_null("GameSettings")
+	var dev_all_on: bool = bool(gs.call("is_dev_unlock_active")) if gs != null else false
+	if pad_ship != null and not dev_all_on and mv_st != null and not bool(mv_st.call("owns_ship", str(mv.get("_selected_ship_id")))):
+		assert_eq(pad_ship.visible, false, "Unowned _pad_ship is hidden")
+		var active_cols: int = 0
+		for co in pad_ship.find_children("*", "CollisionObject3D", true, false):
+			if (co as CollisionObject3D).collision_layer != 0:
+				active_cols += 1
+		assert_eq(active_cols, 0, "Unowned _pad_ship has zero active child colliders")
+	mv.queue_free()
 	await process_frame
 	return true
 

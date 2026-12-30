@@ -177,6 +177,10 @@ func refresh() -> void:
 	if st.force_rank >= ForceTraining.MAX_RANK:
 		_meditate_btn.disabled = true
 		_meditate_btn.text = "Grand Master Achieved"
+	elif not st.has_force_access() and int(st.resources.get("kyber", 0)) <= 0:
+		_meditate_btn.disabled = false
+		_meditate_btn.text = "Attune & Inspect Shrine"
+		_msg_lbl.text = "Non-Force hero: inspect the shrine to complete your mission step."
 	else:
 		_meditate_btn.disabled = not bool(ev["ok"])
 		_meditate_btn.text = ("Meditate & Promote to %s" % str(ev["title"])) if bool(ev["ok"]) else "Complete Trial Requirements"
@@ -190,12 +194,21 @@ func _fmt_mass(kg: float) -> String:
 	return "%d kg" % int(round(kg))
 
 
+signal shrine_meditated(planet_id: String, promoted: bool)
+
 func _on_meditate() -> void:
 	if _hero_ref == null or _hero_ref.stats == null:
 		return
 	var shrine_pid: String = _shrine_ref.planet_id if _shrine_ref != null else "kessara"
+	if not _hero_ref.stats.has_force_access() and int(_hero_ref.stats.resources.get("kyber", 0)) <= 0:
+		_msg_lbl.text = "You attune your scanner to the ancient shrine's resonance."
+		GameEvents.toast_message.emit("Shrine inspected — objective updated!")
+		shrine_meditated.emit(shrine_pid, false)
+		refresh()
+		return
 	var res: Dictionary = ForceTraining.meditate_promote(_hero_ref.stats, shrine_pid)
-	if bool(res["ok"]):
+	var promoted: bool = bool(res["ok"])
+	if promoted:
 		_hero_ref.commit_hero_progress()
 		GameEvents.force_rank_changed.emit(int(res["new_rank"]), str(res["title"]))
 		AudioDirector.play_sfx("force_double_jump", -1.0, 0.02, 0.95)
@@ -203,6 +216,7 @@ func _on_meditate() -> void:
 		_msg_lbl.text = str(res["perks"])
 	else:
 		_msg_lbl.text = str(res["reason"])
+	shrine_meditated.emit(shrine_pid, promoted)
 	refresh()
 
 

@@ -107,7 +107,7 @@ var _grapple_cable_mesh: ImmediateMesh
 var _grapple_launch_t: float = 0.0
 var _grapple_latched: bool = false
 var _grapple_hand_bone: BoneAttachment3D
-var grenade_count: int = 3
+var grenade_count: int = 0
 var max_grenades: int = 5
 var equipped_grenade: Dictionary = {"name": "Thermal Detonator", "kind": "thermal", "damage": 76.0, "radius": 8.5, "fuse": 1.8, "impact_fuse": false}
 var _grenade_cd: float = 0.0
@@ -422,28 +422,48 @@ func _build_rig() -> void:
 	_grapple_claw.top_level = true
 	_grapple_claw.visible = false
 	var cmat := StandardMaterial3D.new()
-	cmat.albedo_color = Color(0.32, 0.34, 0.38)
-	cmat.metallic = 0.85
-	cmat.roughness = 0.28
+	cmat.albedo_color = Color(0.28, 0.31, 0.36)
+	cmat.metallic = 0.88
+	cmat.roughness = 0.26
+	var brass_m := StandardMaterial3D.new()
+	brass_m.albedo_color = Color(0.82, 0.64, 0.30)
+	brass_m.metallic = 0.82
+	brass_m.roughness = 0.30
 	var hub := MeshInstance3D.new()
 	var hcyl := CylinderMesh.new()
-	hcyl.top_radius = 0.065; hcyl.bottom_radius = 0.045; hcyl.height = 0.18; hcyl.material = cmat
+	hcyl.top_radius = 0.055; hcyl.bottom_radius = 0.042; hcyl.height = 0.24; hcyl.radial_segments = 14; hcyl.material = cmat
 	hub.mesh = hcyl; hub.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	_grapple_claw.add_child(hub)
+	var collar := MeshInstance3D.new()
+	var ccyl := CylinderMesh.new()
+	ccyl.top_radius = 0.072; ccyl.bottom_radius = 0.072; ccyl.height = 0.06; ccyl.radial_segments = 14; ccyl.material = brass_m
+	collar.mesh = ccyl; collar.rotation_degrees = Vector3(90.0, 0.0, 0.0); collar.position = Vector3(0.0, 0.0, -0.06)
+	_grapple_claw.add_child(collar)
 	var glow_ring := MeshInstance3D.new()
 	var trm := TorusMesh.new()
-	trm.inner_radius = 0.055; trm.outer_radius = 0.085; trm.material = gmat
-	glow_ring.mesh = trm; glow_ring.rotation_degrees = Vector3(90.0, 0.0, 0.0); glow_ring.position = Vector3(0.0, 0.0, 0.07)
+	trm.inner_radius = 0.058; trm.outer_radius = 0.082
+	var cyan_gm := StandardMaterial3D.new()
+	cyan_gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cyan_gm.albedo_color = Color(0.28, 0.90, 1.0)
+	trm.material = cyan_gm
+	glow_ring.mesh = trm; glow_ring.rotation_degrees = Vector3(90.0, 0.0, 0.0); glow_ring.position = Vector3(0.0, 0.0, 0.08)
 	_grapple_claw.add_child(glow_ring)
-	for pi in 3:
-		var ang: float = float(pi) * TAU / 3.0
+	for pi in 4:
+		var ang: float = float(pi) * TAU / 4.0 + PI * 0.25
 		var prong := MeshInstance3D.new()
 		var pm_b := BoxMesh.new()
-		pm_b.size = Vector3(0.028, 0.028, 0.22); pm_b.material = cmat
+		pm_b.size = Vector3(0.024, 0.028, 0.26); pm_b.material = cmat
 		prong.mesh = pm_b
-		prong.position = Vector3(cos(ang) * 0.095, sin(ang) * 0.095, -0.07)
-		prong.rotation = Vector3(-0.42 * sin(ang), 0.42 * cos(ang), ang)
+		prong.position = Vector3(cos(ang) * 0.105, sin(ang) * 0.105, -0.10)
+		prong.rotation = Vector3(-0.48 * sin(ang), 0.48 * cos(ang), ang)
 		_grapple_claw.add_child(prong)
+		var tip := MeshInstance3D.new()
+		var tm_b := BoxMesh.new()
+		tm_b.size = Vector3(0.018, 0.022, 0.09); tm_b.material = brass_m
+		tip.mesh = tm_b
+		tip.position = Vector3(cos(ang) * 0.145, sin(ang) * 0.145, -0.22)
+		tip.rotation = Vector3(0.55 * sin(ang), -0.55 * cos(ang), ang)
+		_grapple_claw.add_child(tip)
 	add_child(_grapple_claw)
 
 	_grapple_cable_mesh = ImmediateMesh.new()
@@ -655,14 +675,16 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 			equip_custom_blueprint(w_rec["bp_dict"], false)
 	if stats.saved_weapon_mode >= 0 and stats.saved_weapon_mode <= 3:
 		var m_rest: WeaponMode = stats.saved_weapon_mode as WeaponMode
-		if m_rest == WeaponMode.LIGHTSABER and not has_force_access():
-			m_rest = WeaponMode.BLASTER
+		if m_rest == WeaponMode.LIGHTSABER and (not has_force_access() or not has_equipped_saber()):
+			m_rest = WeaponMode.UNARMED
+		elif m_rest == WeaponMode.BLASTER and not has_equipped_blaster():
+			m_rest = WeaponMode.UNARMED
+		elif m_rest == WeaponMode.GRENADE and grenade_count <= 0:
+			m_rest = WeaponMode.UNARMED
 		weapon_mode = m_rest
-	elif has_force_access():
-		weapon_mode = WeaponMode.LIGHTSABER
 	else:
-		weapon_mode = WeaponMode.BLASTER
-	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access():
+		weapon_mode = WeaponMode.UNARMED
+	if weapon_mode == WeaponMode.LIGHTSABER and has_force_access() and has_equipped_saber():
 		if saber_3p != null:
 			saber_3p.set_ignited(true, true)
 		if fp_rig != null:
@@ -1176,15 +1198,63 @@ func _unhandled_input(event: InputEvent) -> void:
 			try_grapple()
 
 
+func _is_record_saber(rec: Variant) -> bool:
+	if not (rec is Dictionary) or (rec as Dictionary).is_empty():
+		return false
+	var d: Dictionary = rec
+	if d.has("modular_loadout") and d["modular_loadout"] is Dictionary:
+		var ml: Dictionary = d["modular_loadout"]
+		var tid: String = str(ml.get("template_id", ""))
+		if tid == "exile_saber":
+			return true
+		var tpl: Dictionary = ModularCatalog.get_template("weapon", tid)
+		return str(tpl.get("kind", "blaster")) == "lightsaber"
+	var nm: String = str(d.get("name", "")).to_lower()
+	return nm.contains("saber")
+
+
+func has_equipped_saber() -> bool:
+	if stats == null or stats.hero_id == "":
+		return has_force_access()
+	if GameSettings != null and GameSettings.dev_mode:
+		return has_force_access()
+	for slot in ["weapon", "weapon_2"]:
+		if _is_record_saber(stats.equipped_gear.get(slot, {})):
+			return true
+	return false
+
+
+func has_equipped_blaster(slot: int = -1) -> bool:
+	if stats == null or stats.hero_id == "":
+		return true
+	if GameSettings != null and GameSettings.dev_mode:
+		return true
+	if slot == 0:
+		var r0: Variant = stats.equipped_gear.get("weapon", {})
+		return r0 is Dictionary and not (r0 as Dictionary).is_empty() and not _is_record_saber(r0)
+	if slot == 1:
+		var r1: Variant = stats.equipped_gear.get("weapon_2", {})
+		return r1 is Dictionary and not (r1 as Dictionary).is_empty() and not _is_record_saber(r1)
+	return has_equipped_blaster(0) or has_equipped_blaster(1)
+
+
 func switch_weapon(new_mode: WeaponMode) -> void:
-	if new_mode == WeaponMode.LIGHTSABER and not has_force_access():
-		new_mode = WeaponMode.BLASTER
+	if new_mode == WeaponMode.LIGHTSABER and (not has_force_access() or not has_equipped_saber()):
+		if stats != null and stats.hero_id != "":
+			GameEvents.toast_message.emit("No lightsaber equipped — craft one at a Fabrication Workbench")
+		new_mode = WeaponMode.UNARMED
+	elif new_mode == WeaponMode.BLASTER and not has_equipped_blaster():
+		GameEvents.toast_message.emit("No blaster equipped — craft or pick up a blaster first")
+		new_mode = WeaponMode.UNARMED
+	elif new_mode == WeaponMode.GRENADE and grenade_count <= 0 and stats != null and stats.hero_id != "":
+		GameEvents.toast_message.emit("No grenades carried")
+		new_mode = WeaponMode.UNARMED
 	if weapon_mode == new_mode:
 		_sync_weapon_visibility()
 		return
 	weapon_mode = new_mode
 	is_blocking = false
-	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access()
+	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and has_equipped_saber()
 	_sync_weapon_visibility()
 	if use_saber and saber_3p != null and saber_3p.ignited and animator != null:
 		animator.play_action_oneshot(&"saber_ignite")
@@ -1197,8 +1267,8 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 func _sync_weapon_visibility() -> void:
 	var holstered: bool = _climb_weapon_holstered or weapon_mode == WeaponMode.UNARMED
 	var show_grenade: bool = (weapon_mode == WeaponMode.GRENADE) and not holstered
-	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered and not _saber_thrown_out
-	var show_blaster: bool = ((weapon_mode == WeaponMode.BLASTER) or (weapon_mode != WeaponMode.UNARMED and not show_grenade and not has_force_access())) and not holstered
+	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and has_equipped_saber() and not holstered and not _saber_thrown_out
+	var show_blaster: bool = (weapon_mode == WeaponMode.BLASTER) and has_equipped_blaster() and not holstered
 	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and (_custom_weapon_mesh != null or _custom_weapon_root_3p != null)
 	var show_custom_blaster: bool = show_blaster and _custom_weapon_kind == "blaster" and (_custom_weapon_mesh != null or _custom_weapon_root_3p != null)
 	if saber_3p != null:
@@ -1327,6 +1397,10 @@ func _execute_plunge_impact() -> void:
 		var t := node as Node3D
 		if t == null or t == self:
 			continue
+		if t is FrontierNPC:
+			var fn := t as FrontierNPC
+			if fn.role != FrontierNPC.Role.RAIDER_ENEMY and fn.role != FrontierNPC.Role.TRAINING_TURRET:
+				continue
 		var diff: Vector3 = t.global_position - global_position
 		var hdist: float = Vector2(diff.x, diff.z).length()
 		if hdist <= 3.1 and absf(diff.y) <= 2.4:
@@ -1609,6 +1683,10 @@ func trigger_force_push() -> void:
 	if not has_force_access():
 		GameEvents.toast_message.emit("Force Push requires Force sensitivity")
 		return
+	var dev_unlock: bool = GameSettings != null and GameSettings.is_dev_unlock_active()
+	if not dev_unlock and stats != null and stats.hero_id != "" and stats.force_rank < 1:
+		GameEvents.toast_message.emit("Meditate at a Force Shrine first to unlock Force Push")
+		return
 	if _force_cooldown > 0.0 or stamina < 20.0:
 		return
 	_force_cooldown = 1.15
@@ -1665,7 +1743,8 @@ func trigger_force_push() -> void:
 	rmat.emission_energy_multiplier = 3.5
 	torus.material = rmat
 	ring.mesh = torus
-	get_tree().current_scene.add_child(ring)
+	var ring_parent: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	ring_parent.add_child(ring)
 	ring.global_position = origin + fwd * 1.1
 	ring.look_at(ring.global_position + fwd, Vector3.UP)
 	ring.rotate_object_local(Vector3.RIGHT, PI * 0.5)
@@ -1977,6 +2056,8 @@ func _release_grapple() -> void:
 		grapple_beam.visible = false
 	if _grapple_claw != null:
 		_grapple_claw.visible = false
+	if _grapple_cable_mesh != null:
+		_grapple_cable_mesh.clear_surfaces()
 	if _grapple_cable_mi != null:
 		_grapple_cable_mi.visible = false
 
@@ -2148,7 +2229,8 @@ func _physics_process(delta: float) -> void:
 					try_ledge_mantle()
 				else:
 					velocity = (to_anchor.normalized() + Vector3(0.0, 0.12, 0.0)).normalized() * GRAPPLE_SPEED
-			_update_grapple_beam()
+			if is_grappling:
+				_update_grapple_beam()
 	elif is_rolling:
 		is_climbing = false
 		_roll_timer -= delta
@@ -2632,6 +2714,32 @@ func pickup_world_item(item_data: Dictionary) -> Dictionary:
 		copy["loaner"] = true
 	elif owner_id != "" and stats != null and owner_id == stats.hero_id:
 		copy.erase("loaner")
+	# Auto-equip picked-up blasters into the first free blaster slot!
+	if stats != null and str(copy.get("category", "")) == "weapon" and not _is_record_saber(copy):
+		var free_slot: String = ""
+		if (stats.equipped_gear.get("weapon", {}) as Dictionary).is_empty():
+			free_slot = "weapon"
+		elif (stats.equipped_gear.get("weapon_2", {}) as Dictionary).is_empty():
+			free_slot = "weapon_2"
+		if free_slot != "":
+			if copy.has("modular_loadout") and copy["modular_loadout"] is Dictionary:
+				var ml_p: Dictionary = copy["modular_loadout"]
+				var msd_p: Dictionary = ModularCatalog.compute_loadout_stats("weapon", str(ml_p.get("template_id", "")), ml_p.get("parts", {}), stats.get_attr("int"))
+				var smeta := {"loaner": bool(copy.get("loaner", false)), "owner_hero_id": owner_id}
+				_on_modular_loadout_applied("weapon", ml_p, msd_p, free_slot, false, smeta)
+				return copy
+			else:
+				stats.equipped_gear[free_slot] = copy.duplicate(true)
+				if free_slot == "weapon_2":
+					active_blaster_slot = 1
+					stats.active_blaster_slot = 1
+				else:
+					active_blaster_slot = 0
+					stats.active_blaster_slot = 0
+				switch_weapon(WeaponMode.BLASTER)
+				GameEvents.inventory_changed.emit()
+				commit_hero_progress()
+				return copy
 	add_item_to_inventory(copy)
 	return copy
 
@@ -2715,18 +2823,27 @@ func unequip_gear_slot(slot: String) -> bool:
 			if weapon_mode == WeaponMode.GRENADE:
 				switch_weapon(WeaponMode.UNARMED)
 		"weapon", "weapon_2":
+			var was_saber: bool = _is_record_saber(old_rec)
 			var is_active_slot: bool = (slot == "weapon" and active_blaster_slot == 0) or (slot == "weapon_2" and active_blaster_slot == 1)
-			if is_active_slot:
+			if was_saber and weapon_mode == WeaponMode.LIGHTSABER:
+				_clear_active_weapon_meshes()
+				switch_weapon(WeaponMode.UNARMED)
+			elif is_active_slot or was_saber:
 				var fallback_slot: String = "weapon_2" if slot == "weapon" else "weapon"
 				var fb: Dictionary = stats.equipped_gear.get(fallback_slot, {})
-				if not fb.is_empty():
+				if not fb.is_empty() and not _is_record_saber(fb):
 					active_blaster_slot = 1 if fallback_slot == "weapon_2" else 0
 					stats.active_blaster_slot = active_blaster_slot
 					_apply_blaster_record(fb)
 				else:
 					active_blaster_slot = 0
 					stats.active_blaster_slot = 0
+					_clear_active_weapon_meshes()
 					_apply_blaster_record({})
+					if weapon_mode == WeaponMode.BLASTER or weapon_mode == WeaponMode.LIGHTSABER:
+						switch_weapon(WeaponMode.UNARMED)
+			_sync_weapon_visibility()
+			_emit_ui_state(true)
 	GameEvents.inventory_changed.emit()
 	commit_hero_progress()
 	return true
@@ -2919,7 +3036,8 @@ func trigger_sensor_pulse() -> void:
 	rm.emission_energy_multiplier = 3.0
 	torus.material = rm
 	ring.mesh = torus
-	get_tree().current_scene.add_child(ring)
+	var ring_parent: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	ring_parent.add_child(ring)
 	ring.global_position = global_position + Vector3(0, 0.6, 0)
 	var tw := ring.create_tween().set_parallel(true)
 	tw.tween_property(ring, "scale", Vector3(26.0, 1.0, 26.0), 0.72).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -2986,7 +3104,27 @@ func _tick_coop_sync(delta: float) -> void:
 	HolonetNet.send_state_snapshot(global_position, _yaw, _pitch, loco, int(weapon_mode), ignited, is_blocking, is_downed, health.hp)
 
 
+func _clear_active_weapon_meshes() -> void:
+	_custom_weapon_kind = ""
+	if _custom_weapon_mesh != null:
+		_custom_weapon_mesh.queue_free()
+		_custom_weapon_mesh = null
+	if _custom_weapon_root_3p != null:
+		_custom_weapon_root_3p.queue_free()
+		_custom_weapon_root_3p = null
+	if saber_3p != null:
+		saber_3p.set_ignited(false, true)
+		saber_3p.visible = false
+	if blaster_3p != null:
+		blaster_3p.visible = false
+	if fp_rig != null:
+		fp_rig.set_saber_ignited(false)
+		fp_rig.set_weapon_mode(int(WeaponMode.UNARMED))
+
+
 func _update_grapple_beam() -> void:
+	if not is_grappling:
+		return
 	var start: Vector3
 	if not is_first_person and _grapple_hand_bone != null and is_instance_valid(_grapple_hand_bone):
 		start = _grapple_hand_bone.global_position

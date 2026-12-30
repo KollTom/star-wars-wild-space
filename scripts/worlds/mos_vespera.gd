@@ -16,10 +16,11 @@ const WORKBENCH_SCENE := preload("res://scenes/building/fabrication_workbench.ts
 
 const PAD_TERMINAL_POS := Vector3(18.5, 0.9, 9.0)
 const PAD_SHIP_POS := Vector3(26.8, 0.12, 10.6)
-const CAPITAL_DOCK_POS := Vector3(175.0, 0.0, 48.0)
-const CAPITAL_TERM_POS := Vector3(95.0, 0.9, 10.0)
+const CAPITAL_DOCK_POS := Vector3(-190.0, 0.0, 220.0)
+const CAPITAL_TERM_POS := Vector3(-270.0, 0.9, 182.0)
 const SPEEDER_TERM_POS := Vector3(-8.8, 0.0, 14.0)
 const SPEEDER_BAY_POS := Vector3(-6.0, 0.85, 16.4)
+const EXILE_QUARTERS_SPAWN := Vector3(10.8, 0.25, -1.5)
 const ORBIT_ALT_START: float = 460.0
 const ORBIT_ALT_FULL: float = 1150.0
 const ORBIT_CENTER_Y: float = 2600.0
@@ -126,6 +127,9 @@ var _orbit_group: Node3D
 var _unified_space: UnifiedSpaceSector
 var _space_encounters: SpaceEncounterManager
 var _slicing_ui: HackingTerminalUI
+var _mission_mgr: MissionManager
+var _mission_table_ui: MissionTableUI
+var _intro_cutscene: IntroCutscene
 var _orbital_moons: Array[Node3D] = []
 var _orbital_belt_mm: MultiMeshInstance3D
 var _orbital_nebula_nodes: Array[Node3D] = []
@@ -138,7 +142,6 @@ var _moon_ringed: Node3D
 var _moon_crag: MeshInstance3D
 var _heat_sys: ImperialHeatSystem
 var _bounty_sys: BountySystem
-var _grid_builder: GridBuilder
 var _sky_traffic: SkyTraffic
 var _companion_droid: CompanionDroid
 var _kessara_shrine: ForceShrine
@@ -172,6 +175,10 @@ var _vaporator_cds: Array[float] = []
 var _near_vap_idx: int = -1
 var _barkeep_cd: float = 0.0
 var _near_npc_talk: FrontierNPC
+var _near_vehicle_term_node: Node3D
+var _vaporator_nodes: Array[Node3D] = []
+var _booth_nodes: Dictionary = {}
+var _mission_beacon_3d: MeshInstance3D
 var _stars_mesh: MultiMeshInstance3D
 var _distant_planet_mesh: MeshInstance3D
 var _distant_planet_atmo: MeshInstance3D
@@ -251,6 +258,8 @@ func _build_world_async() -> void:
 			_boot_layer = null
 			_boot_loading_ui = null
 	_sync_active_music()
+	if _hero != null and _hero.stats != null and not _hero.stats.seen_intro_cutscene:
+		trigger_intro_cutscene(false)
 
 
 func _run_build_step(step_idx: int) -> void:
@@ -820,6 +829,7 @@ func _build_capital_fleet_dock(pad_mat: Material) -> void:
 	term.add_child(t_lgt)
 	dock.add_child(term)
 	dock.set_meta("terminal_world_pos", Vector3(CAPITAL_DOCK_POS.x + term_local.x, deck_y + 0.9, CAPITAL_DOCK_POS.z + term_local.z))
+	_booth_nodes["capital_terminal"] = term
 
 	# Wide gentle connecting ramp from Mos Vespera eastern dune trail onto the drydock apron
 	_add_solid_box(Vector3(44.0, 0.9, 12.0), Vector3(-128.0, -2.2, -14.0), pad_mat, Vector3(0.0, 0.0, 5.8), false, dock)
@@ -983,17 +993,18 @@ func _place_architecture_and_props() -> void:
 	# Stratified Canyon Arch & Towering Monolithic Mesas pushed cleanly behind north skirmish courtyard
 	_place_glb(BASE + "canyon_arch_and_mesas.glb", Vector3(0.0, 0.0, -23.5), 0.0, Vector3(1.12, 1.12, 1.12), true, false)
 	# Richly Stocked Bazaar Market Stalls (Black-Market booth moved cleanly clear of SW archway & stairs!)
-	_place_glb(BASE + "market_stall.glb", Vector3(5.2, 0.0, 6.2), 140.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "market_stall.glb", Vector3(10.8, 0.0, 6.2), 115.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "market_stall.glb", Vector3(7.4, 0.0, 1.4), 96.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "market_stall.glb", Vector3(-10.2, 0.0, 12.2), -18.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "market_stall.glb", Vector3(-11.4, 2.48, -17.6), 12.0, Vector3(0.95, 0.95, 0.95), true, false)
-	_place_glb(BASE + "market_stall.glb", Vector3(13.8, 0.0, 10.6), 165.0, Vector3(0.95, 0.95, 0.95), true, false)
+	_booth_nodes["vendor"] = _place_glb(BASE + "market_stall.glb", Vector3(5.2, 0.0, 6.2), 140.0, Vector3.ONE, true, false)
+	_booth_nodes["munitions_stall"] = _place_glb(BASE + "market_stall.glb", Vector3(10.8, 0.0, 6.2), 115.0, Vector3.ONE, true, false)
+	_booth_nodes["food_stall"] = _place_glb(BASE + "market_stall.glb", Vector3(7.4, 0.0, 1.4), 96.0, Vector3.ONE, true, false)
+	_booth_nodes["black_market"] = _place_glb(BASE + "market_stall.glb", Vector3(-10.2, 0.0, 12.2), -18.0, Vector3.ONE, true, false)
+	_booth_nodes["curio_stall"] = _place_glb(BASE + "market_stall.glb", Vector3(-11.4, 2.48, -17.6), 12.0, Vector3(0.95, 0.95, 0.95), true, false)
+	_booth_nodes["shipyard_broker"] = _place_glb(BASE + "market_stall.glb", Vector3(13.8, 0.0, 10.6), 165.0, Vector3(0.95, 0.95, 0.95), true, false)
 	# Interactive Moisture Vaporators
 	_vaporator_positions = [Vector3(11.5, 0.0, -14.8), Vector3(-18.5, 0.0, -24.0)]
 	_vaporator_cds = [0.0, 0.0]
-	_place_glb(BASE + "moisture_vaporator.glb", _vaporator_positions[0], 25.0, Vector3.ONE, true, false)
-	_place_glb(BASE + "moisture_vaporator.glb", _vaporator_positions[1], -40.0, Vector3.ONE, true, false)
+	var vap0: Node3D = _place_glb(BASE + "moisture_vaporator.glb", _vaporator_positions[0], 25.0, Vector3.ONE, true, false)
+	var vap1: Node3D = _place_glb(BASE + "moisture_vaporator.glb", _vaporator_positions[1], -40.0, Vector3.ONE, true, false)
+	_vaporator_nodes = [vap0, vap1]
 
 	# Wrought-Iron Street Lanterns (solid poles so players can't clip through them!)
 	var lantern_pts := [
@@ -1289,6 +1300,7 @@ func _place_cantina_holos() -> void:
 	holo_sabacc.position = Vector3(-12.3, 1.25, 5.1)
 	holo_sabacc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mos_vespera_hub.add_child(holo_sabacc)
+	_booth_nodes["sabacc"] = holo_sabacc
 
 	var bounty_holo := MeshInstance3D.new()
 	var pyr := PrismMesh.new()
@@ -1301,6 +1313,7 @@ func _place_cantina_holos() -> void:
 	bounty_holo.position = Vector3(-10.7, 1.48, -2.7)
 	bounty_holo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mos_vespera_hub.add_child(bounty_holo)
+	_booth_nodes["bounties"] = bounty_holo
 
 	_cantina_music = AudioStreamPlayer3D.new()
 	_cantina_music.bus = &"Music"
@@ -1330,11 +1343,18 @@ func _spawn_salvage_crates() -> void:
 
 
 func _spawn_npcs_and_enemies() -> void:
-	# Patrolling Frontier Merchant
+	# Patrolling Frontier Merchant (named, talkable contact for q_first_blaster!)
 	var c1 := NPC_SCENE.instantiate() as FrontierNPC
 	c1.role = FrontierNPC.Role.CITIZEN_PATROL
 	c1.visual_variant = "merchant"
 	c1.display_name = "Moisture Trader"
+	c1.can_talk = true
+	c1.npc_role_title = "Bazaar Supply Trader"
+	c1.mission_hook_id = "q_first_blaster"
+	c1.dialogue_lines = PackedStringArray([
+		"Rough landing in the sector, exile? Grab scrap alloys outside the north gate and check the Fabrication Workbench.",
+		"Craft yourself a proper DL-44 Heavy Blaster before heading out past the canyon rim.",
+	])
 	c1.position = Vector3(2.5, 0.08, 3.0)
 	c1.patrol_offsets = [Vector3.ZERO, Vector3(-5.0, 0, -2.0), Vector3(-4.0, 0, 5.0), Vector3(1.5, 0, 6.0)]
 	_mos_vespera_hub.add_child(c1)
@@ -1344,27 +1364,75 @@ func _spawn_npcs_and_enemies() -> void:
 	c2.role = FrontierNPC.Role.CITIZEN_PATROL
 	c2.visual_variant = "scout"
 	c2.display_name = "Twi'lek Pathfinder"
+	c2.can_talk = true
+	c2.npc_role_title = "Canyon Trail Scout"
+	c2.mission_hook_id = "q_grapple_rig"
+	c2.dialogue_lines = PackedStringArray([
+		"The upper terraces give the cleanest sightlines out across the Badlands.",
+		"Recover a couple relay circuits and build a Grappling Hook — you'll thank me on the canyon ledges.",
+	])
 	c2.position = Vector3(-1.8, 0.08, -2.5)
 	c2.patrol_offsets = [Vector3.ZERO, Vector3(4.2, 0, -3.8), Vector3(6.8, 0, 1.4), Vector3(-0.5, 0, 4.2)]
 	_mos_vespera_hub.add_child(c2)
 
-	# Overlook Balcony Twi'lek Scout & Merchant watching the cantilevered landing pad (concept_05!)
+	# Ambient strolling filler citizens (NO [E] Talk prompt!)
+	for amb in [
+		[Vector3(6.2, 0.08, -4.2), "merchant", "Desert Citizen", [Vector3.ZERO, Vector3(-4.5, 0.0, 2.0), Vector3(0.5, 0.0, 5.2)]],
+		[Vector3(-6.4, 0.08, 8.2), "scout", "Starport Courier", [Vector3.ZERO, Vector3(5.2, 0.0, -3.4), Vector3(2.4, 0.0, 2.8)]],
+	]:
+		var ac := NPC_SCENE.instantiate() as FrontierNPC
+		ac.role = FrontierNPC.Role.CITIZEN_PATROL
+		ac.visual_variant = amb[1]
+		ac.display_name = amb[2]
+		ac.can_talk = false
+		ac.position = amb[0]
+		var wps: Array[Vector3] = []
+		for wp_v in (amb[3] as Array):
+			wps.append(wp_v as Vector3)
+		ac.patrol_offsets = wps
+		_mos_vespera_hub.add_child(ac)
+
+	# Named Town & Cantina Contacts (unique lore dialogue + mission hooks!)
 	for b_info in [
-		[Vector3(12.2, -1.24, 23.6), -130.0, "Canyon Watcher", "scout"],
-		[Vector3(8.5, -1.24, 24.0), -155.0, "Rim Outfitter", "merchant"],
-		[Vector3(-7.6, 2.55, -8.5), -35.0, "Upper Terrace Trader", "merchant"],
-		[Vector3(4.6, 0.08, 5.2), 140.0, "Bazaar Grocer", "merchant"],
-		[Vector3(-17.4, 0.08, 1.5), 90.0, "Cantina Barkeep", "merchant"],
-		[Vector3(-12.2, 0.08, -0.8), 180.0, "Bounty Scout", "scout"],
-		[Vector3(-14.6, 0.08, 4.6), 45.0, "Corellian Gambler", "raider"],
+		[Vector3(12.2, -1.24, 23.6), -130.0, "Canyon Watcher", "scout", "Rim Lookout", "", PackedStringArray([
+			"Quiet dusk over the gorge so far — just freighter contrails high above the twin moons.",
+			"Keep an eye on the drydock ridge if you ever seize a capital runner.",
+		])],
+		[Vector3(8.5, -1.24, 24.0), -155.0, "Rim Outfitter", "merchant", "Exile Contact", "q_first_blaster", PackedStringArray([
+			"You're awake, then. Your Exile Quarters sit just east of the plaza with a Wardrobe Mirror inside.",
+			"Salvage a little Durasteel and visit the Fabrication Workbench — earn your blaster before chasing the canyons.",
+		])],
+		[Vector3(-7.6, 2.55, -8.5), -35.0, "Upper Terrace Trader", "merchant", "Terrace Peddler", "", PackedStringArray([
+			"Higher up the sandstone catches the breeze better — less grit in the fuel injectors.",
+			"If the Mission Table has contracts for Ignis Prime, pack Beskar patience.",
+		])],
+		[Vector3(4.6, 0.08, 5.2), 140.0, "Bazaar Grocer", "merchant", "Market Vendor", "", PackedStringArray([
+			"Spiced jerky and blue milk keep you moving when the canyon sun drains your stamina.",
+		])],
+		[Vector3(-17.4, 0.08, 1.5), 90.0, "Cantina Barkeep", "merchant", "Cantina Barkeep", "", PackedStringArray([
+			"Pull up a stool, pilot. The Sabacc table's warm and the Imperials stay outside the walls.",
+		])],
+		[Vector3(-12.2, 0.08, -0.8), 180.0, "Bounty Scout", "scout", "Guild Informant", "q_canyon_speeder", PackedStringArray([
+			"A raider crew holed up outside the east ridge stole a clean 74-Z repulsor coil.",
+			"Check the Mission Table if you'd rather ride than walk across Kessara.",
+		])],
+		[Vector3(-14.6, 0.08, 4.6), 45.0, "Corellian Gambler", "raider", "Freighter Drifter", "q_smuggler_freighter", PackedStringArray([
+			"Heard a YT-1300 went dark near the asteroid belt. Plenty of credits waiting for whoever tracks its signal.",
+		])],
 	]:
 		var p := NPC_SCENE.instantiate() as FrontierNPC
 		p.role = FrontierNPC.Role.CANTINA_PATRON
 		p.display_name = b_info[2]
 		p.visual_variant = b_info[3]
+		p.can_talk = true
+		p.npc_role_title = b_info[4]
+		p.mission_hook_id = b_info[5]
+		p.dialogue_lines = b_info[6]
 		p.position = b_info[0]
 		p.rotation_degrees = Vector3(0.0, b_info[1], 0.0)
 		_mos_vespera_hub.add_child(p)
+		if p.display_name == "Cantina Barkeep":
+			_booth_nodes["barkeep"] = p
 
 	# Rolling R4-K7 Astromech Droid on the cobblestones (concept_05 foreground!)
 	var astro := NPC_SCENE.instantiate() as FrontierNPC
@@ -1720,6 +1788,9 @@ func _build_orbital_layer() -> void:
 	_space_encounters = SpaceEncounterManager.new()
 	_space_encounters.name = "SpaceEncounterManager"
 	_space_encounters.visible = false
+	_space_encounters.encounter_resolved.connect(func(enc_id: String, _rew: Dictionary) -> void:
+		if _mission_mgr != null and _hero != null and _hero.stats != null:
+			_mission_mgr.record_event(_hero.stats, "space_encounter", {"encounter_id": enc_id}, _hero))
 	_orbit_group.add_child(_space_encounters)
 
 	# Compatibility references pointing straight to the real Kessara LOD planet & atmosphere inside UnifiedSpaceSector
@@ -1846,6 +1917,24 @@ func _spawn_player_and_hud() -> void:
 	_waypoint_beacon_3d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_waypoint_beacon_3d)
 
+	_mission_beacon_3d = MeshInstance3D.new()
+	_mission_beacon_3d.name = "MissionGuidanceBeacon"
+	var mcm := CylinderMesh.new()
+	mcm.top_radius = 0.22
+	mcm.bottom_radius = 0.52
+	mcm.height = 55.0
+	mcm.radial_segments = 12
+	var mmat := StandardMaterial3D.new()
+	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mmat.albedo_color = Color(0.28, 0.88, 0.96, 0.28)
+	mcm.material = mmat
+	_mission_beacon_3d.mesh = mcm
+	_mission_beacon_3d.visible = false
+	_mission_beacon_3d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_mission_beacon_3d)
+
 	if HolonetNet.is_online_coop():
 		GameEvents.session_info_changed.emit("Co-op", HolonetNet.current_room_code, HolonetNet.current_room_peers.size() + 1)
 	else:
@@ -1911,6 +2000,7 @@ func _setup_shipyard_pad() -> void:
 	scr.position = Vector3(0, 1.15, 0.26)
 	term.add_child(scr)
 	_mos_vespera_hub.add_child(term)
+	_booth_nodes["terminal"] = term
 
 	# Spawn LIVE seamless SixDofShip on Pad 1 (separate slot from _capital_ship so BOTH stay deployed!)
 	_pad_ship = SHIP_SCENE.instantiate() as SixDofShip
@@ -1924,9 +2014,7 @@ func _setup_shipyard_pad() -> void:
 	_active_ship.set_radar_texture(_flight_hud.get_radar_texture())
 	var dev_all_init: bool = GameSettings != null and GameSettings.is_dev_unlock_active()
 	if not dev_all_init and _hero != null and _hero.stats != null and not _hero.stats.owns_ship(_selected_ship_id):
-		_pad_ship.visible = false
-		_pad_ship.set_physics_process(false)
-		_pad_ship.collision_layer = 0
+		_set_ship_deployed(_pad_ship, false)
 
 	# 14 Imperial TIE Fighters patrolling 5 distinct orbital & deep-space sectors around the planet!
 	var tie_sectors := [
@@ -2039,6 +2127,7 @@ func _spawn_active_ship(ship_id: String) -> void:
 		CurvedWorldHelper.set_curvature_enabled(target_ship, true)
 		_register_sync_object("player_pad_ship", target_ship)
 	target_ship.set_parked_collision_state()
+	_set_ship_deployed(target_ship, true)
 	if is_cap:
 		_populate_capital_default_fighters(target_ship)
 	elif _hangar_ship != null and is_instance_valid(_hangar_ship) and is_cap and _hangar_ship_docked:
@@ -2300,6 +2389,7 @@ func _on_surface_waypoint_changed(active: bool, planet_id: String, world_xz: Vec
 		gy = KessaraTerrainBuilder.sample_height(world_xz.x, world_xz.y)
 	_wp_world_pos = Vector3(world_xz.x, gy + 1.2, world_xz.y)
 	_sync_waypoint_visuals()
+	_update_mission_beacon()
 
 
 func _sync_waypoint_visuals() -> void:
@@ -2321,11 +2411,12 @@ func _open_surface_map() -> void:
 	var pyaw: float = _active_ship.rotation.y if _player_mode in ["pilot", "turret"] else (_active_speeder.rotation.y if _player_mode == "vehicle" and _active_speeder != null else _hero.rotation.y)
 	_surface_map.set_markers(
 		ppos, pyaw,
-		_active_ship.global_position if _active_ship != null else Vector3.ZERO, _active_ship != null,
-		_active_speeder.global_position if _active_speeder != null else Vector3.ZERO, _active_speeder != null and not _active_speeder.is_destroyed,
+		_active_ship.global_position if _active_ship != null else Vector3.ZERO, _active_ship != null and _active_ship.visible,
+		_active_speeder.global_position if _active_speeder != null else Vector3.ZERO, _active_speeder != null and _active_speeder.visible and not _active_speeder.is_destroyed,
 		_current_system_planet,
 		_gather_teammate_map_markers()
 	)
+	_surface_map.set_mission_markers(_gather_mission_map_markers())
 	_surface_map.visible = true
 	if _hero != null:
 		_hero.studio_open = true
@@ -2791,6 +2882,7 @@ func _process(delta: float) -> void:
 	var show_orbit_sphere: bool = _in_orbit_view
 	_sync_active_music()
 	_sync_waypoint_visuals()
+	_update_mission_beacon()
 	if _wp_active and _wp_planet == _current_system_planet and not _in_orbit_view:
 		if Vector2(obs_pos.x, obs_pos.z).distance_to(Vector2(_wp_world_pos.x, _wp_world_pos.z)) <= 14.0:
 			if _surface_map != null:
@@ -2801,11 +2893,12 @@ func _process(delta: float) -> void:
 		var m_yaw: float = _active_ship.rotation.y if _player_mode in ["pilot", "turret"] else (_active_speeder.rotation.y if _player_mode == "vehicle" and _active_speeder != null else _hero.rotation.y)
 		_surface_map.set_markers(
 			obs_pos, m_yaw,
-			_active_ship.global_position if _active_ship != null else Vector3.ZERO, _active_ship != null,
-			_active_speeder.global_position if _active_speeder != null else Vector3.ZERO, _active_speeder != null and not _active_speeder.is_destroyed,
+			_active_ship.global_position if _active_ship != null else Vector3.ZERO, _active_ship != null and _active_ship.visible,
+			_active_speeder.global_position if _active_speeder != null else Vector3.ZERO, _active_speeder != null and _active_speeder.visible and not _active_speeder.is_destroyed,
 			_current_system_planet,
 			_gather_teammate_map_markers()
 		)
+		_surface_map.set_mission_markers(_gather_mission_map_markers())
 	var active_pano: ShaderMaterial = _pano_sky_mat if _current_system_planet == "kessara" else (_ignis_sky_mat if _current_system_planet == "ignis" else _virelia_sky_mat)
 	var use_pano: bool = (active_pano != null and space_blend < 0.75)
 	if absf(space_blend - _last_space_blend) > 0.005 or _last_sky_planet != _current_system_planet:
@@ -2985,6 +3078,8 @@ func _process(delta: float) -> void:
 	_near_workbench = null
 	_near_house_node = null
 	_near_vap_idx = -1
+	_near_npc_talk = null
+	_near_vehicle_term_node = null
 
 	var try_cand := func(cid: String, cprompt: String, d: float, max_r: float) -> bool:
 		if d <= max_r and d < float(best["dist"]):
@@ -3029,8 +3124,8 @@ func _process(delta: float) -> void:
 		try_cand.call("curio_stall", "Relic & Curio Trader", hpos.distance_to(Vector3(-11.4, 2.48, -17.6)), 3.2)
 		try_cand.call("shipyard_broker", "Shipyard & Speeder Broker", hpos.distance_to(Vector3(13.8, 0.0, 10.6)), 3.2)
 		try_cand.call("barkeep", "Order Frontier Drink (Cantina Barkeep)", hpos.distance_to(Vector3(-17.4, 0.08, 1.5)), 3.1)
-		try_cand.call("relay", "Slice Imperial Relay (clear Heat)", hpos.distance_to(Vector3(11.5, 0.0, -18.5)), 3.0)
 		try_cand.call("slicing_terminal", "Open Slicing Console", hpos.distance_to(Vector3(-12.8, 0.0, 10.6)), 3.0)
+		try_cand.call("mission_table", "Open Mission Table", hpos.distance_to(Vector3(-3.8, 0.0, -4.2)), 3.1)
 		var cur_sname: String = str(_active_ship.ship_spec.get("name", "Ship")) if _active_ship != null else "None"
 		try_cand.call("terminal", "Open Shipyard Terminal (%s)" % cur_sname, hpos.distance_to(PAD_TERMINAL_POS), 3.4)
 		if _is_near_capital_dock_terminal(hpos):
@@ -3049,6 +3144,7 @@ func _process(delta: float) -> void:
 		if try_cand.call("speeder_terminal", "Open Vehicle Spawner (%s)" % str(vt["label"]), hpos.distance_to(vt["term_pos"]), 3.5):
 			_active_vehicle_bay_pos = vt["bay_pos"]
 			_active_vehicle_bay_label = str(vt["label"])
+			_near_vehicle_term_node = vt.get("node", null) as Node3D
 
 	for vi in _vaporator_positions.size():
 		if _vaporator_cds[vi] <= 0.0 and try_cand.call("vaporator", "Harvest Moisture Vaporator", hpos.distance_to(_vaporator_positions[vi]), 2.8):
@@ -3064,14 +3160,19 @@ func _process(delta: float) -> void:
 		if fn == null or not fn.is_visible_in_tree():
 			continue
 		if fn.role == FrontierNPC.Role.ASTROMECH_DROID:
-			try_cand.call("r4_ping", "Talk to R4-K7 (Ore & Enemy Ping)", hpos.distance_to(fn.global_position), 2.6)
-		elif fn.role == FrontierNPC.Role.GONK_DROID:
-			try_cand.call("gonk_charge", "Recharge at GNK-7 (Full Fuel & Stamina)", hpos.distance_to(fn.global_position), 2.6)
-		elif fn.role == FrontierNPC.Role.CITIZEN_PATROL or fn.role == FrontierNPC.Role.CANTINA_PATRON:
-			if try_cand.call("npc_talk", "Talk to %s" % fn.display_name, hpos.distance_to(fn.global_position), 2.6):
+			if try_cand.call("r4_ping", "Talk to R4-K7 (Ore & Enemy Ping)", hpos.distance_to(fn.global_position), 2.6):
 				_near_npc_talk = fn
+		elif fn.role == FrontierNPC.Role.GONK_DROID:
+			if try_cand.call("gonk_charge", "Recharge at GNK-7 (Full Fuel & Stamina)", hpos.distance_to(fn.global_position), 2.6):
+				_near_npc_talk = fn
+		elif fn.role == FrontierNPC.Role.CITIZEN_PATROL or fn.role == FrontierNPC.Role.CANTINA_PATRON:
+			if fn.can_talk:
+				if try_cand.call("npc_talk", "Talk to %s" % fn.display_name, hpos.distance_to(fn.global_position), 2.6):
+					_near_npc_talk = fn
 
 	for psh_c in _get_player_ships():
+		if not psh_c.visible:
+			continue
 		var p_walk: bool = bool(psh_c.ship_spec.get("walkable", false))
 		var p_loc: Vector3 = psh_c.to_local(hpos)
 		if p_walk and (_hero_aboard_ship or not bool(psh_c.ship_spec.get("capital_class", false))):
@@ -3169,16 +3270,28 @@ func _resolve_highlight_node(near_id: String, hpos: Vector3) -> Node3D:
 				if not bool(as_spec.get("capital_class", false)) and not bool(as_spec.get("walkable", false)):
 					return _active_ship
 			return null
+		"speeder_terminal":
+			return _near_vehicle_term_node if (_near_vehicle_term_node != null and is_instance_valid(_near_vehicle_term_node)) else null
+		"vaporator":
+			if _near_vap_idx >= 0 and _near_vap_idx < _vaporator_nodes.size():
+				var vn: Node3D = _vaporator_nodes[_near_vap_idx]
+				return vn if (vn != null and is_instance_valid(vn)) else null
+			return null
+		"barkeep":
+			var bk: Variant = _booth_nodes.get("barkeep", null)
+			return bk as Node3D if (bk is Node3D and is_instance_valid(bk)) else null
+		"npc_talk", "r4_ping", "gonk_charge":
+			return _near_npc_talk if (_near_npc_talk != null and is_instance_valid(_near_npc_talk)) else null
 		"turret", "bacta", "bench":
 			return null
+	if _booth_nodes.has(near_id):
+		var bn: Variant = _booth_nodes[near_id]
+		if bn is Node3D and is_instance_valid(bn):
+			return bn as Node3D
 	var search_pos: Vector3 = hpos
 	match near_id:
-		"bounties", "vendor", "munitions_stall", "food_stall", "black_market", "curio_stall", "shipyard_broker", "barkeep", "sabacc":
-			return null
 		"wardrobe_plaza":
 			search_pos = Vector3(-7.2, 0.0, 12.2)
-		"relay":
-			search_pos = Vector3(11.5, 0.0, -18.5)
 		"terminal":
 			search_pos = PAD_TERMINAL_POS
 		"vaporator":
@@ -3199,8 +3312,13 @@ func _find_nearest_prop_node(pos: Vector3, max_r: float) -> Node3D:
 			if n3 is MeshInstance3D or n3 is StaticBody3D or n3 is CharacterBody3D or n3.get_child_count() <= 12:
 				var d: float = n3.global_position.distance_to(pos)
 				if d < best_d:
-					# Skip huge floor slabs
-					if n3.name.contains("Floor") or n3.name.contains("Ground") or n3.name.contains("Slab"):
+					var nm: String = n3.name
+					if (nm.begins_with("@")
+						or nm.contains("Floor") or nm.contains("Ground") or nm.contains("Slab")
+						or nm.contains("Cantina") or nm.contains("House_") or nm.contains("Terrace")
+						or nm.contains("Arch") or nm.contains("Wall") or nm.contains("Stair")
+						or nm.contains("Mesa") or nm.contains("Cliff") or nm.contains("Terrain")
+						or nm.contains("Pad") or nm.contains("Dock") or nm.contains("Roof")):
 						continue
 					best_d = d
 					best_n = n3
@@ -3251,11 +3369,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _near_crate != null and is_instance_valid(_near_crate):
 					_near_crate.loot()
 					_ship_station_near = ""
+					if _mission_mgr != null and _hero != null and _hero.stats != null:
+						_mission_mgr.record_event(_hero.stats, "gather", {"item": "salvage"}, _hero)
+						FieldManualBook.sync_progression_unlocks(_hero.stats, true)
 			"workbench":
 				_open_studio(true)
 			"resource":
 				if _near_resource != null and is_instance_valid(_near_resource):
-					_near_resource.harvest()
+					var rtype: String = _near_resource.resource_type
+					var drop_res: Dictionary = _near_resource.harvest()
+					if _mission_mgr != null and _hero != null and _hero.stats != null:
+						_mission_mgr.record_event(_hero.stats, "gather", {"item": rtype, "amount": maxi(1, int(drop_res.get(rtype, 1)))}, _hero)
+						FieldManualBook.unlock_page_for_hero(_hero.stats, "materials_loot", true)
 			"shrine":
 				if _near_shrine != null and _shrine_ui != null:
 					_open_m5_modal(_shrine_ui)
@@ -3333,12 +3458,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					"Stamina and jetpack fuel reserves restored to full.",
 				]))
 			"npc_talk":
-				if _near_npc_talk != null and is_instance_valid(_near_npc_talk):
+				if _near_npc_talk != null and is_instance_valid(_near_npc_talk) and _near_npc_talk.can_talk:
 					var nm: String = _near_npc_talk.display_name
-					GameEvents.dialogue_requested.emit(nm, _current_system_planet.capitalize() + " Local", PackedStringArray([
-						"Quiet shift so far, traveler. Keep your blaster clear past the town rim.",
-						"If you need gear or ship parts, visit a Fabrication Workbench and press %s." % InputPromptHelper.key_label(&"interact", "E"),
-					]))
+					var role_t: String = _near_npc_talk.npc_role_title if _near_npc_talk.npc_role_title != "" else (_current_system_planet.capitalize() + " Local")
+					var lines: PackedStringArray = _near_npc_talk.start_interaction(_hero.global_position)
+					GameEvents.dialogue_requested.emit(nm, role_t, lines)
+					if _mission_mgr != null and _hero != null and _hero.stats != null:
+						_mission_mgr.record_event(_hero.stats, "npc_talk", {"npc": nm, "mission_hook": _near_npc_talk.mission_hook_id}, _hero)
 			"house_locker":
 				if _near_house_node != null and is_instance_valid(_near_house_node):
 					var kind: String = str(_near_house_node.get_meta("house_kind", "locker"))
@@ -3366,13 +3492,15 @@ func _unhandled_input(event: InputEvent) -> void:
 							var lock_xp: int = 0 if xp_claimed else 35
 							_hero.grant_reward(lock_xp, 35, {"durasteel": 2, "circuits": 1}, "locker")
 							GameEvents.toast_message.emit("Locker opened: +35 cr · +2 Durasteel · +1 Circuits" + (" · +35 XP" if lock_xp > 0 else ""))
-			"relay":
-				if _heat_sys != null:
-					_heat_sys.clear_heat("relay sliced")
 			"slicing_terminal":
 				if _slicing_ui != null:
 					_slicing_ui.open_terminal(_hero)
 					_open_m5_modal(_slicing_ui)
+			"mission_table":
+				if _mission_table_ui != null:
+					var sq_sz: int = (HolonetNet.current_room_peers.size() + 1) if (HolonetNet != null and HolonetNet.is_online_coop()) else 1
+					_mission_table_ui.open_table(_hero, _mission_mgr, sq_sz)
+					_open_m5_modal(_mission_table_ui)
 			"pickup":
 				if _near_pickup_node != null and is_instance_valid(_near_pickup_node):
 					if HolonetNet != null and HolonetNet.is_online_coop():
@@ -3440,6 +3568,8 @@ func _open_studio(workbench_mode: bool) -> void:
 	if _hero != null:
 		_hero.studio_open = true
 	_studio.open_mode(workbench_mode)
+	if workbench_mode and _mission_mgr != null and _hero != null and _hero.stats != null:
+		_mission_mgr.record_event(_hero.stats, "open_workbench", {}, _hero)
 
 
 func _on_studio_closed() -> void:
@@ -3466,6 +3596,15 @@ func _on_studio_fabricate(bp_dict: Dictionary, _stats: Dictionary) -> void:
 		GameEvents.toast_message.emit("Ship '%s' deployed to Shipyard Pad (east plaza)!" % str(bp_dict.get("name", "Custom Ship")))
 
 
+func _set_ship_deployed(ship: SixDofShip, deployed: bool) -> void:
+	if ship == null or not is_instance_valid(ship):
+		return
+	ship.visible = deployed
+	ship.set_physics_process(deployed)
+	ship.collision_layer = ((1 << 0) | (1 << 3)) if deployed else 0
+	_set_subtree_collision(ship, deployed)
+
+
 func _set_subtree_collision(root_n: Node, enabled: bool) -> void:
 	for n in root_n.find_children("*", "CollisionObject3D", true, false):
 		var co := n as CollisionObject3D
@@ -3490,8 +3629,8 @@ func _ensure_planet_surface_built(planet_id: String) -> void:
 				if str(existing.get("label", "")) == str(vt.get("label", "")):
 					already = true; break
 			if not already:
+				vt["node"] = _build_vehicle_terminal_prop(_ignis_group, vt["term_pos"], "SpeederTerminal_" + str(vt["label"]).replace(" ", "_"))
 				_vehicle_terminals.append(vt)
-				_build_vehicle_terminal_prop(_ignis_group, vt["term_pos"], "SpeederTerminal_" + str(vt["label"]).replace(" ", "_"))
 		_apply_curved_materials_recursive(_ignis_group)
 		_set_subtree_collision(_ignis_group, false)
 	elif planet_id == "virelia" and not _virelia_built:
@@ -3505,8 +3644,8 @@ func _ensure_planet_surface_built(planet_id: String) -> void:
 				if str(existing.get("label", "")) == str(vt.get("label", "")):
 					already = true; break
 			if not already:
+				vt["node"] = _build_vehicle_terminal_prop(_virelia_group, vt["term_pos"], "SpeederTerminal_" + str(vt["label"]).replace(" ", "_"))
 				_vehicle_terminals.append(vt)
-				_build_vehicle_terminal_prop(_virelia_group, vt["term_pos"], "SpeederTerminal_" + str(vt["label"]).replace(" ", "_"))
 		_apply_curved_materials_recursive(_virelia_group)
 		_set_subtree_collision(_virelia_group, false)
 
@@ -3536,8 +3675,13 @@ func _switch_active_planet_surface(planet_id: String) -> void:
 	if _heat_sys != null:
 		_heat_sys.current_planet = planet_id
 		_heat_sys.spawn_parent = groups.get(planet_id, _surface_group)
-	if _grid_builder != null and _hero != null:
-		_grid_builder.set_planet(planet_id, _hero.stats)
+	if _mission_mgr != null and _hero != null and _hero.stats != null:
+		var pl_key: String = "planet:" + planet_id
+		if not _hero.stats.discovered_lore.has(pl_key):
+			_hero.stats.discovered_lore.append(pl_key)
+		if planet_id in ["ignis", "virelia"]:
+			FieldManualBook.unlock_page_for_hero(_hero.stats, "worlds_atlas", true)
+		_mission_mgr.record_event(_hero.stats, "planet_visit", {"planet": planet_id}, _hero)
 
 
 func _spawn_kessara_m5_stations() -> void:
@@ -3557,21 +3701,6 @@ func _spawn_kessara_m5_stations() -> void:
 		rn.resource_type = info[1]
 		rn.position = info[0]
 		_mos_vespera_hub.add_child(rn)
-
-	# Imperial Security Relay Terminal (slice to scrub Heat!)
-	var relay := MeshInstance3D.new()
-	var rm := BoxMesh.new()
-	rm.size = Vector3(0.85, 1.85, 0.65)
-	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = Color(0.18, 0.22, 0.28)
-	rmat.metallic = 0.6
-	rmat.emission_enabled = true
-	rmat.emission = Color(0.28, 0.84, 1.0)
-	rmat.emission_energy_multiplier = 0.6
-	rm.material = rmat
-	relay.mesh = rm
-	relay.position = Vector3(11.5, 0.92, -18.5)
-	_mos_vespera_hub.add_child(relay)
 
 	# Holonet Slicing Console (active mission relays: CR90 / Arquitens / Venator / Death Star!)
 	var sc_body := StaticBody3D.new()
@@ -3606,6 +3735,43 @@ func _spawn_kessara_m5_stations() -> void:
 	sc_scr.position = Vector3(0.0, 1.18, -0.32)
 	sc_body.add_child(sc_scr)
 	_mos_vespera_hub.add_child(sc_body)
+	_booth_nodes["slicing_terminal"] = sc_body
+
+	# Physical Hand-Drawn Parchment Mission Table (clear of plaza Slicing Console!)
+	var mt_body := StaticBody3D.new()
+	mt_body.name = "MissionTable"
+	mt_body.position = Vector3(-3.8, 0.0, -4.2)
+	mt_body.collision_layer = 1 << 0
+	var mt_col := CollisionShape3D.new()
+	var mt_bs := BoxShape3D.new()
+	mt_bs.size = Vector3(2.2, 0.96, 1.3)
+	mt_col.shape = mt_bs
+	mt_col.position = Vector3(0.0, 0.48, 0.0)
+	mt_body.add_child(mt_col)
+	var mt_base := MeshInstance3D.new()
+	var mt_bm := BoxMesh.new()
+	mt_bm.size = Vector3(2.2, 0.86, 1.3)
+	var mt_mat := StandardMaterial3D.new()
+	mt_mat.albedo_color = Color(0.28, 0.20, 0.14)
+	mt_mat.roughness = 0.78
+	mt_bm.material = mt_mat
+	mt_base.mesh = mt_bm
+	mt_base.position = Vector3(0.0, 0.43, 0.0)
+	mt_body.add_child(mt_base)
+	var mt_map := MeshInstance3D.new()
+	var mt_mm := BoxMesh.new()
+	mt_mm.size = Vector3(1.88, 0.05, 0.98)
+	var mt_pmat := StandardMaterial3D.new()
+	mt_pmat.albedo_color = Color(0.91, 0.80, 0.56)
+	mt_pmat.emission_enabled = true
+	mt_pmat.emission = Color(0.86, 0.64, 0.28)
+	mt_pmat.emission_energy_multiplier = 0.35
+	mt_mm.material = mt_pmat
+	mt_map.mesh = mt_mm
+	mt_map.position = Vector3(0.0, 0.89, 0.0)
+	mt_body.add_child(mt_map)
+	_mos_vespera_hub.add_child(mt_body)
+	_booth_nodes["mission_table"] = mt_body
 	# Plaza Wardrobe Mirror relocated inside Mos Vespera Exile Quarters (11.0, 0.0, -1.5)!
 
 
@@ -3618,8 +3784,6 @@ func _setup_m5_systems_and_modals() -> void:
 	_heat_sys.name = "ImperialHeatSystem"
 	_heat_sys.spawn_parent = _surface_group
 	add_child(_heat_sys)
-
-	_grid_builder = null
 
 	_sky_traffic = SkyTraffic.new()
 	_sky_traffic.name = "SkyTraffic"
@@ -3657,6 +3821,10 @@ func _setup_m5_systems_and_modals() -> void:
 	_shrine_ui.name = "ForceShrineUI"
 	_shrine_ui.visible = false
 	_shrine_ui.closed.connect(_close_m5_modals)
+	_shrine_ui.shrine_meditated.connect(func(pid: String, _promoted: bool) -> void:
+		if _mission_mgr != null and _hero != null and _hero.stats != null:
+			_mission_mgr.record_event(_hero.stats, "meditate", {"planet": pid}, _hero)
+			FieldManualBook.unlock_page_for_hero(_hero.stats, "force_training", true))
 	mc.add_child(_shrine_ui)
 
 	_bv_ui = BountyVendorUI.new()
@@ -3705,13 +3873,60 @@ func _setup_m5_systems_and_modals() -> void:
 		_deploy_speeder_by_id(vid, _active_vehicle_bay_pos))
 	mc.add_child(_vehicle_ui)
 
+	_mission_mgr = MissionManager.new()
+
 	_slicing_ui = HackingTerminalUI.new()
 	_slicing_ui.name = "HackingTerminalUI"
 	_slicing_ui.visible = false
 	_slicing_ui.closed.connect(_close_m5_modals)
 	mc.add_child(_slicing_ui)
 
+	_mission_table_ui = MissionTableUI.new()
+	_mission_table_ui.name = "MissionTableUI"
+	_mission_table_ui.visible = false
+	_mission_table_ui.closed.connect(_close_m5_modals)
+	mc.add_child(_mission_table_ui)
+
+	_intro_cutscene = IntroCutscene.new()
+	_intro_cutscene.name = "IntroCutscene"
+	add_child(_intro_cutscene)
+
+	GameEvents.slicing_target_disabled.connect(func(target_id: String, ship_id: String, subsystem: String) -> void:
+		if _mission_mgr != null and _hero != null and _hero.stats != null:
+			_mission_mgr.record_event(_hero.stats, "slice_target", {"target_id": target_id, "ship_id": ship_id, "subsystem": subsystem}, _hero)
+			FieldManualBook.unlock_page_for_hero(_hero.stats, "slicing_hacking", true))
+
+	if _hero != null and _hero.stats != null:
+		GameEvents.missions_updated.emit(_hero.stats.active_missions.duplicate(true), _hero.stats.completed_missions)
+
 	_sync_companion_droid()
+
+
+func trigger_intro_cutscene(force: bool = false) -> bool:
+	if _intro_cutscene == null or _hero == null or _hero.stats == null:
+		return false
+	if not force and _hero.stats.seen_intro_cutscene:
+		return false
+	if _hud != null:
+		_hud.visible = false
+	_hero.studio_open = true
+	_intro_cutscene.start_cutscene(self, _hero, func(was_skipped: bool) -> void: _finish_intro_cutscene(was_skipped))
+	return true
+
+
+func _finish_intro_cutscene(_was_skipped: bool) -> void:
+	if _hero != null and _hero.stats != null:
+		_hero.stats.seen_intro_cutscene = true
+		_hero.global_position = EXILE_QUARTERS_SPAWN
+		_hero.rotation.y = deg_to_rad(96.0)
+		_hero.studio_open = false
+		if _mission_mgr != null and not MissionManager.is_mission_active(_hero.stats, "q_first_blaster") and not MissionManager.is_mission_completed(_hero.stats, "q_first_blaster"):
+			_mission_mgr.accept_mission(_hero.stats, "q_first_blaster", 1, true)
+		_hero.commit_hero_progress()
+	if _hud != null:
+		_hud.visible = true
+	if not DisplayServer.get_name().begins_with("headless"):
+		GameSettings.capture_mouse_if_focused()
 
 
 func _open_m5_modal(target: Control) -> void:
@@ -3726,6 +3941,8 @@ func _open_m5_modal(target: Control) -> void:
 		_vehicle_ui.visible = false
 	if _slicing_ui != null:
 		_slicing_ui.visible = false
+	if _mission_table_ui != null:
+		_mission_table_ui.visible = false
 	target.visible = true
 	_modal_backdrop.visible = true
 	if _hero != null:
@@ -3746,6 +3963,8 @@ func _close_m5_modals() -> void:
 		_vehicle_ui.visible = false
 	if _slicing_ui != null:
 		_slicing_ui.visible = false
+	if _mission_table_ui != null:
+		_mission_table_ui.visible = false
 	_modal_backdrop.visible = false
 	if _hero != null:
 		_hero.studio_open = false
@@ -3787,9 +4006,9 @@ func _get_saved_vehicle_upgrades(vid: String) -> Dictionary:
 	return {}
 
 
-func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String) -> void:
+func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String) -> StaticBody3D:
 	if parent == null:
-		return
+		return null
 	var term := StaticBody3D.new()
 	term.name = node_name
 	term.position = pos
@@ -3823,6 +4042,7 @@ func _build_vehicle_terminal_prop(parent: Node, pos: Vector3, node_name: String)
 	term.add_child(scr)
 	parent.add_child(term)
 	CurvedWorldHelper.apply_recursive(term)
+	return term
 
 
 func _is_near_capital_dock_terminal(pos: Vector3) -> bool:
@@ -3840,16 +4060,16 @@ func _find_near_vehicle_terminal(pos: Vector3) -> Variant:
 
 
 func _setup_speeder_bay() -> void:
+	var vt_k1 := _build_vehicle_terminal_prop(_mos_vespera_hub, SPEEDER_TERM_POS, "SpeederTerminal")
+	var vt_k2 := _build_vehicle_terminal_prop(_mos_vespera_hub, Vector3(6.8, 0.0, -14.8), "SpeederTerminal_NorthGate")
+	var vt_i1 := _build_vehicle_terminal_prop(_ignis_group, Vector3(-10.0, 0.0, 8.0), "SpeederTerminal_Ignis")
+	var vt_v1 := _build_vehicle_terminal_prop(_virelia_group, Vector3(-10.0, 0.0, 8.0), "SpeederTerminal_Virelia")
 	_vehicle_terminals = [
-		{"planet": "kessara", "label": "Mos Vespera Plaza",     "term_pos": SPEEDER_TERM_POS,            "bay_pos": SPEEDER_BAY_POS},
-		{"planet": "kessara", "label": "Mos Vespera North Gate", "term_pos": Vector3(6.8, 0.0, -14.8),   "bay_pos": Vector3(10.5, 0.85, -16.5)},
-		{"planet": "ignis",   "label": "Ignis Foundry Outpost",  "term_pos": Vector3(-10.0, 0.0, 8.0),   "bay_pos": Vector3(-6.2, 0.85, 8.0)},
-		{"planet": "virelia", "label": "Virelia Canopy Outpost", "term_pos": Vector3(-10.0, 0.0, 8.0),   "bay_pos": Vector3(-6.2, 0.85, 8.0)},
+		{"planet": "kessara", "label": "Mos Vespera Plaza",     "term_pos": SPEEDER_TERM_POS,            "bay_pos": SPEEDER_BAY_POS, "node": vt_k1},
+		{"planet": "kessara", "label": "Mos Vespera North Gate", "term_pos": Vector3(6.8, 0.0, -14.8),   "bay_pos": Vector3(10.5, 0.85, -16.5), "node": vt_k2},
+		{"planet": "ignis",   "label": "Ignis Foundry Outpost",  "term_pos": Vector3(-10.0, 0.0, 8.0),   "bay_pos": Vector3(-6.2, 0.85, 8.0), "node": vt_i1},
+		{"planet": "virelia", "label": "Virelia Canopy Outpost", "term_pos": Vector3(-10.0, 0.0, 8.0),   "bay_pos": Vector3(-6.2, 0.85, 8.0), "node": vt_v1},
 	]
-	_build_vehicle_terminal_prop(_mos_vespera_hub, SPEEDER_TERM_POS, "SpeederTerminal")
-	_build_vehicle_terminal_prop(_mos_vespera_hub, Vector3(6.8, 0.0, -14.8), "SpeederTerminal_NorthGate")
-	_build_vehicle_terminal_prop(_ignis_group, Vector3(-10.0, 0.0, 8.0), "SpeederTerminal_Ignis")
-	_build_vehicle_terminal_prop(_virelia_group, Vector3(-10.0, 0.0, 8.0), "SpeederTerminal_Virelia")
 
 	_active_speeder = HoverVehicle.new()
 	_active_speeder.name = "ActiveHoverSpeeder"
@@ -3868,6 +4088,7 @@ func _setup_speeder_bay() -> void:
 		_active_speeder.visible = false
 		_active_speeder.set_physics_process(false)
 		_active_speeder.collision_layer = 0
+		_set_subtree_collision(_active_speeder, false)
 
 
 func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
@@ -3886,6 +4107,7 @@ func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
 	_active_speeder.visible = true
 	_active_speeder.set_physics_process(true)
 	_active_speeder.collision_layer = (1 << 0) | (1 << 3)
+	_set_subtree_collision(_active_speeder, true)
 	CurvedWorldHelper.apply_recursive(_active_speeder)
 	_register_sync_object("player_speeder", _active_speeder)
 	GameEvents.toast_message.emit("Speeder deployed: %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")))
@@ -4012,9 +4234,14 @@ func _on_modular_loadout_applied(category: String, loadout: Dictionary, _stats: 
 		if _hero != null:
 			_hero.commit_hero_progress()
 		GameEvents.toast_message.emit(("Saved & applied upgrades to %s!" if applied_v else "Saved upgrades for %s — kept on every spawn!") % str(loadout.get("name", "Speeder")))
+	if _mission_mgr != null and _hero != null and _hero.stats != null:
+		_mission_mgr.record_event(_hero.stats, "craft", {"template_id": tid, "category": category}, _hero)
+		FieldManualBook.unlock_page_for_hero(_hero.stats, "outfitter_studio", true)
 
 
 func _on_enemy_defeated(role_tag: String, planet_id: String, _wpos: Vector3) -> void:
+	if _mission_mgr != null and _hero != null and _hero.stats != null:
+		_mission_mgr.record_event(_hero.stats, "enemy_defeated", {"role": role_tag, "planet": planet_id}, _hero)
 	if _bounty_sys != null and _hero != null:
 		var res: Dictionary = _bounty_sys.record_kill(role_tag, planet_id)
 		if bool(res["completed"]):
@@ -4089,6 +4316,9 @@ func _on_remote_object_transform(_peer_id: int, object_id: String, pos: Vector3,
 
 func _wire_coop_networking() -> void:
 	HolonetNet.object_transform_received.connect(_on_remote_object_transform)
+	HolonetNet.mission_synced.connect(func(action: String, payload: Dictionary, _sender: int) -> void:
+		if _mission_mgr != null and _hero != null and _hero.stats != null:
+			_mission_mgr.apply_remote_sync(_hero.stats, action, payload, _hero))
 	HolonetNet.peer_joined_room.connect(_on_peer_joined_room)
 	HolonetNet.peer_left_room.connect(_on_peer_left_room)
 	HolonetNet.peer_state_received.connect(_on_peer_state_received)
@@ -4099,18 +4329,6 @@ func _wire_coop_networking() -> void:
 			CurvedWorldHelper.apply_recursive(_remote_heroes[pid]))
 	HolonetNet.local_revived.connect(_on_local_revived)
 	HolonetNet.world_item_spawned.connect(_spawn_world_pickup)
-	HolonetNet.remote_structure_placed.connect(func(pid: String, pdict: Dictionary) -> void:
-		if _grid_builder != null and pid == _current_system_planet:
-			_grid_builder.load_planet_structures(pid, [pdict]))
-	HolonetNet.remote_structure_removed.connect(func(pid: String, piece_id: String) -> void:
-		if _grid_builder != null and pid == _current_system_planet:
-			_grid_builder.remove_piece(piece_id, false))
-	GameEvents.structure_placed_requested.connect(func(pid: String, pdict: Dictionary) -> void:
-		if HolonetNet != null and HolonetNet.is_online_coop():
-			HolonetNet.sync_place_structure(pid, pdict))
-	GameEvents.structure_removed_requested.connect(func(pid: String, piece_id: String) -> void:
-		if HolonetNet != null and HolonetNet.is_online_coop():
-			HolonetNet.sync_remove_structure(pid, piece_id))
 	HolonetNet.world_item_claimed.connect(func(pickup_id: String, claimer_peer_id: int, item_data: Dictionary) -> void:
 		_remove_world_pickup(pickup_id)
 		if multiplayer.has_multiplayer_peer() and claimer_peer_id == multiplayer.get_unique_id() and _hero != null:
@@ -4156,3 +4374,87 @@ func _on_peer_combat_received(peer_id: int, action_name: StringName, _origin: Ve
 func _on_local_revived() -> void:
 	if _hero != null:
 		_hero.revive_from_downed()
+
+
+func _update_mission_beacon() -> void:
+	if _mission_beacon_3d == null or _hero == null or _hero.stats == null:
+		return
+	if _in_orbit_view or _player_mode != "foot":
+		_mission_beacon_3d.visible = false
+		return
+	var target_pos := Vector3.ZERO
+	var show_b: bool = false
+	var st: HeroStats = _hero.stats
+	var mission_table_pos := Vector3(-3.8, 0.0, -4.2)
+	var has_ready: bool = false
+	for am in st.active_missions:
+		if bool(am.get("ready_to_claim", false)):
+			has_ready = true
+			break
+	if has_ready and _current_system_planet == "kessara":
+		target_pos = mission_table_pos
+		show_b = true
+	elif st.active_missions.is_empty() and _current_system_planet == "kessara":
+		target_pos = mission_table_pos
+		show_b = true
+	else:
+		for am in st.active_missions:
+			var m_planet: String = str(am.get("planet", "kessara")).to_lower()
+			if m_planet != _current_system_planet:
+				continue
+			for s_var in (am.get("steps", []) as Array):
+				var s: Dictionary = s_var
+				var tgt: int = maxi(1, int(s.get("target", 1)))
+				var prog: int = int(s.get("progress", 0))
+				if prog >= tgt:
+					continue
+				if s.has("waypoint"):
+					target_pos = s["waypoint"] as Vector3
+					show_b = true
+					break
+			if show_b:
+				break
+	_mission_beacon_3d.visible = show_b
+	if show_b:
+		_mission_beacon_3d.global_position = Vector3(target_pos.x, target_pos.y + 27.5, target_pos.z)
+
+
+func _gather_mission_map_markers() -> Array:
+	var out: Array = []
+	if _hero == null or _hero.stats == null:
+		return out
+	var st: HeroStats = _hero.stats
+	var has_ready: bool = false
+	for am_var in st.active_missions:
+		var am: Dictionary = am_var
+		if bool(am.get("ready_to_claim", false)):
+			has_ready = true
+			continue
+		var m_planet: String = str(am.get("planet", "kessara")).to_lower()
+		var m_title: String = str(am.get("title", "Mission"))
+		for s_var in (am.get("steps", []) as Array):
+			var s: Dictionary = s_var
+			var tgt: int = maxi(1, int(s.get("target", 1)))
+			var prog: int = int(s.get("progress", 0))
+			if prog >= tgt:
+				continue
+			if s.has("waypoint"):
+				var wp: Vector3 = s["waypoint"] as Vector3
+				out.append({
+					"planet": m_planet,
+					"pos": Vector2(wp.x, wp.z),
+					"label": m_title,
+					"desc": str(s.get("label", "Objective")),
+					"kind": "objective",
+				})
+				break
+	if has_ready and _current_system_planet == "kessara":
+		out.append({
+			"planet": "kessara",
+			"pos": Vector2(-3.8, -4.2),
+			"label": "Collect Reward",
+			"desc": "Return to the Mission Table to collect your reward.",
+			"kind": "ready",
+		})
+	return out
+

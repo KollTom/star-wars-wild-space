@@ -85,8 +85,9 @@ var _pass_edit: LineEdit
 var _invite_edit: LineEdit
 var _hero_list_box: VBoxContainer
 var _roster_title_lbl: Label
-var _roster_enter_btn: Button
 var _roster_edit_btn: Button
+var _roster_finish_btn: Button
+var _force_attr_row: VBoxContainer
 var _coop_create_btn: Button
 var _coop_join_row: HBoxContainer
 
@@ -165,8 +166,12 @@ func _load_offline_heroes() -> void:
 	var auth: Dictionary = store.authenticate("offline_local", "local_solo_key")
 	_heroes = auth.get("heroes", [])
 	if _heroes.is_empty():
-		var created: Dictionary = store.create_locked_hero("offline_local", "Exile", "Force Exile", "cobalt")
-		_heroes = created.get("heroes", [])
+		_center_hub.visible = false
+		_workspace_margin.visible = true
+		if _top_char_btn != null:
+			_top_char_btn.visible = false
+		_open_create_hero()
+		return
 	if not _heroes.is_empty():
 		var active_id: String = str(HolonetNet.active_hero.get("hero_id", ""))
 		var found: bool = false
@@ -456,23 +461,19 @@ func _build_ui() -> void:
 	_hero_list_box.add_theme_constant_override("separation", 8)
 	r_scroll.add_child(_hero_list_box)
 
-	_roster_edit_btn = _make_btn("Edit name & appearance", false, 38.0)
-	_roster_edit_btn.pressed.connect(_open_edit_hero)
-	_roster_section.add_child(_roster_edit_btn)
-
 	var r_action_row := HBoxContainer.new()
 	r_action_row.add_theme_constant_override("separation", 10)
 	_roster_section.add_child(r_action_row)
 
-	_roster_enter_btn = _make_btn("Select", true, 40.0)
-	_roster_enter_btn.name = "SelectHeroButton"
-	_roster_enter_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_roster_enter_btn.pressed.connect(_on_select_hero_and_return)
-	r_action_row.add_child(_roster_enter_btn)
+	_roster_edit_btn = _make_btn("Edit", false, 40.0)
+	_roster_edit_btn.name = "EditHeroButton"
+	_roster_edit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_roster_edit_btn.pressed.connect(_open_edit_hero)
+	r_action_row.add_child(_roster_edit_btn)
 
-	var del_btn := _make_btn("Delete hero", false, 40.0)
+	var del_btn := _make_btn("Delete", false, 40.0)
 	del_btn.name = "DeleteHeroButton"
-	del_btn.custom_minimum_size = Vector2(132, 40)
+	del_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	del_btn.add_theme_color_override("font_color", Color(0.95, 0.45, 0.40))
 	del_btn.pressed.connect(_open_delete_hero_confirm)
 	r_action_row.add_child(del_btn)
@@ -494,9 +495,10 @@ func _build_ui() -> void:
 	join_btn.pressed.connect(_on_join_room)
 	_coop_join_row.add_child(join_btn)
 
-	var r_back := _make_btn("Back to menu", false, 36.0)
-	r_back.pressed.connect(_on_back_to_hub)
-	_roster_section.add_child(r_back)
+	_roster_finish_btn = _make_btn("Finish", true, 40.0)
+	_roster_finish_btn.name = "FinishHeroButton"
+	_roster_finish_btn.pressed.connect(_on_select_hero_and_return)
+	_roster_section.add_child(_roster_finish_btn)
 
 	# Edit Existing Hero Name & Appearance
 	_edit_section = VBoxContainer.new()
@@ -658,12 +660,14 @@ func _build_ui() -> void:
 		"agi": "Improves sprint speed and dodge recovery",
 		"int": "Unlocks higher Blueprint Studio tiers faster",
 		"vit": "Increases maximum health (+15 HP per point)",
-		"for": "Expands Force stamina; 4+ grants lightsaber access",
+		"for": "Expands Force mastery, stamina & telekinesis power",
 	}
 	for ak in HeroStats.ATTR_KEYS:
 		var av := VBoxContainer.new()
 		av.add_theme_constant_override("separation", 1)
 		cr_inner.add_child(av)
+		if str(ak) == "for":
+			_force_attr_row = av
 		var arow := HBoxContainer.new()
 		arow.add_theme_constant_override("separation", 6)
 		av.add_child(arow)
@@ -948,6 +952,12 @@ func _refresh_callsign_badge() -> void:
 
 func _open_tutorial() -> void:
 	if _tutorial_overlay != null:
+		var sel: Dictionary = _get_selected_hero()
+		var st: HeroStats = null
+		if not sel.is_empty():
+			st = HeroStats.new()
+			st.load_from_hero_dict(sel)
+		_tutorial_overlay.refresh_for_hero(st)
 		_tutorial_overlay.visible = true
 		_tutorial_overlay.set_spread(0, true)
 
@@ -1047,8 +1057,12 @@ func _on_play_solo_now() -> void:
 	HolonetNet.active_account = auth
 	_heroes = auth.get("heroes", [])
 	if _heroes.is_empty():
-		var created: Dictionary = store.create_locked_hero("offline_local", "Exile", "Force Exile", "cobalt")
-		_heroes = created.get("heroes", [])
+		_center_hub.visible = false
+		_workspace_margin.visible = true
+		if _top_char_btn != null:
+			_top_char_btn.visible = false
+		_open_create_hero()
+		return
 	var hero: Dictionary = _get_selected_hero()
 	if hero.is_empty():
 		return
@@ -1092,7 +1106,10 @@ func _on_login_completed(res: Dictionary) -> void:
 	_set_error("")
 	_heroes = res.get("heroes", [])
 	_status_lbl.visible = false
-	_show_roster()
+	if _heroes.is_empty():
+		_open_create_hero()
+	else:
+		_show_roster()
 
 
 func _show_roster() -> void:
@@ -1102,7 +1119,7 @@ func _show_roster() -> void:
 	_roster_section.visible = true
 	_preview_panel.visible = true
 	_roster_title_lbl.text = "Co-op character" if _is_online_mode else "Character selection"
-	_roster_enter_btn.visible = not _is_online_mode
+	_roster_finish_btn.text = "Back to menu" if _is_online_mode else "Finish"
 	_roster_edit_btn.visible = not _is_online_mode
 	_coop_create_btn.visible = _is_online_mode
 	_coop_join_row.visible = _is_online_mode
@@ -1115,6 +1132,7 @@ func _rebuild_hero_list() -> void:
 	if _heroes.is_empty():
 		_selected_hero_id = ""
 		_refresh_callsign_badge()
+		_sync_roster_preview()
 		return
 	if _selected_hero_id == "":
 		_selected_hero_id = str((_heroes[0] as Dictionary).get("hero_id", ""))
@@ -1176,14 +1194,16 @@ func _on_save_edit_hero() -> void:
 
 func _draft_has_force() -> bool:
 	var arch: String = _arch_opt.get_item_text(_arch_opt.selected) if _arch_opt != null else "Force Exile"
-	return HeroStats.dict_has_force_access({"archetype": arch, "attributes": _attr_vals, "force_rank": 0})
+	return HeroStats.is_force_archetype(arch)
 
 
 func _sync_creator_force_state() -> void:
 	var hf: bool = _draft_has_force()
+	if _force_attr_row != null:
+		_force_attr_row.visible = hf
 	if _kyber_opt != null:
 		_kyber_opt.disabled = not hf
-		_kyber_opt.modulate.a = 1.0 if hf else 0.45
+		_kyber_opt.visible = hf
 	if _customizer_panel != null:
 		_customizer_panel.set_has_force(hf)
 	if _hero_preview != null:
@@ -1195,10 +1215,9 @@ func _sync_roster_preview() -> void:
 		return
 	var sel: Dictionary = _get_selected_hero()
 	if sel.is_empty():
-		_hero_preview.set_model_path(HeroStats.resolve_model_path("luke_skywalker"))
-		_hero_preview.set_appearance(HeroAppearance.default_appearance())
-		_hero_preview.set_has_force(true)
+		_hero_preview.set_empty(true)
 	else:
+		_hero_preview.set_empty(false)
 		_hero_preview.set_model_path(HeroStats.resolve_model_path(sel))
 		_hero_preview.set_appearance(HeroAppearance.sanitize(sel.get("appearance", null), str(sel.get("kyber_id", "cobalt"))))
 		_hero_preview.set_has_force(HeroStats.dict_has_force_access(sel))
@@ -1224,6 +1243,8 @@ func _open_create_hero() -> void:
 	_edit_section.visible = false
 	_create_section.visible = true
 	_preview_panel.visible = true
+	if _hero_preview != null:
+		_hero_preview.set_empty(false)
 	_set_create_tab(false)
 	_apply_preset("luke_skywalker")
 	_hero_name_edit.grab_focus()
@@ -1250,17 +1271,23 @@ func _apply_preset(preset_id: String) -> void:
 
 
 func _attr_points_remaining() -> int:
+	var is_force: bool = _draft_has_force()
+	var keys: PackedStringArray = HeroStats.ATTR_KEYS if is_force else HeroStats.NON_FORCE_ATTR_KEYS
+	var target_sum: int = HeroStats.TOTAL_CREATE_SUM if is_force else HeroStats.TOTAL_CREATE_SUM_NON_FORCE
 	var used: int = 0
-	for k in HeroStats.ATTR_KEYS:
-		used += int(_attr_vals.get(k, HeroStats.BASE_ATTR))
-	return HeroStats.TOTAL_CREATE_SUM - used
+	for k in keys:
+		used += int(_attr_vals.get(k, HeroStats.MIN_FORCE_ATTR if (k == "for" and is_force) else HeroStats.BASE_ATTR))
+	return target_sum - used
 
 
 func _adjust_attr(attr_key: String, delta_val: int) -> void:
-	var cur: int = int(_attr_vals.get(attr_key, HeroStats.BASE_ATTR))
+	if attr_key == "for" and not _draft_has_force():
+		return
+	var min_v: int = HeroStats.MIN_FORCE_ATTR if attr_key == "for" else HeroStats.BASE_ATTR
+	var cur: int = int(_attr_vals.get(attr_key, min_v))
 	if delta_val > 0 and _attr_points_remaining() > 0 and cur < HeroStats.MAX_CREATE_ATTR:
 		_attr_vals[attr_key] = cur + 1
-	elif delta_val < 0 and cur > HeroStats.BASE_ATTR:
+	elif delta_val < 0 and cur > min_v:
 		_attr_vals[attr_key] = cur - 1
 	_refresh_attr_ui()
 
@@ -1272,15 +1299,21 @@ func _refresh_attr_ui() -> void:
 	for k in HeroStats.ATTR_KEYS:
 		var lbl := _attr_val_labels.get(k, null) as Label
 		if lbl != null:
-			lbl.text = str(int(_attr_vals.get(k, HeroStats.BASE_ATTR)))
+			lbl.text = str(int(_attr_vals.get(k, 0 if (k == "for" and not _draft_has_force()) else HeroStats.BASE_ATTR)))
 	var eng_lvl: int = HeroStats.compute_effective_eng_level(1, int(_attr_vals.get("int", 2)))
 	_attr_preview_lbl.text = "HP %d · Eng Lvl %d · Force: %s" % [80 + int(_attr_vals.get("vit", 2)) * 15, eng_lvl, "Yes" if _draft_has_force() else "No"]
 	_sync_creator_force_state()
 
 
 func _on_arch_selected(idx: int) -> void:
-	_arch_desc_lbl.text = ARCHETYPE_PERKS.get(_arch_opt.get_item_text(idx), "")
-	_sync_creator_force_state()
+	var arch_name: String = _arch_opt.get_item_text(idx)
+	_arch_desc_lbl.text = ARCHETYPE_PERKS.get(arch_name, "")
+	if HeroStats.is_force_archetype(arch_name):
+		if int(_attr_vals.get("for", 0)) < HeroStats.MIN_FORCE_ATTR:
+			_attr_vals["for"] = HeroStats.MIN_FORCE_ATTR
+	else:
+		_attr_vals["for"] = 0
+	_refresh_attr_ui()
 
 
 func _on_confirm_create_hero() -> void:
@@ -1420,17 +1453,60 @@ func _set_error(msg: String) -> void:
 	_error_lbl.visible = (msg != "")
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event.is_action_pressed("pause_menu") or (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_ESCAPE)):
+		return
+	if _lock_warn_overlay != null and _lock_warn_overlay.visible:
+		_lock_warn_overlay.visible = false
+		get_viewport().set_input_as_handled()
+	elif _delete_overlay != null and _delete_overlay.visible:
+		_delete_overlay.visible = false
+		get_viewport().set_input_as_handled()
+	elif _settings_overlay != null and _settings_overlay.visible:
+		_close_settings()
+		get_viewport().set_input_as_handled()
+	elif _codex_overlay != null and _codex_overlay.visible:
+		_codex_overlay.visible = false
+		if _solo_btn != null:
+			_solo_btn.grab_focus()
+		get_viewport().set_input_as_handled()
+	elif _tutorial_overlay != null and _tutorial_overlay.visible:
+		_tutorial_overlay.visible = false
+		if _solo_btn != null:
+			_solo_btn.grab_focus()
+		get_viewport().set_input_as_handled()
+	elif (_edit_section != null and _edit_section.visible) or (_create_section != null and _create_section.visible):
+		if _create_section != null and _create_section.visible and _heroes.is_empty():
+			_on_back_to_hub()
+		else:
+			_show_roster()
+		get_viewport().set_input_as_handled()
+	elif (_roster_section != null and _roster_section.visible) or (_online_section != null and _online_section.visible):
+		_on_back_to_hub()
+		get_viewport().set_input_as_handled()
+
+
 func _process(delta: float) -> void:
 	if _slides.size() <= 1:
 		return
 	_slide_timer += delta
-	if _slide_timer >= 6.5:
+	var slide_dur: float = 7.5
+	if _slide_timer >= slide_dur:
 		_slide_timer = 0.0
 		_slide_idx = (_slide_idx + 1) % _slides.size()
+		var incoming: TextureRect = _slides[_slide_idx]
+		incoming.scale = Vector2.ONE
+		incoming.position = Vector2.ZERO
+	var t_norm: float = clampf(_slide_timer / slide_dur, 0.0, 1.0)
 	for i in _slides.size():
 		var tr: TextureRect = _slides[i]
 		var tgt_a: float = 1.0 if i == _slide_idx else 0.0
-		tr.modulate.a = move_toward(tr.modulate.a, tgt_a, delta * 0.75)
-		var zoom: float = 1.0 + clampf(_slide_timer / 6.5, 0.0, 1.0) * 0.045 if i == _slide_idx else tr.scale.x
-		tr.scale = Vector2(zoom, zoom)
+		tr.modulate.a = move_toward(tr.modulate.a, tgt_a, delta * 0.70)
 		tr.pivot_offset = tr.size * 0.5
+		if i == _slide_idx:
+			var zoom: float = 1.0 + t_norm * 0.12
+			tr.scale = Vector2(zoom, zoom)
+			tr.position = Vector2(sin(_slide_timer * 0.45) * 6.0, cos(_slide_timer * 0.35) * 4.0)
+		elif tr.modulate.a <= 0.01:
+			tr.scale = Vector2.ONE
+			tr.position = Vector2.ZERO

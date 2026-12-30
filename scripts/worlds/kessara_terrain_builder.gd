@@ -24,6 +24,7 @@ const REGIONS: Dictionary = {
 	"imp_bunker":  {"name": "Imperial Ridge Outpost","pos": Vector2(320.0, 380.0),  "kind": "imperial",  "target_y": 10.5,  "flat_r": 28.0, "blend_r": 82.0,  "desc": "Basalt ridge garrison with enterable relay bunker & heat scrubber."},
 	"bone_dunes":  {"name": "Bone Dunes Hideout",    "pos": Vector2(-360.0, 340.0), "kind": "hideout",   "target_y": 2.4,   "flat_r": 30.0, "blend_r": 82.0,  "desc": "Rolling golden dunes framed by giant ribcage arches & safehouse."},
 	"watchtower":  {"name": "Windsteppes Watchtower","pos": Vector2(-480.0, -40.0), "kind": "tower",     "target_y": 7.5,   "flat_r": 26.0, "blend_r": 80.0,  "desc": "Elevated stone arches & frontier ranger watchtower overlooking west."},
+	"capital_drydock": {"name": "Capital Drydock",   "pos": Vector2(-190.0, 220.0), "kind": "drydock",   "target_y": 2.0,   "flat_r": 76.0, "blend_r": 135.0, "desc": "Open-desert capital fleet drydock apron for CR90, Arquitens & Venator hulls."},
 }
 
 
@@ -377,6 +378,8 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	_spawn_crate(e_reg, e_loc + Vector3(4.0, 0.0, 6.0), "wreck cache", 2)
 	_spawn_resource(e_reg, e_loc + Vector3(10.0, 0.0, -8.0), "beskar")
 	_spawn_npc(e_reg, e_loc + Vector3(8.0, 0.1, 2.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Scavenger")
+	_spawn_npc(e_reg, e_loc + Vector3(-4.0, 0.1, 10.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
+	_spawn_npc(e_reg, e_loc + Vector3(14.0, 0.1, -6.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
 	# Giant weathered crashed freighter hulk props in the gorge!
 	_spawn_wreck_hulk(e_reg, e_loc + Vector3(16.0, 1.2, 16.0), Vector3(12.0, 35.0, -18.0), pad_mat)
 	var w2_xz := Vector2(142.0, -35.0)
@@ -392,6 +395,8 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	_pad_with_beacon(se_reg, se_loc + Vector3(-12.0, 0.15, -8.0), Color(0.95, 0.28, 0.20), pad_mat)
 	EnterableHouseBuilder.build_house(se_reg, "imperial_bunker", se_loc + Vector3(6.0, 0.0, -2.0), -135.0, "Imperial Relay Console (clear Heat)", "relay", pbr_builder)
 	_spawn_npc(se_reg, se_loc + Vector3(-2.0, 0.1, 10.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Trooper", true)
+	_spawn_npc(se_reg, se_loc + Vector3(8.0, 0.1, 12.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Trooper", true)
+	_spawn_npc(se_reg, se_loc + Vector3(-10.0, 0.1, 6.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Trooper", true)
 	_spawn_npc(se_reg, se_loc + Vector3(14.0, 0.1, 8.0), FrontierNPC.Role.TRAINING_TURRET, "", "Bunker Turret", true)
 	_spawn_resource(se_reg, se_loc + Vector3(-16.0, 0.0, 6.0), "circuits")
 

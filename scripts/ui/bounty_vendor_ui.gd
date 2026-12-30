@@ -27,6 +27,10 @@ const SELL_PRICES: Dictionary = {
 	"kyber": 120,
 }
 
+# Curated broker stock so most ships & speeders remain earned via missions
+const SHOP_VEHICLES: PackedStringArray = ["landspeeder_x34"]
+const SHOP_SHIPS: PackedStringArray = ["tie_ln", "delta7", "uwing"]
+
 var _title_lbl: Label
 var _sub_lbl: Label
 var _list_scroll: ScrollContainer
@@ -424,8 +428,10 @@ func _refresh() -> void:
 		hdr_v.add_theme_font_size_override("font_size", 11)
 		hdr_v.add_theme_color_override("font_color", COL_ACCENT)
 		_list_box.add_child(hdr_v)
-		for vid in VehicleCatalog.ORDER:
+		for vid in SHOP_VEHICLES:
 			var v_id: String = str(vid)
+			if not VehicleCatalog.VEHICLES.has(v_id):
+				continue
 			var vspec: Dictionary = VehicleCatalog.get_spec(v_id)
 			var vprice: int = int(vspec.get("price", 650))
 			var vowned: bool = st.owns_vehicle(v_id)
@@ -440,8 +446,10 @@ func _refresh() -> void:
 		hdr_s.add_theme_font_size_override("font_size", 11)
 		hdr_s.add_theme_color_override("font_color", COL_ACCENT)
 		_list_box.add_child(hdr_s)
-		for sid in ShipCatalog.ORDER:
+		for sid in SHOP_SHIPS:
 			var s_id: String = str(sid)
+			if not ShipCatalog.SHIPS.has(s_id):
+				continue
 			var sspec: Dictionary = ShipCatalog.get_spec(s_id)
 			if bool(sspec.get("capital_class", false)) or bool(sspec.get("mission_only", false)):
 				continue

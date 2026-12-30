@@ -5,6 +5,7 @@ extends CharacterBody3D
 #   CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, RAIDER_ENEMY, TRAINING_TURRET
 
 enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, ASTROMECH_DROID, RAIDER_ENEMY, TRAINING_TURRET }
+enum AIState { IDLE_WAIT, WALK_TO_WAYPOINT, FACE_PLAYER, REACT }
 
 @export var role: Role = Role.CITIZEN_PATROL
 @export var display_name: String = "Citizen"
@@ -16,12 +17,17 @@ enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, ASTROMECH_DROID, RAIDER_
 @export var is_imperial: bool = false
 @export var planet_id: String = "kessara"
 @export var outfit_tint: Color = Color(1.0, 1.0, 1.0, 0.0)
+@export var can_talk: bool = false
+@export var npc_role_title: String = ""
+@export var dialogue_lines: PackedStringArray = PackedStringArray()
+@export var mission_hook_id: String = ""
 
 const GRAVITY: float = 20.0
 
 var health: HealthComponent
 var anim_player: AnimationPlayer
 var model_root: Node3D
+var ai_state: AIState = AIState.IDLE_WAIT
 var _home_pos: Vector3 = Vector3.ZERO
 var _waypoints: Array[Vector3] = []
 var _wp_idx: int = 0
@@ -32,6 +38,9 @@ var _telegraph_light: OmniLight3D
 var _telegraphing: bool = false
 var _dead: bool = false
 var _wait_timer: float = 0.0
+var _face_target_pos: Vector3 = Vector3.ZERO
+var _face_timer: float = 0.0
+var _react_timer: float = 0.0
 var _last_damage_source: String = ""
 var _split_active: bool = false
 var _far_tick_accum: float = 0.0
@@ -62,7 +71,40 @@ func _ready() -> void:
 	_build_visual()
 	for off in patrol_offsets:
 		_waypoints.append(_home_pos + off)
+	ai_state = AIState.WALK_TO_WAYPOINT if (not _waypoints.is_empty() and (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID or role == Role.ASTROMECH_DROID)) else AIState.IDLE_WAIT
 	_fire_timer = randf_range(1.1, fire_interval)
+
+
+func get_ai_state() -> AIState:
+	return ai_state
+
+
+func start_interaction(player_pos: Vector3, hold_sec: float = 4.5) -> PackedStringArray:
+	_face_target_pos = player_pos
+	_face_timer = maxf(0.5, hold_sec)
+	ai_state = AIState.FACE_PLAYER
+	_far_tick_accum = 0.0
+	if _anim_paused_far and anim_player != null:
+		anim_player.active = true
+		_anim_paused_far = false
+	_play_anim(&"talk")
+	if not dialogue_lines.is_empty():
+		return dialogue_lines
+	return PackedStringArray([
+		"Safe travels in %s, friend." % planet_id.capitalize(),
+		"Check the Mission Table if you're looking for work.",
+	])
+
+
+func trigger_react(source_pos: Vector3, duration: float = 1.6) -> void:
+	_face_target_pos = source_pos
+	_react_timer = maxf(0.3, duration)
+	ai_state = AIState.REACT
+	_far_tick_accum = 0.0
+	if _anim_paused_far and anim_player != null:
+		anim_player.active = true
+		_anim_paused_far = false
+	_play_anim(&"talk" if role != Role.RAIDER_ENEMY else &"aim_blaster")
 
 
 func _build_visual() -> void:
@@ -328,7 +370,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# Stationary CANTINA_PATRON idle & grounded fast path: skip move_and_slide()!
-	if role == Role.CANTINA_PATRON and is_on_floor() and not is_perturbed and velocity.length_squared() < 0.0001:
+	if role == Role.CANTINA_PATRON and is_on_floor() and not is_perturbed and velocity.length_squared() < 0.0001 and ai_state == AIState.IDLE_WAIT:
 		if not very_far:
 			_play_anim(&"talk")
 		return
@@ -340,18 +382,40 @@ func _physics_process(delta: float) -> void:
 
 	var move_v := Vector3.ZERO
 	if _stagger_timer <= 0.0:
-		if (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) and not _waypoints.is_empty():
+		if ai_state == AIState.FACE_PLAYER:
+			var to_p: Vector3 = _face_target_pos - global_position
+			to_p.y = 0.0
+			if to_p.length_squared() > 0.001:
+				_face_dir(to_p.normalized(), delta)
+			_face_timer -= delta
+			if not very_far:
+				_play_anim(&"talk")
+			if _face_timer <= 0.0:
+				ai_state = AIState.IDLE_WAIT
+				_wait_timer = 0.8
+		elif ai_state == AIState.REACT:
+			var to_r: Vector3 = _face_target_pos - global_position
+			to_r.y = 0.0
+			if to_r.length_squared() > 0.001:
+				_face_dir(to_r.normalized(), delta)
+			_react_timer -= delta
+			if _react_timer <= 0.0:
+				ai_state = AIState.WALK_TO_WAYPOINT if not _waypoints.is_empty() else AIState.IDLE_WAIT
+		elif (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) and not _waypoints.is_empty():
 			if _wait_timer > 0.0:
+				ai_state = AIState.IDLE_WAIT
 				_wait_timer -= delta
 				if not very_far:
 					_play_anim(&"idle")
 			else:
+				ai_state = AIState.WALK_TO_WAYPOINT
 				var tgt: Vector3 = _waypoints[_wp_idx]
 				var to_wp: Vector3 = tgt - global_position
 				to_wp.y = 0.0
 				if to_wp.length() < 0.7:
 					_wp_idx = (_wp_idx + 1) % _waypoints.size()
 					_wait_timer = randf_range(1.4, 3.0)
+					ai_state = AIState.IDLE_WAIT
 				else:
 					var spd: float = 1.45 if (role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) else 2.2
 					var dir: Vector3 = to_wp.normalized()
@@ -363,6 +427,7 @@ func _physics_process(delta: float) -> void:
 			if not very_far:
 				_tick_combat(delta)
 		else:
+			ai_state = AIState.IDLE_WAIT
 			if not very_far:
 				_play_anim(&"talk" if role == Role.CANTINA_PATRON else &"idle")
 

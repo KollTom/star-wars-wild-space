@@ -17,7 +17,7 @@ const SABER_PLUNGE_ROT := Vector3(-48.0, 2.0, -4.0)
 
 const BLASTER_REST_POS := Vector3(0.24, -0.20, -0.44)
 const BLASTER_REST_ROT := Vector3(2.0, 0.0, 0.0)
-const BLASTER_ADS_POS := Vector3(0.0, -0.095, -0.38)
+const BLASTER_ADS_POS := Vector3(0.0, -0.145, -0.38)
 
 var saber: Lightsaber
 var blaster_node: Node3D
@@ -213,11 +213,11 @@ func set_optic_style(style: String) -> void:
 
 
 func _get_ads_pos() -> Vector3:
-	# Eye-level sight alignment with full blaster + scope nicely framed in front of crosshair!
+	# Eye-level sight alignment lowered slightly so blaster & optic don't obstruct view
 	if _optic_style == "scope":
-		return Vector3(0.0, -0.115, -0.32)
+		return Vector3(0.0, -0.155, -0.32)
 	if _optic_style == "holo_sight":
-		return Vector3(0.0, -0.110, -0.34)
+		return Vector3(0.0, -0.150, -0.34)
 	return BLASTER_ADS_POS
 
 

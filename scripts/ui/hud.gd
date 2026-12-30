@@ -124,7 +124,8 @@ var _sheet_inv_mats_lbl: Label
 var _sheet_active_tab: int = 0  # 0 stats, 1 inventory
 var _heat_lbl: Label
 var _bounty_lbl: Label
-var _build_bar: Label
+var _mission_lbl: Label
+var _manual_overlay: FieldManualBook
 var _death_overlay: ColorRect
 var _death_sub_lbl: Label
 var _death_respawn_btn: Button
@@ -157,11 +158,11 @@ func _ready() -> void:
 	GameEvents.inventory_changed.connect(_on_inventory_changed)
 	GameEvents.heat_changed.connect(_on_heat_changed)
 	GameEvents.bounty_updated.connect(_on_bounty_updated)
-	GameEvents.build_mode_changed.connect(_on_build_mode_changed)
 	GameEvents.player_death_state_changed.connect(_on_player_death_state_changed)
 	GameEvents.sniper_scope_changed.connect(_on_sniper_scope_changed)
 	GameEvents.dialogue_requested.connect(_on_dialogue_requested)
 	GameEvents.hero_leveled_up.connect(_on_hero_leveled_up)
+	GameEvents.missions_updated.connect(_on_missions_updated)
 	if GameSettings != null and not GameSettings.keybindings_changed.is_connected(_refresh_keybind_prompts):
 		GameSettings.keybindings_changed.connect(_refresh_keybind_prompts)
 
@@ -336,6 +337,14 @@ func _build_ui() -> void:
 	_bounty_lbl.visible = false
 	sp_h.add_child(_bounty_lbl)
 
+	_mission_lbl = Label.new()
+	_mission_lbl.name = "ActiveMissionLabel"
+	_mission_lbl.text = ""
+	_mission_lbl.add_theme_font_size_override("font_size", 11)
+	_mission_lbl.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
+	_mission_lbl.visible = false
+	sp_h.add_child(_mission_lbl)
+
 	_heat_lbl = Label.new()
 	_heat_lbl.name = "ImperialHeatPips"
 	_heat_lbl.text = ""
@@ -504,16 +513,6 @@ func _build_ui() -> void:
 	_interact_lbl.add_theme_font_size_override("font_size", 16)
 	_interact_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42, 1.0))
 	i_row.add_child(_interact_lbl)
-
-	_build_bar = Label.new()
-	_build_bar.name = "GridBuildStrip"
-	_build_bar.visible = false
-	_build_bar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_build_bar.add_theme_font_size_override("font_size", 12)
-	_build_bar.add_theme_color_override("font_color", COL_ACCENT)
-	_build_bar.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
-	_build_bar.add_theme_constant_override("shadow_offset_y", 1)
-	bot_center.add_child(_build_bar)
 
 	var bot_right_wrap := VBoxContainer.new()
 	bot_right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -717,6 +716,16 @@ func _build_ui() -> void:
 	_pause_resume_btn.pressed.connect(_on_resume)
 	pv.add_child(_pause_resume_btn)
 
+	var manual_btn := _make_menu_btn("Field manual")
+	manual_btn.custom_minimum_size = Vector2(360, 44)
+	manual_btn.add_theme_font_size_override("font_size", 15)
+	manual_btn.pressed.connect(func() -> void:
+		if _manual_overlay != null:
+			_manual_overlay.refresh_for_hero(_hero_ref.stats if _hero_ref != null else null)
+			_manual_overlay.visible = true
+			_pause_panel.visible = false)
+	pv.add_child(manual_btn)
+
 	var settings_btn := _make_menu_btn("Settings")
 	settings_btn.custom_minimum_size = Vector2(360, 44)
 	settings_btn.add_theme_font_size_override("font_size", 15)
@@ -808,6 +817,16 @@ func _build_ui() -> void:
 	_level_up_banner = LevelUpBannerUI.new()
 	_level_up_banner.name = "LevelUpBannerUI"
 	_root.add_child(_level_up_banner)
+
+	_manual_overlay = FieldManualBook.new()
+	_manual_overlay.name = "InGameFieldManualOverlay"
+	_manual_overlay.visible = false
+	_manual_overlay.closed.connect(func() -> void:
+		if _paused and _pause_panel != null:
+			_pause_panel.visible = true
+			if _pause_resume_btn != null:
+				_pause_resume_btn.grab_focus())
+	_root.add_child(_manual_overlay)
 
 	# Full-screen Death Overlay ("Defeated" + live countdown + clickable Respawn button)
 	_death_overlay = ColorRect.new()
@@ -995,7 +1014,7 @@ func _build_character_sheet() -> void:
 			if _hero_ref != null and _hero_ref.spend_attribute_point(ak_cap):
 				_refresh_character_sheet())
 		row.add_child(add_b)
-		_sheet_attr_rows[ak_cap] = {"val": val_l, "btn": add_b}
+		_sheet_attr_rows[ak_cap] = {"row": row, "val": val_l, "btn": add_b}
 
 	_sheet_derived_lbl = Label.new()
 	_sheet_derived_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1198,9 +1217,21 @@ func _on_bounty_updated(b: Dictionary) -> void:
 		_bounty_lbl.text = "· %s (%d/%d)" % [str(b.get("title", "Bounty")), int(b.get("progress", 0)), int(b.get("target_count", 1))]
 
 
-func _on_build_mode_changed(_active: bool, _piece_name: String, _cost_text: String) -> void:
-	if _build_bar != null:
-		_build_bar.visible = false
+func _on_missions_updated(active_missions: Array, _completed: PackedStringArray) -> void:
+	if _mission_lbl == null:
+		return
+	if active_missions.is_empty():
+		_mission_lbl.visible = false
+		return
+	var m: Dictionary = active_missions[0]
+	var cur_txt: String = str(m.get("title", "Mission"))
+	for s_var in (m.get("steps", []) as Array):
+		var s: Dictionary = s_var
+		if int(s.get("progress", 0)) < int(s.get("target", 1)):
+			cur_txt = "%s (%d/%d)" % [str(m.get("title", "Mission")), int(s.get("progress", 0)), int(s.get("target", 1))]
+			break
+	_mission_lbl.text = "◆ " + cur_txt
+	_mission_lbl.visible = true
 
 
 func _set_sheet_open(open: bool) -> void:
@@ -1232,8 +1263,11 @@ func _refresh_character_sheet() -> void:
 	_sheet_xp_bar.value = float(st.xp)
 	_sheet_xp_lbl.text = "XP %d / %d" % [st.xp, xp_next]
 	_sheet_pts_lbl.text = "Unspent points: %d" % st.unspent_points
+	var has_force: bool = st.has_force_access()
 	for ak in HeroStats.ATTR_KEYS:
 		var row_d: Dictionary = _sheet_attr_rows[str(ak)]
+		if str(ak) == "for" and row_d.has("row"):
+			(row_d["row"] as Control).visible = has_force
 		(row_d["val"] as Label).text = str(st.get_attr(str(ak)))
 		(row_d["btn"] as Button).disabled = (st.unspent_points <= 0)
 	_sheet_derived_lbl.text = "HP %.0f · Stamina %.0f · Melee x%.2f · Crit %d%% · Speed x%.2f · Studio XP x%.2f · Eng Lvl %d · Force Rank %d (%s)" % [
@@ -1534,12 +1568,14 @@ func _refresh_keybind_prompts() -> void:
 func _on_hero_leveled_up(new_level: int, unspent_points: int) -> void:
 	if AudioDirector != null:
 		AudioDirector.play_level_up_fanfare()
+	var new_pages := PackedStringArray()
+	var eng_lvl: int = 1
+	if _hero_ref != null and _hero_ref.stats != null:
+		eng_lvl = int(_hero_ref.stats.get_derived().get("effective_eng_level", 1))
+		new_pages = FieldManualBook.sync_progression_unlocks(_hero_ref.stats, true)
 	if _level_up_banner != null:
 		var has_force: bool = (_hero_ref != null and _hero_ref.has_force_access())
-		var eng_lvl: int = 1
-		if _hero_ref != null and _hero_ref.stats != null:
-			eng_lvl = int(_hero_ref.stats.get_derived().get("eng_level", 1))
-		_level_up_banner.show_level_up(maxi(1, new_level - 1), new_level, unspent_points, has_force, eng_lvl)
+		_level_up_banner.show_level_up(maxi(1, new_level - 1), new_level, unspent_points, has_force, eng_lvl, new_pages)
 
 
 func _on_cam_mode(is_1p: bool) -> void:

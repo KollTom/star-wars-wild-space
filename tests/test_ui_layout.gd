@@ -98,6 +98,16 @@ func _check_main_menu() -> int:
 			var c := node as Control
 			if not c.is_visible_in_tree():
 				continue
+			var par := c.get_parent()
+			var clipped_by_parent: bool = false
+			while par != null and par is Control:
+				var pc := par as Control
+				if pc.clip_contents and screen.encloses(pc.get_global_rect()):
+					clipped_by_parent = true
+					break
+				par = pc.get_parent()
+			if clipped_by_parent:
+				continue
 			var gr: Rect2 = c.get_global_rect()
 			if gr.size.x < 1.0 or gr.size.y < 1.0:
 				continue
@@ -205,6 +215,16 @@ func _check_galaxy_map_and_settings() -> int:
 			var c := node as Control
 			if not c.is_visible_in_tree():
 				continue
+			var par := c.get_parent()
+			var clipped_by_parent: bool = false
+			while par != null and par is Control:
+				var pc := par as Control
+				if pc.clip_contents and screen.encloses(pc.get_global_rect()):
+					clipped_by_parent = true
+					break
+				par = pc.get_parent()
+			if clipped_by_parent:
+				continue
 			var gr: Rect2 = c.get_global_rect()
 			if gr.size.x < 1.0 or gr.size.y < 1.0:
 				continue
@@ -238,5 +258,21 @@ func _check_galaxy_map_and_settings() -> int:
 				fails += 1
 				push_error("FAIL HackingTerminalUI off-screen at %s: %s" % [sz, ht.get_global_rect()])
 			ht.free()
+
+		var mt_cls := load("res://scripts/ui/mission_table_ui.gd") as GDScript
+		if mt_cls == null:
+			fails += 1
+			push_error("FAIL mission_table_ui.gd missing")
+		else:
+			var mt := mt_cls.new() as Control
+			cc.add_child(mt)
+			await process_frame
+			await process_frame
+			mt.call("open_table", null, null, 2)
+			await process_frame
+			if not screen.encloses(mt.get_global_rect()):
+				fails += 1
+				push_error("FAIL MissionTableUI off-screen at %s: %s" % [sz, mt.get_global_rect()])
+			mt.free()
 		vp.free()
 	return fails

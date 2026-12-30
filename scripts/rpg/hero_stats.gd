@@ -5,6 +5,8 @@ extends RefCounted
 # XP/leveling (1-30), and source-tagged modifier stack for Star Wars: Wild Space.
 
 const ATTR_KEYS: PackedStringArray = ["str", "agi", "int", "vit", "for"]
+const NON_FORCE_ATTR_KEYS: PackedStringArray = ["str", "agi", "int", "vit"]
+const FORCE_ARCHETYPES: PackedStringArray = ["Force Exile"]
 const ATTR_LABELS: Dictionary = {
 	"str": "Strength",
 	"agi": "Agility",
@@ -13,11 +15,13 @@ const ATTR_LABELS: Dictionary = {
 	"for": "Force",
 }
 const BASE_ATTR: int = 2
+const MIN_FORCE_ATTR: int = 4
 const CUSTOM_POOL: int = 13
 const MAX_CREATE_ATTR: int = 10
 const MAX_LEVEL: int = 30
 const POINTS_PER_LEVEL: int = 2
 const TOTAL_CREATE_SUM: int = BASE_ATTR * 5 + CUSTOM_POOL  # 23
+const TOTAL_CREATE_SUM_NON_FORCE: int = BASE_ATTR * 4 + CUSTOM_POOL  # 21
 const DEFAULT_MODEL_PATH: String = "res://assets/models/characters/hero_exile.glb"
 
 const LEGACY_PRESET_ALIASES: Dictionary = {
@@ -51,7 +55,7 @@ const PRESETS: Array[Dictionary] = [
 		"kyber_id": "amber",
 		"model_path": "res://assets/models/characters/hero_sabine_wren.glb",
 		"summary": "Frontier engineer — unlocks Studio schematics early",
-		"attributes": {"str": 2, "agi": 5, "int": 9, "vit": 5, "for": 2},
+		"attributes": {"str": 3, "agi": 5, "int": 9, "vit": 4, "for": 0},
 	},
 	{
 		"id": "salvage_ranger",
@@ -60,7 +64,7 @@ const PRESETS: Array[Dictionary] = [
 		"kyber_id": "cobalt",
 		"model_path": "res://assets/models/characters/hero_din_djarin.glb",
 		"summary": "Disciplined hunter with high crit and steady grit",
-		"attributes": {"str": 5, "agi": 7, "int": 4, "vit": 5, "for": 2},
+		"attributes": {"str": 5, "agi": 7, "int": 4, "vit": 5, "for": 0},
 	},
 	{
 		"id": "dax_merrin",
@@ -69,7 +73,7 @@ const PRESETS: Array[Dictionary] = [
 		"kyber_id": "amber",
 		"model_path": "res://assets/models/characters/hero_boba_fett.glb",
 		"summary": "Armored veteran brawler built for close-quarters combat",
-		"attributes": {"str": 7, "agi": 3, "int": 5, "vit": 6, "for": 2},
+		"attributes": {"str": 7, "agi": 3, "int": 5, "vit": 6, "for": 0},
 	},
 	{
 		"id": "teo_lark",
@@ -78,7 +82,7 @@ const PRESETS: Array[Dictionary] = [
 		"kyber_id": "viridian",
 		"model_path": "res://assets/models/characters/hero_han_solo.glb",
 		"summary": "Fast-reflex frontier pilot with sharp instincts and luck",
-		"attributes": {"str": 3, "agi": 7, "int": 5, "vit": 4, "for": 4},
+		"attributes": {"str": 4, "agi": 8, "int": 5, "vit": 4, "for": 0},
 	},
 	{
 		"id": "oren_vale",
@@ -108,7 +112,7 @@ var has_companion_droid: bool = false
 var companion_droid_bp: Dictionary = {}
 var companion_droid_template: String = "bd7_unit"
 var equipped_grenade: Dictionary = {}
-var grenade_count: int = 3
+var grenade_count: int = 0
 var helmet_chip_toggles: Dictionary = {}
 var selected_capital_ship: String = ""
 var selected_speeder: String = ""
@@ -247,15 +251,30 @@ func has_visited_shrine(planet_id: String) -> bool:
 	return med is Array and (med as Array).has(pid)
 
 
-static func validate_attributes(attrs: Dictionary) -> Dictionary:
+static func is_force_archetype(arch: String) -> bool:
+	return FORCE_ARCHETYPES.has(arch)
+
+
+static func validate_attributes(attrs: Dictionary, arch: String = "Force Exile") -> Dictionary:
 	var out: Dictionary = {}
 	var total: int = 0
-	for k in ATTR_KEYS:
+	var is_force: bool = is_force_archetype(arch)
+	if is_force:
+		for k in ATTR_KEYS:
+			var min_v: int = MIN_FORCE_ATTR if k == "for" else BASE_ATTR
+			var v: int = clampi(int(attrs.get(k, min_v)), min_v, MAX_CREATE_ATTR)
+			out[k] = v
+			total += v
+		if total != TOTAL_CREATE_SUM:
+			return {"ok": false, "error": "Attributes must total %d points (got %d)" % [TOTAL_CREATE_SUM, total], "attributes": out}
+		return {"ok": true, "error": "", "attributes": out}
+	for k in NON_FORCE_ATTR_KEYS:
 		var v: int = clampi(int(attrs.get(k, BASE_ATTR)), BASE_ATTR, MAX_CREATE_ATTR)
 		out[k] = v
 		total += v
-	if total != TOTAL_CREATE_SUM:
-		return {"ok": false, "error": "Attributes must total %d points (got %d)" % [TOTAL_CREATE_SUM, total], "attributes": out}
+	out["for"] = 0
+	if total != TOTAL_CREATE_SUM_NON_FORCE:
+		return {"ok": false, "error": "Attributes must total %d points (got %d)" % [TOTAL_CREATE_SUM_NON_FORCE, total], "attributes": out}
 	return {"ok": true, "error": "", "attributes": out}
 
 
@@ -337,17 +356,14 @@ static func compute_effective_eng_level(lvl: int, int_val: int) -> int:
 
 
 func has_force_access() -> bool:
-	return archetype == "Force Exile" or get_attr("for") >= 4 or force_rank >= 1
+	return is_force_archetype(archetype) or force_rank >= 1
 
 
 static func dict_has_force_access(hero_data: Dictionary) -> bool:
 	var arch: String = str(hero_data.get("archetype", "Force Exile"))
-	if arch == "Force Exile":
+	if is_force_archetype(arch):
 		return true
 	if int(hero_data.get("force_rank", 0)) >= 1:
-		return true
-	var attrs: Variant = hero_data.get("attributes", {})
-	if attrs is Dictionary and int((attrs as Dictionary).get("for", 0)) >= 4:
 		return true
 	return false
 
@@ -393,7 +409,7 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	companion_droid_template = str(hero_data.get("companion_droid_template", "bd7_unit"))
 	var raw_eg: Variant = hero_data.get("equipped_grenade", {})
 	equipped_grenade = (raw_eg as Dictionary).duplicate(true) if raw_eg is Dictionary else {}
-	grenade_count = clampi(int(hero_data.get("grenade_count", 3)), 0, 99)
+	grenade_count = clampi(int(hero_data.get("grenade_count", 0)), 0, 99)
 	var raw_hct: Variant = hero_data.get("helmet_chip_toggles", {})
 	helmet_chip_toggles = (raw_hct as Dictionary).duplicate(true) if raw_hct is Dictionary else {}
 	selected_capital_ship = str(hero_data.get("selected_capital_ship", ""))
@@ -528,6 +544,8 @@ func to_progress_dict() -> Dictionary:
 			eq_clean[slot] = {}
 	var am_arr: Array = []
 	for m in active_missions:
+		if bool(m.get("coop_helper", false)):
+			continue
 		am_arr.append(m.duplicate(true))
 	return {
 		"attributes": attributes.duplicate(true),

@@ -117,6 +117,7 @@ static func get_interactive_stations() -> Array[Dictionary]:
 		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
 		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
 		{"id": "slicing_terminal","pos": Vector3(7.4, 0.0, 3.6),      "radius": 3.0, "prompt": "Open Slicing Console"},
+		{"id": "mission_table",   "pos": Vector3(4.5, 0.0, -4.5),     "radius": 3.0, "prompt": "Open Mission Table"},
 		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
 	]
 
@@ -382,6 +383,9 @@ static func _build_sylvan_hub(hub: Node3D, wmat: ShaderMaterial) -> void:
 	# Holonet Slicing Console
 	_solid_box(hub, Vector3(0.95, 1.55, 0.62), Vector3(7.4, 0.78, 3.6), Color(0.14, 0.20, 0.19), 0.62, 0.46)
 	_solid_box(hub, Vector3(0.72, 0.42, 0.08), Vector3(7.4, 1.18, 3.94), Color(0.32, 0.94, 0.62), 0.0, 0.2, 2.6)
+	# Mission Table (clear of Slicing Console)
+	_solid_box(hub, Vector3(2.2, 0.88, 1.3), Vector3(4.5, 0.44, -4.5), Color(0.24, 0.28, 0.24), 0.22, 0.78)
+	_solid_box(hub, Vector3(1.85, 0.06, 0.98), Vector3(4.5, 0.91, -4.5), Color(0.88, 0.84, 0.64), 0.05, 0.60, 0.35)
 
 	# 6. Resources & Luminous Sanctuary Spores
 	for info in [
@@ -416,10 +420,30 @@ static func _build_sylvan_hub(hub: Node3D, wmat: ShaderMaterial) -> void:
 	hub.add_child(spores)
 
 	# 7. Living Sylvan Spire Pilgrims, Artisans, Scouts & Droids! (Safe outfit tints, zero rig edits!)
-	_spawn_npc(hub, Vector3(-7.6, 0.1, 1.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Kyber Artisan", Color(0.16, 0.56, 0.48, 0.68), "virelia", [], 90.0)
-	_spawn_npc(hub, Vector3(-7.6, 0.1, -4.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Herbalist", Color(0.24, 0.62, 0.38, 0.64), "virelia", [], 90.0)
-	_spawn_npc(hub, Vector3(-16.0, 0.45, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Sanctuary Keeper", Color(0.18, 0.48, 0.52, 0.66), "virelia", [], 90.0)
+	var v_art := _spawn_npc(hub, Vector3(-7.6, 0.1, 1.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Kyber Artisan", Color(0.16, 0.56, 0.48, 0.68), "virelia", [], 90.0)
+	v_art.can_talk = true
+	v_art.npc_role_title = "Sanctuary Crystalwright"
+	v_art.dialogue_lines = PackedStringArray([
+		"Listen closely near the ritual pool — Kyber resonates strongest in quiet mist.",
+		"Bring shards back to a Fabrication Workbench if you seek a truer emitter focus.",
+	])
+	var v_hrb := _spawn_npc(hub, Vector3(-7.6, 0.1, -4.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Herbalist", Color(0.24, 0.62, 0.38, 0.64), "virelia", [], 90.0)
+	v_hrb.can_talk = true
+	v_hrb.npc_role_title = "Grove Herbalist"
+	v_hrb.dialogue_lines = PackedStringArray([
+		"Warm emerald tea keeps the mist from your joints during long shrine vigils.",
+		"Stop by the rations counter whenever your pack runs dry.",
+	])
+	var v_keep := _spawn_npc(hub, Vector3(-16.0, 0.45, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Sanctuary Keeper", Color(0.18, 0.48, 0.52, 0.66), "virelia", [], 90.0)
+	v_keep.can_talk = true
+	v_keep.npc_role_title = "Keeper of Sylvan Spire"
+	v_keep.mission_hook_id = "q_virelia_sanctuary"
+	v_keep.dialogue_lines = PackedStringArray([
+		"Poachers cut into the outer groves chasing raw Kyber veins.",
+		"Drive them away from the shrine and meditate beneath the twin spires to steady the Force.",
+	])
 	_spawn_npc(hub, Vector3(0.5, 0.1, 4.5), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Temple Pilgrim", Color(0.72, 0.86, 0.78, 0.65), "virelia", [Vector3(-4.0, 0.0, 0.0), Vector3(4.5, 0.0, 2.0), Vector3(0.0, 0.0, -3.5)])
+	_spawn_npc(hub, Vector3(-2.4, 0.1, -2.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Lantern Attendant", Color(0.24, 0.50, 0.44, 0.62), "virelia", [Vector3(0.0, 0.0, 0.0), Vector3(3.8, 0.0, 3.2), Vector3(-2.0, 0.0, 5.5)])
 	_spawn_npc(hub, Vector3(3.4, 0.1, 5.2), FrontierNPC.Role.ASTROMECH_DROID, "", "R4-V3 Grove Droid", Color(0, 0, 0, 0), "virelia", [Vector3(4.0, 0.0, 0.0), Vector3(-2.5, 0.0, 3.0)])
 	_spawn_npc(hub, Vector3(-2.8, 0.1, 5.0), FrontierNPC.Role.GONK_DROID, "", "GNK-9 Sanctuary Unit", Color(0, 0, 0, 0), "virelia", [Vector3(-2.5, 0.0, -2.0), Vector3(2.0, 0.0, 2.0)])
 	_spawn_npc(hub, Vector3(-4.5, 0.1, -34.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Kyber Poacher", Color(0.32, 0.38, 0.28, 0.65), "virelia")

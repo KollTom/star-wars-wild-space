@@ -384,6 +384,24 @@ func load_ship_spec(spec: Dictionary) -> void:
 		sp_holo.mesh = sp_bm
 		sp_holo.position = Vector3(-9.5, 2.05, 14.0)
 		_cabin_lights.add_child(sp_holo)
+		# Crew droids stationed around capital hangar bay & command bridge deck (clear of walk paths!)
+		for d_spec in [
+			["res://assets/models/npcs/droid_astromech.glb", Vector3(8.5, 0.42, 16.5), -145.0, "CapitalAstromech_Hangar"],
+			["res://assets/models/npcs/droid_gonk.glb", Vector3(-8.4, 0.42, 18.2), 35.0, "CapitalGonk_Hangar"],
+			["res://assets/models/npcs/droid_astromech.glb", Vector3(4.2, 5.15, -30.5), 180.0, "CapitalAstromech_Bridge"],
+		]:
+			var dpath: String = str(d_spec[0])
+			if ResourceLoader.exists(dpath):
+				var dps := load(dpath) as PackedScene
+				if dps != null:
+					var dinst := dps.instantiate() as Node3D
+					dinst.name = str(d_spec[3])
+					dinst.position = d_spec[1]
+					dinst.rotation_degrees = Vector3(0.0, float(d_spec[2]), 0.0)
+					dinst.set_meta("no_curve", true)
+					for gi in dinst.find_children("*", "GeometryInstance3D", true, false):
+						(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					_cabin_lights.add_child(dinst)
 
 	bottom_offset = maxf(0.0, -min_y) if has_bounds else 0.0
 	if _outer_col_shape != null and _outer_col_shape.shape is SphereShape3D:
@@ -435,6 +453,18 @@ func load_ship_spec(spec: Dictionary) -> void:
 			ol.distance_fade_length = 12.0
 			ol.shadow_enabled = false
 			_cabin_lights.add_child(ol)
+		# Add an onboard astromech droid on medium walkable ships (YT-1300 / freighters)
+		if is_hollow_yt and ResourceLoader.exists("res://assets/models/npcs/droid_astromech.glb"):
+			var dps_m := load("res://assets/models/npcs/droid_astromech.glb") as PackedScene
+			if dps_m != null:
+				var dinst_m := dps_m.instantiate() as Node3D
+				dinst_m.name = "ShipAstromechDroid"
+				dinst_m.position = Vector3(-2.65, 0.28, -0.35)
+				dinst_m.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+				dinst_m.set_meta("no_curve", true)
+				for gi in dinst_m.find_children("*", "GeometryInstance3D", true, false):
+					(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_cabin_lights.add_child(dinst_m)
 
 	# Mount multi-crew turrets defined on this ship — clamp dorsal turrets strictly ON TOP of hull AABB!
 	var tlist: Array = spec.get("turret_seats", [])

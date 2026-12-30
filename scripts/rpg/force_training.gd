@@ -163,8 +163,6 @@ static func evaluate_next_trial(stats: HeroStats, shrine_planet: String = "") ->
 
 	match next_r:
 		1:
-			var feat_ok: bool = deflected >= 5 or push_hits >= 3
-			reqs.append({"label": "Deflect %d/5 bolts OR Force Push %d/3 hits" % [deflected, push_hits], "done": feat_ok})
 			var k_ok: bool = sp == "kessara" or stats.has_visited_shrine("kessara")
 			reqs.append({"label": "Meditate at Kessara Shrine", "done": k_ok})
 		2:
