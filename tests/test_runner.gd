@@ -2654,6 +2654,7 @@ func test_real_sky_traffic_helmet_minimap_and_studio_glbs() -> bool:
 		["vehicle", "speeder_74z"], ["vehicle", "landspeeder_x34"],
 		["armor", "frontier_rig"], ["armor", "beskar_exo"],
 		["helmet", "scout_visor"], ["helmet", "mando_tvisor"],
+		["special", "grappling_hook"],
 	]:
 		var mnode := mc.call("build_base_preview_mesh", pair[0], pair[1]) as Node3D
 		assert_true(mnode != null and mnode.get_child_count() >= 1, "Studio model %s/%s built" % [pair[0], pair[1]])
@@ -3440,6 +3441,20 @@ func test_batch7_fixes_and_features() -> bool:
 		assert_true(pn != null and pn.get_child_count() >= 5, "modifier '%s' has detailed multi-part geometry (>=5 parts, got %d)" % [st, pn.get_child_count() if pn != null else 0])
 		if pn != null:
 			pn.queue_free()
+
+	# Grapple options are real GLBs, and an unset slot falls back to its first option
+	var g_unset := mcat.call("build_assembled_mesh", "special", "grappling_hook", {}) as Node3D
+	assert_eq(g_unset.get_child_count(), 3, "default grapple = launcher + hook + reel")
+	g_unset.free()
+	for g_hp in (mcat.call("get_template", "special", "grappling_hook")["hardpoints"] as Array):
+		for g_opt in (g_hp["options"] as Array):
+			var g_part := mcat.call("build_part_mesh", str(g_opt["style"])) as Node3D
+			assert_true(g_part != null and not g_part.find_children("*", "MeshInstance3D", true, false).is_empty(), "grapple option '%s' has a model" % str(g_opt["id"]))
+			g_part.free()
+	# Saber hilt stands along +Y under its blade (GLB emitter is -Z)
+	var s_node := mcat.call("build_base_preview_mesh", "weapon", "exile_saber") as Node3D
+	assert_true(((s_node.get_child(0) as Node3D).basis * Vector3.FORWARD).dot(Vector3.UP) > 0.99, "Studio saber hilt emitter points along its blade")
+	s_node.free()
 
 	# 3. Item #5: Jetpack flight mode default = true & persists in settings
 	var gset: Node = root.get_node_or_null("GameSettings")

@@ -113,7 +113,7 @@ const TEMPLATES: Dictionary = {
 				]},
 				{"slot": "core", "label": "Kyber matrix", "pos": Vector3(0.0, 0.028, 0.032), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Balanced kyber", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "overcharge", "label": "Unstable crystal", "req_level": 8, "style": "core_amber", "cost": {"kyber": 1}, "dps": 18.0, "mod": "overcharge"},
+					{"id": "overcharge", "label": "Unstable crystal", "req_level": 8, "style": "core_amber_upright", "cost": {"kyber": 1}, "dps": 18.0, "mod": "overcharge"},
 				]},
 			],
 		},
@@ -127,15 +127,15 @@ const TEMPLATES: Dictionary = {
 			"base_reach": 32.0,
 			"base_cost": {"durasteel": 3, "circuits": 2},
 			"hardpoints": [
-				{"slot": "winch", "label": "Cable winch", "pos": Vector3(0.0, 0.04, -0.14), "normal": Vector3(0, 0, -1), "options": [
-					{"id": "std", "label": "Standard cable", "req_level": 1, "style": "none", "cost": {}, "reach_bonus": 0.0, "desc": "Standard 32m grappling cable"},
-					{"id": "high_tensile", "label": "High-tensile spool", "req_level": 2, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "reach_bonus": 14.0, "desc": "Longer reinforced cable for higher ledges"},
-					{"id": "mag_harpoon", "label": "Magnetic harpoon", "req_level": 4, "style": "plasma_tip", "cost": {"beskar": 1, "circuits": 2}, "reach_bonus": 28.0, "desc": "Heavy mag-tipped hook with extended reach"},
+				{"slot": "winch", "label": "Cable winch", "pos": Vector3(0.0, 0.02, -0.15), "normal": Vector3(0, 0, -1), "options": [
+					{"id": "std", "label": "Standard cable", "req_level": 1, "style": "grapple_head_claw", "cost": {}, "reach_bonus": 0.0, "desc": "Standard 32m grappling cable"},
+					{"id": "high_tensile", "label": "High-tensile spool", "req_level": 2, "style": "grapple_head_tensile", "cost": {"durasteel": 2, "circuits": 1}, "reach_bonus": 14.0, "desc": "Longer reinforced cable for higher ledges"},
+					{"id": "mag_harpoon", "label": "Magnetic harpoon", "req_level": 4, "style": "grapple_head_mag", "cost": {"beskar": 1, "circuits": 2}, "reach_bonus": 28.0, "desc": "Heavy mag-tipped hook with extended reach"},
 				]},
-				{"slot": "reel", "label": "Reel drive", "pos": Vector3(0.05, 0.0, 0.02), "normal": Vector3(1, 0, 0), "options": [
-					{"id": "std", "label": "Manual reel", "req_level": 1, "style": "none", "cost": {}, "cooldown_mult": 1.0, "desc": "Standard reel recovery speed"},
-					{"id": "quick_reel", "label": "Quick-release reel", "req_level": 3, "style": "core_blue", "cost": {"circuits": 2}, "cooldown_mult": 0.65, "desc": "Faster cooldown between grapple launches"},
-					{"id": "turbo_winch", "label": "Turbo winch", "req_level": 5, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 1}, "cooldown_mult": 0.45, "desc": "Rapid motorized rewind for fast traversal"},
+				{"slot": "reel", "label": "Reel drive", "pos": Vector3(0.036, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
+					{"id": "std", "label": "Manual reel", "req_level": 1, "style": "grapple_reel_std", "cost": {}, "cooldown_mult": 1.0, "desc": "Standard reel recovery speed"},
+					{"id": "quick_reel", "label": "Quick-release reel", "req_level": 3, "style": "grapple_reel_quick", "cost": {"circuits": 2}, "cooldown_mult": 0.65, "desc": "Faster cooldown between grapple launches"},
+					{"id": "turbo_winch", "label": "Turbo winch", "req_level": 5, "style": "grapple_reel_turbo", "cost": {"circuits": 2, "tibanna": 1}, "cooldown_mult": 0.45, "desc": "Rapid motorized rewind for fast traversal"},
 				]},
 			],
 		},
@@ -751,6 +751,8 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 				if ps != null:
 					var h_inst := ps.instantiate() as Node3D
 					h_inst.name = "GLB_LightsaberHilt"
+					# Hilt GLB points its emitter along -Z; stand it up along +Y like Lightsaber does.
+					h_inst.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 					root.add_child(h_inst)
 					_pbox(root, Vector3(0.024, 0.78, 0.024), Vector3(0, 0.56, 0), glow)
 					return root
@@ -769,56 +771,9 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 					root.add_child(b_inst)
 					return root
 	elif category == "special":
-		var brass := StandardMaterial3D.new()
-		brass.albedo_color = Color(0.82, 0.64, 0.30)
-		brass.metallic = 0.80
-		brass.roughness = 0.32
-		# Ergonomic pistol grip housing
-		var grip := MeshInstance3D.new()
-		var gm := BoxMesh.new()
-		gm.size = Vector3(0.038, 0.14, 0.056)
-		grip.mesh = gm; grip.position = Vector3(0.0, -0.08, 0.06); grip.rotation_degrees = Vector3(-18, 0, 0); grip.material_override = dark
-		root.add_child(grip)
-		# Main ribbed ascension barrel
-		var body := MeshInstance3D.new()
-		var bcyl := CylinderMesh.new()
-		bcyl.top_radius = 0.038; bcyl.bottom_radius = 0.048; bcyl.height = 0.28; bcyl.radial_segments = 16
-		body.mesh = bcyl; body.rotation_degrees = Vector3(90, 0, 0); body.material_override = metal
-		root.add_child(body)
-		# Brass emitter collar & glowing cyan lock ring
-		var collar := MeshInstance3D.new()
-		var ccyl := CylinderMesh.new()
-		ccyl.top_radius = 0.052; ccyl.bottom_radius = 0.052; ccyl.height = 0.055; ccyl.radial_segments = 16
-		collar.mesh = ccyl; collar.rotation_degrees = Vector3(90, 0, 0); collar.position = Vector3(0.0, 0.0, -0.13); collar.material_override = brass
-		root.add_child(collar)
-		var lock_ring := MeshInstance3D.new()
-		var ltor := TorusMesh.new()
-		ltor.inner_radius = 0.038; ltor.outer_radius = 0.052
-		lock_ring.mesh = ltor; lock_ring.rotation_degrees = Vector3(90, 0, 0); lock_ring.position = Vector3(0.0, 0.0, 0.10); lock_ring.material_override = glow
-		root.add_child(lock_ring)
-		# Side cable spool drum
-		var spool := MeshInstance3D.new()
-		var scyl := CylinderMesh.new()
-		scyl.top_radius = 0.064; scyl.bottom_radius = 0.064; scyl.height = 0.075; scyl.radial_segments = 16
-		spool.mesh = scyl; spool.rotation_degrees = Vector3(0, 0, 90); spool.position = Vector3(0.048, -0.01, 0.02); spool.material_override = dark
-		root.add_child(spool)
-		# 4-prong articulated grapple claw with brass barbed tips
-		for ang_d in [45.0, 135.0, 225.0, 315.0]:
-			var ar: float = deg_to_rad(ang_d)
-			var prong := MeshInstance3D.new()
-			var pm := BoxMesh.new()
-			pm.size = Vector3(0.016, 0.022, 0.16)
-			prong.mesh = pm; prong.material_override = metal
-			prong.position = Vector3(cos(ar) * 0.068, sin(ar) * 0.068, -0.19)
-			prong.rotation = Vector3(-0.46 * sin(ar), 0.46 * cos(ar), ar)
-			root.add_child(prong)
-			var barb := MeshInstance3D.new()
-			var bm_t := BoxMesh.new()
-			bm_t.size = Vector3(0.014, 0.018, 0.06)
-			barb.mesh = bm_t; barb.material_override = brass
-			barb.position = Vector3(cos(ar) * 0.098, sin(ar) * 0.098, -0.26)
-			barb.rotation = Vector3(0.5 * sin(ar), -0.5 * cos(ar), ar)
-			root.add_child(barb)
+		var g_inst := (load("res://assets/models/weapons/grapple_launcher.glb") as PackedScene).instantiate() as Node3D
+		g_inst.name = "GLB_Special_" + template_id
+		root.add_child(g_inst)
 		return root
 	elif category == "grenade":
 		var sm := SphereMesh.new()
@@ -887,9 +842,7 @@ static func build_assembled_mesh(category: String, template_id: String, equipped
 	var tpl: Dictionary = get_template(category, template_id)
 	for hp in (tpl.get("hardpoints", []) as Array):
 		var slot: String = str(hp["slot"])
-		var chosen_id: String = str(equipped_parts.get(slot, ""))
-		if chosen_id == "":
-			continue
+		var chosen_id: String = str(equipped_parts.get(slot, default_option_id(hp)))
 		for opt in (hp["options"] as Array):
 			if str(opt["id"]) == chosen_id:
 				var st: String = str(opt.get("style", "none"))
@@ -901,7 +854,14 @@ static func build_assembled_mesh(category: String, template_id: String, equipped
 	return root
 
 
+## An unset slot uses its first option, as the Studio's option list already shows.
+static func default_option_id(hardpoint: Dictionary) -> String:
+	return str(((hardpoint["options"] as Array)[0] as Dictionary)["id"])
+
+
 static func build_part_mesh(style: String) -> Node3D:
+	if style.begins_with("grapple_"):
+		return (load("res://assets/models/weapons/%s.glb" % style) as PackedScene).instantiate() as Node3D
 	var root := Node3D.new()
 	if style == "none" or style == "":
 		return root
@@ -1016,8 +976,8 @@ static func build_part_mesh(style: String) -> Node3D:
 			_ptorus(root, 0.026, 0.034, Vector3(0.0, 0.026, 0.0), Vector3.ZERO, copper)
 			for sx in [-1.0, 1.0]:
 				_pbox_rot(root, Vector3(0.092, 0.026, 0.028), Vector3(sx * 0.068, 0.0, 0.0), Vector3(0.0, 0.0, sx * 10.0), dark_ti)
-				_pcyl(root, 0.014, 0.017, 0.038, Vector3(sx * 0.118, 0.009, 0.0), Vector3(0.0, 0.0, sx * 80.0), steel)
-				_pcyl(root, 0.009, 0.009, 0.115, Vector3(sx * 0.180, 0.020, 0.0), Vector3(0.0, 0.0, sx * 80.0), glow_amber)
+				_pcyl(root, 0.014, 0.017, 0.038, Vector3(sx * 0.118, 0.009, 0.0), Vector3(0.0, 0.0, sx * -80.0), steel)
+				_pcyl(root, 0.009, 0.009, 0.115, Vector3(sx * 0.180, 0.020, 0.0), Vector3(0.0, 0.0, sx * -80.0), glow_amber)
 
 		"thruster_pod":
 			_build_thruster_pair(root, gunmetal, steel, dark_ti, copper, glow_cyan, 1.0)
@@ -1105,6 +1065,10 @@ static func build_part_mesh(style: String) -> Node3D:
 			_build_energy_core(root, dark_ti, steel, copper, glow_amber)
 		"core_green":
 			_build_energy_core(root, dark_ti, steel, copper, glow_green)
+		"core_amber_upright":
+			# Lies along a vertical saber hilt instead of along a -Z barrel
+			_build_energy_core(root, dark_ti, steel, copper, glow_amber)
+			root.rotation_degrees.x = 90.0
 	return root
 
 

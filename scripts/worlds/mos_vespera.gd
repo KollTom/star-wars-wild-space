@@ -3748,28 +3748,7 @@ func _spawn_kessara_m5_stations() -> void:
 	mt_col.shape = mt_bs
 	mt_col.position = Vector3(0.0, 0.48, 0.0)
 	mt_body.add_child(mt_col)
-	var mt_base := MeshInstance3D.new()
-	var mt_bm := BoxMesh.new()
-	mt_bm.size = Vector3(2.2, 0.86, 1.3)
-	var mt_mat := StandardMaterial3D.new()
-	mt_mat.albedo_color = Color(0.28, 0.20, 0.14)
-	mt_mat.roughness = 0.78
-	mt_bm.material = mt_mat
-	mt_base.mesh = mt_bm
-	mt_base.position = Vector3(0.0, 0.43, 0.0)
-	mt_body.add_child(mt_base)
-	var mt_map := MeshInstance3D.new()
-	var mt_mm := BoxMesh.new()
-	mt_mm.size = Vector3(1.88, 0.05, 0.98)
-	var mt_pmat := StandardMaterial3D.new()
-	mt_pmat.albedo_color = Color(0.91, 0.80, 0.56)
-	mt_pmat.emission_enabled = true
-	mt_pmat.emission = Color(0.86, 0.64, 0.28)
-	mt_pmat.emission_energy_multiplier = 0.35
-	mt_mm.material = mt_pmat
-	mt_map.mesh = mt_mm
-	mt_map.position = Vector3(0.0, 0.89, 0.0)
-	mt_body.add_child(mt_map)
+	mt_body.add_child((load("res://assets/models/worlds/mos_vespera/mission_table.glb") as PackedScene).instantiate())
 	_mos_vespera_hub.add_child(mt_body)
 	_booth_nodes["mission_table"] = mt_body
 	# Plaza Wardrobe Mirror relocated inside Mos Vespera Exile Quarters (11.0, 0.0, -1.5)!

@@ -448,14 +448,10 @@ func _compute_incremental_cost(cat: String, tid: String, parts: Dictionary, full
 
 
 func _apply_saved_parts_to_preview() -> void:
-	if equipped_parts.is_empty():
-		return
 	var tpl: Dictionary = ModularCatalog.get_template(active_category, active_template_id)
 	for hp in (tpl.get("hardpoints", []) as Array):
 		var slot: String = str(hp["slot"])
-		if not equipped_parts.has(slot):
-			continue
-		var pid: String = str(equipped_parts[slot])
+		var pid: String = str(equipped_parts.get(slot, ModularCatalog.default_option_id(hp)))
 		for opt in (hp["options"] as Array):
 			if str(opt["id"]) == pid:
 				_snap_part_3d(slot, opt, hp["pos"], hp["normal"], false)
@@ -490,7 +486,6 @@ func select_category(cat: String) -> void:
 			plinth.scale = Vector3(sc, 1.0, sc)
 			plinth.position.y = -2.2 if cat == "ship" else (-0.85 if cat == "vehicle" else -0.28)
 	_rebuild_preview_model()
-	_apply_saved_parts_to_preview()
 	_refresh_all()
 
 
@@ -499,7 +494,6 @@ func select_template(template_id: String) -> void:
 	active_template_id = str(tpl["id"])
 	equipped_parts = _load_saved_parts_for(active_category, active_template_id)
 	_rebuild_preview_model()
-	_apply_saved_parts_to_preview()
 	_refresh_all()
 	var req: int = int(tpl.get("req_level", 1))
 	if not _owns_template(active_category, active_template_id):
@@ -538,6 +532,7 @@ func _rebuild_preview_model() -> void:
 	_attached_part_nodes.clear()
 	_base_mesh_node = ModularCatalog.build_base_preview_mesh(active_category, active_template_id)
 	_preview_pivot.add_child(_base_mesh_node)
+	_apply_saved_parts_to_preview() # before framing, so long barrels and hooks stay in view
 	# Auto-center & auto-frame camera distance from real combined MeshInstance3D AABB!
 	var has_b: bool = false
 	var min_v := Vector3.ZERO

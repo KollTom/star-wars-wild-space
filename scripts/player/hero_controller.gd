@@ -421,49 +421,7 @@ func _build_rig() -> void:
 	_grapple_claw.name = "GrappleClaw"
 	_grapple_claw.top_level = true
 	_grapple_claw.visible = false
-	var cmat := StandardMaterial3D.new()
-	cmat.albedo_color = Color(0.28, 0.31, 0.36)
-	cmat.metallic = 0.88
-	cmat.roughness = 0.26
-	var brass_m := StandardMaterial3D.new()
-	brass_m.albedo_color = Color(0.82, 0.64, 0.30)
-	brass_m.metallic = 0.82
-	brass_m.roughness = 0.30
-	var hub := MeshInstance3D.new()
-	var hcyl := CylinderMesh.new()
-	hcyl.top_radius = 0.055; hcyl.bottom_radius = 0.042; hcyl.height = 0.24; hcyl.radial_segments = 14; hcyl.material = cmat
-	hub.mesh = hcyl; hub.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	_grapple_claw.add_child(hub)
-	var collar := MeshInstance3D.new()
-	var ccyl := CylinderMesh.new()
-	ccyl.top_radius = 0.072; ccyl.bottom_radius = 0.072; ccyl.height = 0.06; ccyl.radial_segments = 14; ccyl.material = brass_m
-	collar.mesh = ccyl; collar.rotation_degrees = Vector3(90.0, 0.0, 0.0); collar.position = Vector3(0.0, 0.0, -0.06)
-	_grapple_claw.add_child(collar)
-	var glow_ring := MeshInstance3D.new()
-	var trm := TorusMesh.new()
-	trm.inner_radius = 0.058; trm.outer_radius = 0.082
-	var cyan_gm := StandardMaterial3D.new()
-	cyan_gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cyan_gm.albedo_color = Color(0.28, 0.90, 1.0)
-	trm.material = cyan_gm
-	glow_ring.mesh = trm; glow_ring.rotation_degrees = Vector3(90.0, 0.0, 0.0); glow_ring.position = Vector3(0.0, 0.0, 0.08)
-	_grapple_claw.add_child(glow_ring)
-	for pi in 4:
-		var ang: float = float(pi) * TAU / 4.0 + PI * 0.25
-		var prong := MeshInstance3D.new()
-		var pm_b := BoxMesh.new()
-		pm_b.size = Vector3(0.024, 0.028, 0.26); pm_b.material = cmat
-		prong.mesh = pm_b
-		prong.position = Vector3(cos(ang) * 0.105, sin(ang) * 0.105, -0.10)
-		prong.rotation = Vector3(-0.48 * sin(ang), 0.48 * cos(ang), ang)
-		_grapple_claw.add_child(prong)
-		var tip := MeshInstance3D.new()
-		var tm_b := BoxMesh.new()
-		tm_b.size = Vector3(0.018, 0.022, 0.09); tm_b.material = brass_m
-		tip.mesh = tm_b
-		tip.position = Vector3(cos(ang) * 0.145, sin(ang) * 0.145, -0.22)
-		tip.rotation = Vector3(0.55 * sin(ang), -0.55 * cos(ang), ang)
-		_grapple_claw.add_child(tip)
+	_set_grapple_head("std")
 	add_child(_grapple_claw)
 
 	_grapple_cable_mesh = ImmediateMesh.new()
@@ -740,6 +698,7 @@ func _restore_modular_gear(cat: String, loadout: Dictionary, sd: Dictionary) -> 
 		"special":
 			_custom_grapple_reach_bonus = maxf(0.0, float(sd.get("reach_bonus", 0.0)))
 			_custom_grapple_cd_mult = clampf(float(sd.get("cooldown_mult", 1.0)), 0.3, 1.0)
+			_set_grapple_head(str((loadout.get("parts", {}) as Dictionary).get("winch", "std")))
 		"helmet":
 			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
 			_attach_modular_helmet_3d(str(loadout.get("template_id", "scout_visor")), loadout.get("parts", {}))
@@ -2047,6 +2006,17 @@ func has_sniper_optic() -> bool:
 	return _custom_weapon_kind == "blaster" and _custom_ads_fov <= 40.0
 
 
+## Show the equipped winch option's hook on the flying cable.
+func _set_grapple_head(winch_id: String) -> void:
+	for ch in _grapple_claw.get_children():
+		ch.queue_free()
+	for opt in (ModularCatalog.get_template("special", "grappling_hook")["hardpoints"][0]["options"] as Array):
+		if str(opt["id"]) == winch_id:
+			var head: Node3D = ModularCatalog.build_part_mesh(str(opt["style"]))
+			head.scale = Vector3.ONE * 1.6 # reads at cable range
+			_grapple_claw.add_child(head)
+
+
 func _release_grapple() -> void:
 	is_grappling = false
 	_grapple_timer = 0.0
@@ -2604,6 +2574,7 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 		"special":
 			_custom_grapple_reach_bonus = maxf(0.0, float(sd.get("reach_bonus", 0.0)))
 			_custom_grapple_cd_mult = clampf(float(sd.get("cooldown_mult", 1.0)), 0.3, 1.0)
+			_set_grapple_head(str((loadout.get("parts", {}) as Dictionary).get("winch", "std")))
 		"helmet":
 			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
 			_attach_modular_helmet_3d(tid if tid != "" else "scout_visor", parts_d)
@@ -2800,6 +2771,7 @@ func unequip_gear_slot(slot: String) -> bool:
 		"special":
 			_custom_grapple_reach_bonus = 0.0
 			_custom_grapple_cd_mult = 1.0
+			_set_grapple_head("std")
 		"helmet":
 			if _custom_helmet_mesh != null:
 				_custom_helmet_mesh.queue_free(); _custom_helmet_mesh = null

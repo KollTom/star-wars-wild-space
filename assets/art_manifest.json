@@ -199,6 +199,41 @@
       "license": "CC0-1.0",
       "type": "glb_model"
     },
+    "assets/models/weapons/grapple_launcher.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/grapple_head_claw.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/grapple_head_tensile.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/grapple_head_mag.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/grapple_reel_std.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/grapple_reel_quick.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/weapons/grapple_reel_turbo.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
     "assets/models/weapons/lightsaber_hilt.glb": {
       "source": "blender_5.3_mcp_procedural",
       "license": "CC0-1.0",
@@ -215,6 +250,11 @@
       "type": "glb_model"
     },
     "assets/models/worlds/mos_vespera/market_stall.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
+    "assets/models/worlds/mos_vespera/mission_table.glb": {
       "source": "blender_5.3_mcp_procedural",
       "license": "CC0-1.0",
       "type": "glb_model"
