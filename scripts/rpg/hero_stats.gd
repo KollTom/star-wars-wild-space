@@ -140,7 +140,7 @@ var resources: Dictionary = {
 var discovered_materials: PackedStringArray = PackedStringArray(["durasteel", "circuits"])
 var seen_studio_guides: PackedStringArray = PackedStringArray()
 var gear_inventory: Array[Dictionary] = []
-var equipped_gear: Dictionary = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}, "special": {}}
+var equipped_gear: Dictionary = {"weapon": {}, "weapon_2": {}, "saber": {}, "helmet": {}, "armor": {}, "grenade": {}, "special": {}}
 var kyber_id: String = "cobalt"
 var archetype: String = "Force Exile"
 var preset_id: String = "ilan_voss"
@@ -487,13 +487,14 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 			if item is Dictionary:
 				gear_inventory.append((item as Dictionary).duplicate(true))
 
-	equipped_gear = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}, "special": {}}
+	equipped_gear = {"weapon": {}, "weapon_2": {}, "saber": {}, "helmet": {}, "armor": {}, "grenade": {}, "special": {}}
 	var raw_eq: Variant = hero_data.get("equipped_gear", {})
 	if raw_eq is Dictionary:
-		for slot in ["weapon", "weapon_2", "helmet", "armor", "grenade", "special"]:
+		for slot in ["weapon", "weapon_2", "saber", "helmet", "armor", "grenade", "special"]:
 			var sd: Variant = (raw_eq as Dictionary).get(slot, {})
 			if sd is Dictionary:
 				equipped_gear[slot] = (sd as Dictionary).duplicate(true)
+	_move_sabers_to_own_slot()
 
 	kyber_id = str(hero_data.get("kyber_id", "cobalt"))
 	if not HeroAppearance.KYBER_SWATCHES.has(kyber_id):
@@ -503,6 +504,36 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	model_path = resolve_model_path(hero_data)
 	appearance = HeroAppearance.sanitize(hero_data.get("appearance", null), kyber_id)
 	kyber_id = str(appearance["kyber_id"])
+
+
+static func is_saber_record(rec: Variant) -> bool:
+	if not (rec is Dictionary) or (rec as Dictionary).is_empty():
+		return false
+	var d: Dictionary = rec
+	if d.get("modular_loadout") is Dictionary:
+		var tpl: Dictionary = ModularCatalog.get_template("weapon", str((d["modular_loadout"] as Dictionary).get("template_id", "")))
+		return str((d["modular_loadout"] as Dictionary).get("category", "weapon")) == "weapon" and str(tpl.get("kind", "blaster")) == "lightsaber"
+	if d.get("bp_dict") is Dictionary and not (d["bp_dict"] as Dictionary).is_empty():
+		return str(CoreGraphSolver.solve(VoxelBlueprintData.from_dict(d["bp_dict"])).get("weapon_kind", "")) == "lightsaber"
+	return str(d.get("name", "")).to_lower().contains("saber")
+
+
+# Older saves kept the lightsaber in a blaster slot or the bag. The equipped one moves to the saber slot
+# (else the first in the bag); any further sabers stay in the bag so nothing is lost.
+func _move_sabers_to_own_slot() -> void:
+	for slot in ["weapon", "weapon_2"]:
+		if is_saber_record(equipped_gear[slot]):
+			if (equipped_gear["saber"] as Dictionary).is_empty() and has_force_access():
+				equipped_gear["saber"] = equipped_gear[slot]
+			else:
+				gear_inventory.append(equipped_gear[slot])
+			equipped_gear[slot] = {}
+	if (equipped_gear["saber"] as Dictionary).is_empty() and has_force_access():
+		for i in gear_inventory.size():
+			if is_saber_record(gear_inventory[i]):
+				equipped_gear["saber"] = gear_inventory[i]
+				gear_inventory.remove_at(i)
+				break
 
 
 func _to_packed_strings(raw: Variant) -> PackedStringArray:

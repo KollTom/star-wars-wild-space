@@ -15,9 +15,9 @@ const COL_INK := FrontierTheme.COL_INK
 const COL_MUTED := FrontierTheme.COL_INK_MUTED
 
 const BUY_PRICES: Dictionary = {
-	"durasteel": 25,
-	"circuits": 40,
-	"tibanna": 55,
+	"durasteel": 60,
+	"circuits": 95,
+	"tibanna": 130,
 }
 const SELL_PRICES: Dictionary = {
 	"durasteel": 15,
@@ -293,9 +293,9 @@ func _refresh() -> void:
 		var st: HeroStats = _hero_ref.stats
 		_sub_lbl.text = "Credits: %d cr  ·  Grenades: %d/%d — ordnance packs, power cells & starter schematics." % [st.credits, _hero_ref.grenade_count, _hero_ref.max_grenades]
 		for g_item in [
-			["Thermal Detonator Pack (+2)", "Refills 2 Thermal Detonators", 60, "thermal"],
-			["Ion EMP Grenade Pack (+2)", "Refills 2 Ion EMP Grenades", 80, "ion_emp"],
-			["Cryo Concussion Pack (+2)", "Refills 2 Cryo Charges", 85, "cryo"],
+			["Thermal Detonator Pack (+2)", "Refills 2 Thermal Detonators", 160, "thermal"],
+			["Ion EMP Grenade Pack (+2)", "Refills 2 Ion EMP Grenades", 210, "ion_emp"],
+			["Cryo Concussion Pack (+2)", "Refills 2 Cryo Charges", 230, "cryo"],
 		]:
 			var g_title: String = str(g_item[0])
 			var g_kind: String = str(g_item[3])
@@ -305,17 +305,17 @@ func _refresh() -> void:
 				if bool(res.get("ok", false)):
 					GameEvents.toast_message.emit("Resupplied %s (%d/%d)" % [g_title, int(res["grenade_count"]), _hero_ref.max_grenades])
 				_refresh())
-		_add_action_row("Weapon Power Cell Bundle", "+2 Tibanna, +1 Circuits", 130, st.credits >= 130, func() -> void:
-			st.credits -= 130
+		_add_action_row("Weapon Power Cell Bundle", "+2 Tibanna, +1 Circuits", 320, st.credits >= 320, func() -> void:
+			st.credits -= 320
 			_hero_ref.grant_reward(0, 0, {"tibanna": 2, "circuits": 1}, "munitions")
 			GameEvents.toast_message.emit("Acquired Power Cell Bundle (+2 Tibanna, +1 Circuits)")
 			_refresh())
 		for s_item in [
-			["dl44_pistol", "Schematic: DL-44 Heavy Blaster", 180],
-			["thermal_detonator", "Schematic: Thermal Detonator", 220],
-			["scout_visor", "Schematic: Frontier Scout Helmet", 260],
-			["grappling_hook", "Schematic: Grappling Hook", 300],
-			["frontier_rig", "Schematic: Frontier Exile Rig", 320],
+			["dl44_pistol", "Schematic: DL-44 Heavy Blaster", 600],
+			["thermal_detonator", "Schematic: Thermal Detonator", 700],
+			["scout_visor", "Schematic: Frontier Scout Helmet", 900],
+			["grappling_hook", "Schematic: Grappling Hook", 1100],
+			["frontier_rig", "Schematic: Frontier Exile Rig", 1400],
 		]:
 			var sid: String = str(s_item[0])
 			var stitle: String = str(s_item[1])
@@ -333,40 +333,39 @@ func _refresh() -> void:
 
 	elif _mode == "food_stall" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
-		_sub_lbl.text = "Credits: %d cr — hot frontier rations & timed field buffs." % st.credits
+		_sub_lbl.text = "Credits: %d cr — rations go in your inventory; eat them there when you need them." % st.credits
 		for item in [
-			["Spiced Bantha Jerky", "+15% stamina regen for 3 min", 35, "jerky"],
-			["Blue Milk", "Gradual HP regen (+4 HP/s, 45s)", 40, "milk"],
-			["Bacta Stimpack", "Instant 100% HP heal", 90, "bacta"],
+			["Spiced Bantha Jerky", "+15% stamina regen for 3 min", 90, "jerky"],
+			["Blue Milk", "Gradual HP regen (+4 HP/s, 45s)", 110, "milk"],
+			["Bacta Stimpack", "Instant 100% HP heal", 320, "bacta"],
 		]:
 			_add_action_row(str(item[0]), str(item[1]), int(item[2]), st.credits >= int(item[2]), func() -> void:
 				st.credits -= int(item[2])
-				_hero_ref.apply_food_buff(str(item[3]))
-				_hero_ref.commit_hero_progress()
+				_hero_ref.add_item_to_inventory({"name": str(item[0]), "category": "food", "food": str(item[3]), "stats_summary": str(item[1])})
 				GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
-				GameEvents.toast_message.emit("Enjoyed %s!" % str(item[0]))
+				GameEvents.toast_message.emit("%s packed in your inventory" % str(item[0]))
 				_refresh())
 	elif _mode == "black_market" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
 		_sub_lbl.text = "Credits: %d cr  ·  Slicer Spikes: %d — Imperial Heat wipes & illicit schematics." % [st.credits, st.slicer_spikes]
-		_add_action_row("Imperial Heat Wipe", "Scrubs all active Imperial Heat", 180, st.credits >= 180, func() -> void:
-			st.credits -= 180
+		_add_action_row("Imperial Heat Wipe", "Scrubs all active Imperial Heat", 450, st.credits >= 450, func() -> void:
+			st.credits -= 450
 			heat_bribe_requested.emit()
 			_hero_ref.commit_hero_progress()
 			GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
 			GameEvents.toast_message.emit("Imperial logs wiped — Heat cleared!")
 			_refresh())
-		_add_action_row("Encrypted Slicer Spike", "Extends Hacking Terminal time windows", 140, st.credits >= 140, func() -> void:
-			st.credits -= 140
+		_add_action_row("Encrypted Slicer Spike", "Extends Hacking Terminal time windows", 350, st.credits >= 350, func() -> void:
+			st.credits -= 350
 			st.slicer_spikes += 1
 			_hero_ref.commit_hero_progress()
 			GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
 			GameEvents.toast_message.emit("Purchased Slicer Spike (Owned: %d)" % st.slicer_spikes)
 			_refresh())
 		for bm_item in [
-			["cryo_concussion", "Illicit Schematic: Cryo Concussion", 750],
-			["e11s_carbine", "Illicit Schematic: E-11S Carbine", 950],
-			["dlt19x_sniper", "Illicit Schematic: DLT-19X Sniper", 1800],
+			["cryo_concussion", "Illicit Schematic: Cryo Concussion", 2500],
+			["e11s_carbine", "Illicit Schematic: E-11S Carbine", 4200],
+			["dlt19x_sniper", "Illicit Schematic: DLT-19X Sniper", 9000],
 		]:
 			var bmid: String = str(bm_item[0])
 			var bmtitle: String = str(bm_item[1])

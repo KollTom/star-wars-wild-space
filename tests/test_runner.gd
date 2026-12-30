@@ -129,6 +129,7 @@ func run_all() -> void:
 		"test_space_rewards_survive_commit_and_hud_shows_spawn_weapon",
 		"test_speeder_respawn_steering_and_boost_bar",
 		"test_map_mission_panel_galaxy_button_and_wheel_key",
+		"test_saber_slot_food_and_slower_progression",
 		"test_playtest_polish_pass",
 	]:
 		var res: Variant = await call(t)
@@ -502,9 +503,9 @@ func test_studio_tech_tree_int_gating() -> bool:
 	var tt := load("res://scripts/rpg/studio_tech_tree.gd") as GDScript
 	assert_true(bool(tt.call("is_unlocked", "category", "weapon", 1, false)), "weapon unlocked at Eng Lvl 1")
 	assert_eq(bool(tt.call("is_unlocked", "category", "helmet", 1, false)), false, "helmet locked at Eng Lvl 1")
-	assert_true(bool(tt.call("is_unlocked", "category", "helmet", 4, false)), "high-INT Bex (Eng Lvl 4) unlocks helmet at L1")
-	assert_true(bool(tt.call("is_unlocked", "tool", "mirror_x", 3, false)), "mirror_x unlocks at Eng Lvl 3")
-	assert_eq(bool(tt.call("is_unlocked", "category", "ship", 10, false)), false, "ship locked before Eng Lvl 16")
+	assert_true(bool(tt.call("is_unlocked", "category", "helmet", 6, false)), "helmet unlocks at Eng Lvl 6")
+	assert_true(bool(tt.call("is_unlocked", "tool", "mirror_x", 6, false)), "mirror_x unlocks at Eng Lvl 6")
+	assert_eq(bool(tt.call("is_unlocked", "category", "ship", 23, false)), false, "ship locked before Eng Lvl 24")
 	assert_true(bool(tt.call("is_unlocked", "category", "ship", 1, true)), "sandbox bypasses ship lock")
 	return true
 
@@ -1020,10 +1021,10 @@ func test_studio_real_design_discovery_and_smith_guide() -> bool:
 	# Discovery gating: Beskar material (idx 0) locked without "beskar" even at high Eng Lvl!
 	var disc_none := PackedStringArray(["durasteel", "circuits"])
 	var disc_beskar := PackedStringArray(["durasteel", "circuits", "beskar"])
-	var lk: Dictionary = tt.call("check_unlock", "material", 0, 18, disc_none, false)
+	var lk: Dictionary = tt.call("check_unlock", "material", 0, 20, disc_none, false)
 	assert_eq(bool(lk["ok"]), false, "Beskar locked until discovered")
 	assert_eq(str(lk["missing_material"]), "beskar", "reports missing discovery material beskar")
-	assert_true(bool((tt.call("check_unlock", "material", 0, 18, disc_beskar, false) as Dictionary)["ok"]), "Beskar unlocks once discovered")
+	assert_true(bool((tt.call("check_unlock", "material", 0, 20, disc_beskar, false) as Dictionary)["ok"]), "Beskar unlocks once discovered")
 	assert_true(bool((tt.call("check_unlock", "material", 0, 1, disc_none, true) as Dictionary)["ok"]), "sandbox bypasses discovery lock")
 
 	# SmithGuideDialog milestone tracking & advancing
@@ -1089,7 +1090,7 @@ func test_force_training_progression_and_abilities() -> bool:
 	root.add_child(hero)
 	await process_frame
 	var st: RefCounted = hero.get("stats")
-	st.set("level", 10)
+	st.set("level", 20)
 	st.set("force_rank", 0)
 	st.set("force_mastery", 0.0)
 	st.set("force_xp", 0)
@@ -2910,18 +2911,18 @@ func test_continuous_force_mastery_level_gate_triple_jump_and_buildings() -> boo
 	assert_true(float(st.get("force_mastery")) < 200.0, "Level 1 hero mastery capped below Double Jump threshold")
 	assert_eq(bool((ft.call("get_mastery_profile", st) as Dictionary)["double_jump"]), false, "Double Jump locked at Hero Level 1")
 
-	# Level 2 unlocks Double Jump with higher velocity (>10 m/s)
-	st.set("level", 2)
+	# Level 4 unlocks Double Jump with higher velocity (>10 m/s)
+	st.set("level", 4)
 	ft.call("add_mastery", st, 100.0)
 	var p2: Dictionary = ft.call("get_mastery_profile", st)
-	assert_true(bool(p2["double_jump"]) and float(p2["air_jump_vel"]) >= 10.0, "Level 2 unlocks higher Force Double Jump")
+	assert_true(bool(p2["double_jump"]) and float(p2["air_jump_vel"]) >= 10.0, "Level 4 unlocks higher Force Double Jump")
 	assert_eq(int(p2["air_jumps"]), 1, "Double Jump grants 1 air jump")
 
-	# Level 6 unlocks Triple Jump (2 air jumps) & scales jump height higher!
-	st.set("level", 6)
+	# Level 13 unlocks Triple Jump (2 air jumps) & scales jump height higher!
+	st.set("level", 13)
 	ft.call("add_mastery", st, 500.0)
 	var p6: Dictionary = ft.call("get_mastery_profile", st)
-	assert_true(bool(p6["triple_jump"]) and int(p6["air_jumps"]) == 2, "Level 6 unlocks Force Triple Jump")
+	assert_true(bool(p6["triple_jump"]) and int(p6["air_jumps"]) == 2, "Level 13 unlocks Force Triple Jump")
 	assert_true(float(p6["air_jump_vel"]) > float(p2["air_jump_vel"]), "Higher mastery increases air-jump height continuously")
 
 	# High mastery lifts placed buildings/structures!
@@ -3962,7 +3963,7 @@ func test_batch11_combat_studio_and_fixes() -> bool:
 	hero.call("apply_hero_profile", {
 		"name": "B11Test",
 		"archetype": "Force Exile",
-		"level": 8,
+		"level": 16,
 		"resources": {"durasteel": 40, "circuits": 20, "tibanna": 20, "beskar": 10, "kyber": 5},
 		"unlocked_schematics": ["dl44_pistol", "e11s_carbine", "scout_visor", "frontier_rig"],
 		"owned_ships": ["xwing"],
@@ -4372,7 +4373,7 @@ func test_m72_ownership_loaners_vendors_and_force_trials() -> bool:
 	var buy_prices: Dictionary = bv_cls.get("BUY_PRICES")
 	assert_eq(buy_prices.has("beskar"), false, "Alloy stall does not sell Beskar")
 	assert_eq(buy_prices.has("kyber"), false, "Alloy stall does not sell Kyber")
-	st_b.set("credits", 4000)
+	st_b.set("credits", 10000)
 	hero_b.set("grenade_count", 1)
 	var g_res: Dictionary = bv_cls.call("buy_grenade_pack", hero_b, "ion_emp", 2, 80)
 	assert_true(bool(g_res["ok"]) and int(g_res["grenade_count"]) == 3, "Munitions vendor refills grenades cleanly")
@@ -4390,11 +4391,11 @@ func test_m72_ownership_loaners_vendors_and_force_trials() -> bool:
 	st_b.set("force_trials", hs_cls.call("default_force_trials"))
 	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 1 Initiate promoted after Kessara meditation without combat feat prereq")
 	assert_eq(int(st_b.get("force_rank")), 1, "force_rank is now 1 (Initiate)")
-	assert_eq(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), false, "Rank 2 denied before feats & Lvl 2")
-	st_b.call("record_force_trial", "bolts_deflected", 15)
-	st_b.call("record_force_trial", "push_hits", 8)
-	st_b.set("level", 2)
-	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 2 Padawan promoted once trials + Lvl 2 met")
+	assert_eq(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), false, "Rank 2 denied before feats & Lvl 4")
+	st_b.call("record_force_trial", "bolts_deflected", 40)
+	st_b.call("record_force_trial", "push_hits", 25)
+	st_b.set("level", 4)
+	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 2 Padawan promoted once trials + Lvl 4 met")
 	assert_eq(int(st_b.get("force_rank")), 2, "force_rank is now 2 (Padawan)")
 
 	hero_b.queue_free()
@@ -5043,5 +5044,96 @@ func test_map_mission_panel_galaxy_button_and_wheel_key() -> bool:
 	assert_eq(str(gs.call("get_action_binding_label", &"weapon_wheel")), "U", "Choosing U on purpose is kept")
 	gs.call("reset_defaults")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	await process_frame
+	return true
+
+
+func test_saber_slot_food_and_slower_progression() -> bool:
+	var hs_cls := load("res://scripts/rpg/hero_stats.gd") as GDScript
+	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
+	var ft := load("res://scripts/rpg/force_training.gd") as GDScript
+	var saber_ml := {"category": "weapon", "template_id": "exile_saber", "name": "My Saber", "parts": {"core": "overcharge"}}
+	var gun_ml := {"category": "weapon", "template_id": "dl44_pistol", "name": "My Blaster", "parts": {}}
+	var saber := {"item_id": "s1", "name": "My Saber", "category": "weapon", "modular_loadout": saber_ml}
+	var saber2 := {"item_id": "s2", "name": "Old Saber", "category": "weapon", "modular_loadout": saber_ml}
+	var gun := {"item_id": "g1", "name": "My Blaster", "category": "weapon", "modular_loadout": gun_ml}
+	var base := {"hero_id": "h_saber", "archetype": "Force Exile", "level": 1, "attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 7}, "force_rank": 1, "resources": {"kyber": 0}}
+
+	# Old saves: saber in a blaster slot, in the bag, and more than one
+	var st: RefCounted = hs_cls.new()
+	var old := base.duplicate(true)
+	old["equipped_gear"] = {"weapon": saber, "weapon_2": gun}
+	old["gear_inventory"] = [saber2]
+	st.call("load_from_hero_dict", old)
+	var eq: Dictionary = st.get("equipped_gear")
+	assert_eq(str((eq["saber"] as Dictionary).get("item_id", "")), "s1", "Saber from the blaster slot loads into the saber slot")
+	assert_true((eq["weapon"] as Dictionary).is_empty(), "Blaster slot is free again")
+	assert_eq(str((eq["weapon_2"] as Dictionary).get("item_id", "")), "g1", "Second blaster stays put")
+	assert_eq((st.get("gear_inventory") as Array).size(), 1, "A second saber is not lost")
+	var again: RefCounted = hs_cls.new()
+	var round_trip := base.duplicate(true)
+	round_trip.merge(st.call("to_progress_dict"), true)
+	again.call("load_from_hero_dict", round_trip)
+	assert_eq(str((again.get("equipped_gear")["saber"] as Dictionary).get("item_id", "")), "s1", "Saber slot survives save and load")
+	var bag := base.duplicate(true)
+	bag["gear_inventory"] = [saber]
+	st.call("load_from_hero_dict", bag)
+	assert_eq(str((st.get("equipped_gear")["saber"] as Dictionary).get("item_id", "")), "s1", "Saber from the bag loads into the saber slot")
+
+	# Build & Equip: saber slot, blaster untouched, nothing in the bag, old saber's materials come back
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var prof := base.duplicate(true)
+	prof["equipped_gear"] = {"weapon": gun}
+	hero.call("apply_hero_profile", prof)
+	st = hero.get("stats")
+	var sd: Dictionary = mc.call("compute_loadout_stats", "weapon", "exile_saber", saber_ml["parts"], 3)
+	hero.call("_on_modular_loadout_applied", "weapon", saber_ml, sd)
+	eq = st.get("equipped_gear")
+	assert_eq(str((eq["saber"] as Dictionary).get("name", "")), "My Saber", "Built saber goes to the saber slot")
+	assert_eq(str((eq["weapon"] as Dictionary).get("name", "")), "My Blaster", "Built saber leaves the primary blaster alone")
+	assert_eq((st.get("gear_inventory") as Array).size(), 0, "Built saber is not in the bag")
+	assert_eq(int(hero.get("weapon_mode")), 0, "Built saber is in hand")
+	hero.call("switch_weapon", 1)
+	assert_eq(str(hero.get("_custom_weapon_kind")), "blaster", "Switching to the blaster loads the blaster")
+	hero.call("switch_weapon", 0)
+	assert_eq(str(hero.get("_custom_weapon_name")), "My Saber", "Switching back loads the saber")
+	var kyber0: int = int(st.get("resources")["kyber"])
+	hero.call("_on_modular_loadout_applied", "weapon", saber_ml, sd)
+	assert_eq((st.get("gear_inventory") as Array).size(), 0, "Rebuilding a saber puts none in the bag")
+	assert_eq(int(st.get("resources")["kyber"]), kyber0 + 2, "Rebuilding returns the old saber's kyber")
+
+	# Food waits in the bag until eaten
+	st.set("credits", 1000)
+	var bv := (load("res://scripts/ui/bounty_vendor_ui.gd") as GDScript).new() as Control
+	root.add_child(bv)
+	bv.call("open_food_stall", hero)
+	var hp: Node = hero.get("health")
+	hp.set("hp", 20.0)
+	for b in bv.find_children("*", "Button", true, false):
+		if (b as Button).text.contains("320"):
+			(b as Button).pressed.emit()
+			break
+	var inv: Array = st.get("gear_inventory")
+	assert_eq(inv.size(), 1, "Bought food lands in the inventory")
+	assert_eq(int(st.get("credits")), 680, "Food is paid once")
+	assert_true(float(hp.get("hp")) < 25.0, "Buying food does not eat it")
+	assert_true(bool(hero.call("eat_food_item", str(inv[0]["item_id"]))), "Food can be eaten from the inventory")
+	assert_eq(float(hp.get("hp")), float(hp.get("max_hp")), "Eating the stimpack heals")
+	assert_eq((st.get("gear_inventory") as Array).size(), 0, "Eaten food is gone")
+
+	# Force levels: higher gates, no lost mastery for heroes trained under the old ones
+	assert_true(float(ft.call("get_level_mastery_cap", 3)) < 200.0, "Double Jump needs hero level 4")
+	assert_eq(float(ft.call("get_level_mastery_cap", 17)), 845.0, "Grand Master is out of reach at level 17")
+	assert_eq(float(ft.call("get_level_mastery_cap", 18)), 1000.0, "Grand Master opens at level 18")
+	st.set("level", 8)
+	st.set("force_mastery", 900.0)
+	st.set("force_rank", 5)
+	ft.call("add_mastery", st, 10.0)
+	assert_eq(float(st.get("force_mastery")), 900.0, "Mastery earned under the old gates is kept")
+
+	bv.queue_free()
+	hero.queue_free()
 	await process_frame
 	return true

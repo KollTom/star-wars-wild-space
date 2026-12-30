@@ -31,26 +31,26 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.068, -0.07), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Iron sights", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0, "bolt_speed_bonus": 0.0},
-					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0, "bolt_speed_bonus": 8.0},
-					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.22, "dps": 6.0, "bolt_speed_bonus": 16.0},
+					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 4, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0, "bolt_speed_bonus": 8.0},
+					{"id": "long_scope", "label": "Long-range scope", "req_level": 9, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.22, "dps": 6.0, "bolt_speed_bonus": 16.0},
 				]},
 				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.034, -0.33), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Standard muzzle", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0, "bolt_speed_bonus": 0.0},
-					{"id": "ext_barrel", "label": "Precision barrel", "req_level": 3, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 9.0, "crit": 0.06, "bolt_speed_bonus": 32.0},
-					{"id": "plasma_stab", "label": "Plasma stabilizer", "req_level": 6, "style": "plasma_tip", "cost": {"tibanna": 2, "circuits": 1}, "dps": 16.0, "crit": 0.08, "bolt_speed_bonus": 22.0},
-					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 12.0, "crit": 0.10, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
+					{"id": "ext_barrel", "label": "Precision barrel", "req_level": 6, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 9.0, "crit": 0.06, "bolt_speed_bonus": 32.0},
+					{"id": "plasma_stab", "label": "Plasma stabilizer", "req_level": 14, "style": "plasma_tip", "cost": {"tibanna": 2, "circuits": 1}, "dps": 16.0, "crit": 0.08, "bolt_speed_bonus": 22.0},
+					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 11, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 12.0, "crit": 0.10, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
 				]},
 				{"slot": "core", "label": "Power core", "pos": Vector3(0.030, 0.026, -0.06), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Standard cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
-					{"id": "stun_cap", "label": "Stun capacitor", "req_level": 3, "style": "core_blue", "cost": {"circuits": 2, "tibanna": 1}, "dps": 4.0, "mod": "stun"},
-					{"id": "overcharge", "label": "Overcharge module", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 14.0, "mod": "overcharge"},
+					{"id": "stun_cap", "label": "Stun capacitor", "req_level": 6, "style": "core_blue", "cost": {"circuits": 2, "tibanna": 1}, "dps": 4.0, "mod": "stun"},
+					{"id": "overcharge", "label": "Overcharge module", "req_level": 14, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 14.0, "mod": "overcharge"},
 				]},
 			],
 		},
 		{
 			"id": "e11s_carbine",
 			"name": "E-11S Frontier Carbine",
-			"req_level": 3,
+			"req_level": 6,
 			"kind": "blaster",
 			"base_dps": 36.0,
 			"base_crit": 0.10,
@@ -59,24 +59,24 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.072, -0.11), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Rail mount", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0, "bolt_speed_bonus": 0.0},
-					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0, "bolt_speed_bonus": 10.0},
-					{"id": "long_scope", "label": "Long-range scope", "req_level": 4, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.24, "dps": 8.0, "bolt_speed_bonus": 20.0},
+					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 4, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.10, "dps": 2.0, "bolt_speed_bonus": 10.0},
+					{"id": "long_scope", "label": "Long-range scope", "req_level": 9, "style": "scope", "cost": {"circuits": 2, "durasteel": 1}, "crit": 0.24, "dps": 8.0, "bolt_speed_bonus": 20.0},
 				]},
 				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.036, -0.49), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Carbine shroud", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0, "bolt_speed_bonus": 0.0},
-					{"id": "ext_barrel", "label": "Heavy sniper barrel", "req_level": 4, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 14.0, "crit": 0.08, "bolt_speed_bonus": 38.0},
-					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 12.0, "crit": 0.12, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
+					{"id": "ext_barrel", "label": "Heavy sniper barrel", "req_level": 9, "style": "barrel_ext", "cost": {"durasteel": 2}, "dps": 14.0, "crit": 0.08, "bolt_speed_bonus": 38.0},
+					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 11, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 12.0, "crit": 0.12, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
 				]},
 				{"slot": "core", "label": "Core", "pos": Vector3(0.032, 0.028, -0.09), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Standard gas cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
-					{"id": "overcharge", "label": "Overcharge module", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 16.0, "mod": "overcharge"},
+					{"id": "overcharge", "label": "Overcharge module", "req_level": 14, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 16.0, "mod": "overcharge"},
 				]},
 			],
 		},
 		{
 			"id": "dlt19x_sniper",
 			"name": "DLT-19X Long-Range Rifle",
-			"req_level": 5,
+			"req_level": 11,
 			"kind": "blaster",
 			"base_dps": 46.0,
 			"base_crit": 0.20,
@@ -85,22 +85,22 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.075, -0.14), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "long_scope", "label": "Long-range scope", "req_level": 1, "style": "scope", "cost": {}, "crit": 0.12, "dps": 4.0, "bolt_speed_bonus": 16.0},
-					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 2, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.06, "dps": 2.0, "bolt_speed_bonus": 0.0},
+					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 4, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.06, "dps": 2.0, "bolt_speed_bonus": 0.0},
 				]},
 				{"slot": "barrel", "label": "Barrel", "pos": Vector3(0.0, 0.036, -0.62), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Long sniper barrel", "req_level": 1, "style": "barrel_ext", "cost": {}, "dps": 0.0, "bolt_speed_bonus": 0.0},
-					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 18.0, "crit": 0.12, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
+					{"id": "hyper_rail", "label": "Hyper-velocity rail", "req_level": 11, "style": "plasma_tip", "cost": {"circuits": 2, "tibanna": 2}, "dps": 18.0, "crit": 0.12, "bolt_speed_bonus": 52.0, "mod": "hyper_velocity"},
 				]},
 				{"slot": "core", "label": "Power core", "pos": Vector3(0.032, 0.028, -0.10), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "High-draw cell", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
-					{"id": "overcharge", "label": "Overcharge module", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 20.0, "mod": "overcharge"},
+					{"id": "overcharge", "label": "Overcharge module", "req_level": 14, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 2}, "dps": 20.0, "mod": "overcharge"},
 				]},
 			],
 		},
 		{
 			"id": "exile_saber",
 			"name": "Exile Lightsaber Hilt",
-			"req_level": 5,
+			"req_level": 8,
 			"kind": "lightsaber",
 			"base_dps": 44.0,
 			"base_crit": 0.12,
@@ -108,12 +108,12 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "emitter", "label": "Emitter", "pos": Vector3(0.0, 0.155, 0.0), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Standard shroud", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "crossguard", "label": "Crossguard vents", "req_level": 7, "style": "crossguard", "cost": {"beskar": 1, "tibanna": 1}, "dps": 14.0},
-					{"id": "plasma_stab", "label": "Focused emitter", "req_level": 5, "style": "plasma_tip", "cost": {"circuits": 2}, "dps": 8.0},
+					{"id": "crossguard", "label": "Crossguard vents", "req_level": 16, "style": "crossguard", "cost": {"beskar": 1, "tibanna": 1}, "dps": 14.0},
+					{"id": "plasma_stab", "label": "Focused emitter", "req_level": 11, "style": "plasma_tip", "cost": {"circuits": 2}, "dps": 8.0},
 				]},
 				{"slot": "core", "label": "Kyber matrix", "pos": Vector3(0.0, 0.028, 0.032), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Balanced kyber", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "overcharge", "label": "Unstable crystal", "req_level": 8, "style": "core_amber", "cost": {"kyber": 1}, "dps": 18.0, "mod": "overcharge"},
+					{"id": "overcharge", "label": "Unstable crystal", "req_level": 19, "style": "core_amber", "cost": {"kyber": 1}, "dps": 18.0, "mod": "overcharge"},
 				]},
 			],
 		},
@@ -129,13 +129,13 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "winch", "label": "Cable winch", "pos": Vector3(0.0, 0.04, -0.14), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Standard cable", "req_level": 1, "style": "none", "cost": {}, "reach_bonus": 0.0, "desc": "Standard 32m grappling cable"},
-					{"id": "high_tensile", "label": "High-tensile spool", "req_level": 2, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "reach_bonus": 14.0, "desc": "Longer reinforced cable for higher ledges"},
-					{"id": "mag_harpoon", "label": "Magnetic harpoon", "req_level": 4, "style": "plasma_tip", "cost": {"beskar": 1, "circuits": 2}, "reach_bonus": 28.0, "desc": "Heavy mag-tipped hook with extended reach"},
+					{"id": "high_tensile", "label": "High-tensile spool", "req_level": 4, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "reach_bonus": 14.0, "desc": "Longer reinforced cable for higher ledges"},
+					{"id": "mag_harpoon", "label": "Magnetic harpoon", "req_level": 9, "style": "plasma_tip", "cost": {"beskar": 1, "circuits": 2}, "reach_bonus": 28.0, "desc": "Heavy mag-tipped hook with extended reach"},
 				]},
 				{"slot": "reel", "label": "Reel drive", "pos": Vector3(0.05, 0.0, 0.02), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Manual reel", "req_level": 1, "style": "none", "cost": {}, "cooldown_mult": 1.0, "desc": "Standard reel recovery speed"},
-					{"id": "quick_reel", "label": "Quick-release reel", "req_level": 3, "style": "core_blue", "cost": {"circuits": 2}, "cooldown_mult": 0.65, "desc": "Faster cooldown between grapple launches"},
-					{"id": "turbo_winch", "label": "Turbo winch", "req_level": 5, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 1}, "cooldown_mult": 0.45, "desc": "Rapid motorized rewind for fast traversal"},
+					{"id": "quick_reel", "label": "Quick-release reel", "req_level": 6, "style": "core_blue", "cost": {"circuits": 2}, "cooldown_mult": 0.65, "desc": "Faster cooldown between grapple launches"},
+					{"id": "turbo_winch", "label": "Turbo winch", "req_level": 11, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 1}, "cooldown_mult": 0.45, "desc": "Rapid motorized rewind for fast traversal"},
 				]},
 			],
 		},
@@ -153,18 +153,18 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "payload", "label": "Payload core", "pos": Vector3(0.0, 0.14, 0.0), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Baradium charge", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "high_yield", "label": "High-yield plasma", "req_level": 3, "style": "core_amber", "cost": {"tibanna": 2}, "dps": 34.0, "radius_bonus": 2.5},
+					{"id": "high_yield", "label": "High-yield plasma", "req_level": 6, "style": "core_amber", "cost": {"tibanna": 2}, "dps": 34.0, "radius_bonus": 2.5},
 				]},
 				{"slot": "fuse", "label": "Trigger fuse", "pos": Vector3(0.14, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "timed", "label": "Timed (1.8s)", "req_level": 1, "style": "none", "cost": {}, "impact_fuse": false},
-					{"id": "impact", "label": "Impact trigger", "req_level": 2, "style": "core_blue", "cost": {"circuits": 1}, "impact_fuse": true},
+					{"id": "impact", "label": "Impact trigger", "req_level": 4, "style": "core_blue", "cost": {"circuits": 1}, "impact_fuse": true},
 				]},
 			],
 		},
 		{
 			"id": "ion_emp_grenade",
 			"name": "Ion EMP Grenade",
-			"req_level": 2,
+			"req_level": 4,
 			"kind": "ion_emp",
 			"base_dps": 58.0,
 			"base_radius": 9.5,
@@ -173,18 +173,18 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "payload", "label": "EMP coil", "pos": Vector3(0.0, 0.14, 0.0), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Arc capacitor", "req_level": 1, "style": "core_blue", "cost": {}, "dps": 0.0},
-					{"id": "overdrive", "label": "Overdrive surge", "req_level": 4, "style": "plasma_tip", "cost": {"circuits": 2, "kyber": 1}, "dps": 28.0, "radius_bonus": 3.0},
+					{"id": "overdrive", "label": "Overdrive surge", "req_level": 9, "style": "plasma_tip", "cost": {"circuits": 2, "kyber": 1}, "dps": 28.0, "radius_bonus": 3.0},
 				]},
 				{"slot": "fuse", "label": "Trigger fuse", "pos": Vector3(0.14, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "timed", "label": "Timed (1.6s)", "req_level": 1, "style": "none", "cost": {}, "impact_fuse": false},
-					{"id": "impact", "label": "Impact trigger", "req_level": 2, "style": "core_amber", "cost": {"circuits": 1}, "impact_fuse": true},
+					{"id": "impact", "label": "Impact trigger", "req_level": 4, "style": "core_amber", "cost": {"circuits": 1}, "impact_fuse": true},
 				]},
 			],
 		},
 		{
 			"id": "cryo_concussion",
 			"name": "Cryo Concussion Charge",
-			"req_level": 3,
+			"req_level": 6,
 			"kind": "cryo",
 			"base_dps": 50.0,
 			"base_radius": 10.0,
@@ -193,11 +193,11 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "payload", "label": "Cryo core", "pos": Vector3(0.0, 0.14, 0.0), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Liquid carbonite", "req_level": 1, "style": "core_blue", "cost": {}, "dps": 0.0},
-					{"id": "flash_freeze", "label": "Wide burst valve", "req_level": 4, "style": "core_green", "cost": {"tibanna": 2}, "dps": 18.0, "radius_bonus": 3.5},
+					{"id": "flash_freeze", "label": "Wide burst valve", "req_level": 9, "style": "core_green", "cost": {"tibanna": 2}, "dps": 18.0, "radius_bonus": 3.5},
 				]},
 				{"slot": "fuse", "label": "Trigger fuse", "pos": Vector3(0.14, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "timed", "label": "Timed (1.7s)", "req_level": 1, "style": "none", "cost": {}, "impact_fuse": false},
-					{"id": "impact", "label": "Impact trigger", "req_level": 2, "style": "core_amber", "cost": {"circuits": 1}, "impact_fuse": true},
+					{"id": "impact", "label": "Impact trigger", "req_level": 4, "style": "core_amber", "cost": {"circuits": 1}, "impact_fuse": true},
 				]},
 			],
 		},
@@ -215,29 +215,29 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "thrusters", "label": "Thrusters", "pos": Vector3(0.0, 0.1, 2.7), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Incom stock", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
-					{"id": "twin_ion", "label": "Twin ion overdrive", "req_level": 3, "style": "thruster_pod", "cost": {"durasteel": 3, "tibanna": 2}, "speed_bonus": 12.0},
-					{"id": "vector_boosters", "label": "Vector boosters", "req_level": 6, "style": "thruster_pod_amber", "cost": {"beskar": 2, "tibanna": 3}, "speed_bonus": 22.0},
+					{"id": "twin_ion", "label": "Twin ion overdrive", "req_level": 6, "style": "thruster_pod", "cost": {"durasteel": 3, "tibanna": 2}, "speed_bonus": 12.0},
+					{"id": "vector_boosters", "label": "Vector boosters", "req_level": 14, "style": "thruster_pod_amber", "cost": {"beskar": 2, "tibanna": 3}, "speed_bonus": 22.0},
 				]},
 				{"slot": "weapons", "label": "Weapons", "pos": Vector3(2.8, 0.2, -1.8), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Standard lasers", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "heavy_quad", "label": "Heavy quad cannons", "req_level": 4, "style": "barrel_ext", "cost": {"durasteel": 4, "circuits": 2}, "dps": 14.0},
-					{"id": "torpedo_pods", "label": "Proton torpedo pods", "req_level": 6, "style": "torp_pod", "cost": {"tibanna": 3, "circuits": 2}, "dps": 8.0},
+					{"id": "heavy_quad", "label": "Heavy quad cannons", "req_level": 9, "style": "barrel_ext", "cost": {"durasteel": 4, "circuits": 2}, "dps": 14.0},
+					{"id": "torpedo_pods", "label": "Proton torpedo pods", "req_level": 14, "style": "torp_pod", "cost": {"tibanna": 3, "circuits": 2}, "dps": 8.0},
 				]},
 				{"slot": "utility", "label": "Utility", "pos": Vector3(0.0, 0.88, 0.45), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Stock astromech bay", "req_level": 1, "style": "none", "cost": {}, "shields_bonus": 0.0},
-					{"id": "shield_dome", "label": "Overcharged shields", "req_level": 5, "style": "shield_dome", "cost": {"circuits": 3, "kyber": 1}, "shields_bonus": 70.0},
-					{"id": "dorsal_turret", "label": "Dorsal co-op turret", "req_level": 7, "style": "turret_pod", "cost": {"durasteel": 5, "circuits": 3}, "shields_bonus": 0.0, "has_turret": true},
+					{"id": "shield_dome", "label": "Overcharged shields", "req_level": 11, "style": "shield_dome", "cost": {"circuits": 3, "kyber": 1}, "shields_bonus": 70.0},
+					{"id": "dorsal_turret", "label": "Dorsal co-op turret", "req_level": 16, "style": "turret_pod", "cost": {"durasteel": 5, "circuits": 3}, "shields_bonus": 0.0, "has_turret": true},
 				]},
 				{"slot": "hull", "label": "Hull plating", "pos": Vector3(-2.4, 0.6, 0.2), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "std", "label": "Standard alloy", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
-					{"id": "beskar_plate", "label": "Beskar hull plating", "req_level": 8, "style": "armor_plate", "cost": {"beskar": 3}, "hull_bonus": 95.0},
+					{"id": "beskar_plate", "label": "Beskar hull plating", "req_level": 19, "style": "armor_plate", "cost": {"beskar": 3}, "hull_bonus": 95.0},
 				]},
 			],
 		},
 		{
 			"id": "yt1300",
 			"name": "YT-1300 Freighter",
-			"req_level": 4,
+			"req_level": 9,
 			"model_path": "res://assets/models/ships/ship_yt1300.glb",
 			"base_hull": 360.0,
 			"base_shields": 260.0,
@@ -246,22 +246,22 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "thrusters", "label": "Thrusters", "pos": Vector3(0.0, 1.8, 6.2), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Corellian drive", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
-					{"id": "vector_boosters", "label": "Kessel run boosters", "req_level": 6, "style": "thruster_pod_amber", "cost": {"beskar": 2, "tibanna": 3}, "speed_bonus": 18.0},
+					{"id": "vector_boosters", "label": "Kessel run boosters", "req_level": 14, "style": "thruster_pod_amber", "cost": {"beskar": 2, "tibanna": 3}, "speed_bonus": 18.0},
 				]},
 				{"slot": "utility", "label": "Defense", "pos": Vector3(0.0, 3.8, 0.4), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Twin quad turrets", "req_level": 1, "style": "none", "cost": {}, "has_turret": true},
-					{"id": "shield_dome", "label": "Military shield dome", "req_level": 6, "style": "shield_dome", "cost": {"circuits": 4, "kyber": 1}, "shields_bonus": 120.0, "has_turret": true},
+					{"id": "shield_dome", "label": "Military shield dome", "req_level": 14, "style": "shield_dome", "cost": {"circuits": 4, "kyber": 1}, "shields_bonus": 120.0, "has_turret": true},
 				]},
 				{"slot": "hull", "label": "Hull plating", "pos": Vector3(-5.2, 2.2, 0.0), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "std", "label": "Stock plating", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
-					{"id": "beskar_plate", "label": "Beskar bulkheads", "req_level": 8, "style": "armor_plate", "cost": {"beskar": 4}, "hull_bonus": 150.0},
+					{"id": "beskar_plate", "label": "Beskar bulkheads", "req_level": 19, "style": "armor_plate", "cost": {"beskar": 4}, "hull_bonus": 150.0},
 				]},
 			],
 		},
 		{
 			"id": "tie_in",
 			"name": "TIE/IN Interceptor",
-			"req_level": 4,
+			"req_level": 9,
 			"model_path": "res://assets/models/ships/ship_tie_in.glb",
 			"base_hull": 135.0,
 			"base_shields": 55.0,
@@ -270,11 +270,11 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "thrusters", "label": "Thrusters", "pos": Vector3(0.0, 0.2, 2.8), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Twin ion engine", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
-					{"id": "twin_ion", "label": "Overclocked ion array", "req_level": 5, "style": "thruster_pod", "cost": {"tibanna": 2}, "speed_bonus": 14.0},
+					{"id": "twin_ion", "label": "Overclocked ion array", "req_level": 11, "style": "thruster_pod", "cost": {"tibanna": 2}, "speed_bonus": 14.0},
 				]},
 				{"slot": "utility", "label": "Deflector", "pos": Vector3(0.0, 1.4, 0.0), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Unshielded frame", "req_level": 1, "style": "none", "cost": {}, "shields_bonus": 0.0},
-					{"id": "shield_dome", "label": "Retrofit shield dome", "req_level": 6, "style": "shield_dome", "cost": {"circuits": 3}, "shields_bonus": 65.0},
+					{"id": "shield_dome", "label": "Retrofit shield dome", "req_level": 14, "style": "shield_dome", "cost": {"circuits": 3}, "shields_bonus": 65.0},
 				]},
 			],
 		},
@@ -290,14 +290,14 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "thrusters", "label": "Thrusters", "pos": Vector3(0.0, 0.2, 2.5), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Twin ion engine", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
-					{"id": "twin_ion", "label": "Tuned ion core", "req_level": 3, "style": "thruster_pod", "cost": {"tibanna": 2}, "speed_bonus": 12.0},
+					{"id": "twin_ion", "label": "Tuned ion core", "req_level": 6, "style": "thruster_pod", "cost": {"tibanna": 2}, "speed_bonus": 12.0},
 				]},
 			],
 		},
 		{
 			"id": "delta7",
 			"name": "Delta-7 Aethersprite",
-			"req_level": 3,
+			"req_level": 6,
 			"model_path": "res://assets/models/ships/ship_delta7.glb",
 			"base_hull": 140.0,
 			"base_shields": 110.0,
@@ -306,14 +306,14 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "utility", "label": "Astromech socket", "pos": Vector3(-0.8, 0.9, -0.4), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Stock socket", "req_level": 1, "style": "none", "cost": {}, "shields_bonus": 0.0},
-					{"id": "shield_dome", "label": "Jedi deflector boost", "req_level": 5, "style": "shield_dome", "cost": {"kyber": 1}, "shields_bonus": 80.0},
+					{"id": "shield_dome", "label": "Jedi deflector boost", "req_level": 11, "style": "shield_dome", "cost": {"kyber": 1}, "shields_bonus": 80.0},
 				]},
 			],
 		},
 		{
 			"id": "firespray",
 			"name": "Firespray Patrol Craft",
-			"req_level": 5,
+			"req_level": 11,
 			"model_path": "res://assets/models/ships/ship_firespray.glb",
 			"base_hull": 340.0,
 			"base_shields": 240.0,
@@ -322,14 +322,14 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "hull", "label": "Armor skirt", "pos": Vector3(-3.2, 1.5, 0.0), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "std", "label": "Patrol plating", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
-					{"id": "beskar_plate", "label": "Beskar hull plating", "req_level": 7, "style": "armor_plate", "cost": {"beskar": 3}, "hull_bonus": 120.0},
+					{"id": "beskar_plate", "label": "Beskar hull plating", "req_level": 16, "style": "armor_plate", "cost": {"beskar": 3}, "hull_bonus": 120.0},
 				]},
 			],
 		},
 		{
 			"id": "uwing",
 			"name": "UT-60D U-Wing",
-			"req_level": 4,
+			"req_level": 9,
 			"model_path": "res://assets/models/ships/ship_uwing.glb",
 			"base_hull": 310.0,
 			"base_shields": 210.0,
@@ -338,14 +338,14 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "utility", "label": "Roof mount", "pos": Vector3(0.0, 3.3, 0.0), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Stock mount", "req_level": 1, "style": "none", "cost": {}, "shields_bonus": 0.0},
-					{"id": "dorsal_turret", "label": "Heavy door turret", "req_level": 5, "style": "turret_pod", "cost": {"durasteel": 4, "circuits": 2}, "has_turret": true},
+					{"id": "dorsal_turret", "label": "Heavy door turret", "req_level": 11, "style": "turret_pod", "cost": {"durasteel": 4, "circuits": 2}, "has_turret": true},
 				]},
 			],
 		},
 		{
 			"id": "wildspace_custom",
 			"name": "Wild Space Outrigger",
-			"req_level": 3,
+			"req_level": 6,
 			"model_path": "res://assets/models/ships/ship_wildspace_custom.glb",
 			"base_hull": 290.0,
 			"base_shields": 200.0,
@@ -354,7 +354,7 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "thrusters", "label": "Outrigger drives", "pos": Vector3(0.0, 1.5, 4.2), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Stock twin drives", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
-					{"id": "twin_ion", "label": "Smuggler boosters", "req_level": 4, "style": "thruster_pod_amber", "cost": {"tibanna": 2}, "speed_bonus": 14.0},
+					{"id": "twin_ion", "label": "Smuggler boosters", "req_level": 9, "style": "thruster_pod_amber", "cost": {"tibanna": 2}, "speed_bonus": 14.0},
 				]},
 			],
 		},
@@ -370,53 +370,53 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "thrusters", "label": "Repulsor vanes", "pos": Vector3(0.0, 0.52, 1.35), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Standard vanes", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
-					{"id": "turbo_vanes", "label": "Turbo repulsor vanes", "req_level": 2, "style": "thruster_pod", "cost": {"durasteel": 2, "tibanna": 1}, "speed_bonus": 6.0},
-					{"id": "afterburner", "label": "Afterburner core", "req_level": 5, "style": "thruster_pod_amber", "cost": {"tibanna": 2, "circuits": 2}, "speed_bonus": 11.0},
+					{"id": "turbo_vanes", "label": "Turbo repulsor vanes", "req_level": 4, "style": "thruster_pod", "cost": {"durasteel": 2, "tibanna": 1}, "speed_bonus": 6.0},
+					{"id": "afterburner", "label": "Afterburner core", "req_level": 11, "style": "thruster_pod_amber", "cost": {"tibanna": 2, "circuits": 2}, "speed_bonus": 11.0},
 				]},
 				{"slot": "weapon", "label": "Forward mount", "pos": Vector3(0.0, 0.34, -1.65), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "none", "label": "Unarmed", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "twin_blaster", "label": "Twin laser cannon", "req_level": 2, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "dps": 24.0},
-					{"id": "stun_repeater", "label": "Stun repeater", "req_level": 4, "style": "core_blue", "cost": {"circuits": 2, "tibanna": 1}, "dps": 32.0},
+					{"id": "twin_blaster", "label": "Twin laser cannon", "req_level": 4, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "dps": 24.0},
+					{"id": "stun_repeater", "label": "Stun repeater", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2, "tibanna": 1}, "dps": 32.0},
 				]},
 				{"slot": "chassis", "label": "Chassis guard", "pos": Vector3(0.0, 0.38, -1.55), "normal": Vector3(0, 1, 0), "options": [
 					{"id": "std", "label": "Open forks", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
-					{"id": "crash_bumper", "label": "Reinforced crash bumper", "req_level": 3, "style": "armor_plate", "cost": {"durasteel": 3}, "hull_bonus": 55.0},
+					{"id": "crash_bumper", "label": "Reinforced crash bumper", "req_level": 6, "style": "armor_plate", "cost": {"durasteel": 3}, "hull_bonus": 55.0},
 				]},
 			],
 		},
 		{
 			"id": "landspeeder_x34",
 			"name": "X-34 Landspeeder",
-			"req_level": 3,
+			"req_level": 6,
 			"base_speed": 26.0,
 			"base_hull": 165.0,
 			"base_cost": {"durasteel": 8, "circuits": 3},
 			"hardpoints": [
 				{"slot": "thrusters", "label": "Turbines", "pos": Vector3(0.0, 0.56, 1.45), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "SoroSuub turbines", "req_level": 1, "style": "none", "cost": {}, "speed_bonus": 0.0},
-					{"id": "afterburner", "label": "Overboosted turbines", "req_level": 5, "style": "thruster_pod_amber", "cost": {"tibanna": 2}, "speed_bonus": 10.0},
+					{"id": "afterburner", "label": "Overboosted turbines", "req_level": 11, "style": "thruster_pod_amber", "cost": {"tibanna": 2}, "speed_bonus": 10.0},
 				]},
 				{"slot": "weapon", "label": "Hood turret", "pos": Vector3(0.0, 0.72, -1.45), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "none", "label": "Civilian hood", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "twin_blaster", "label": "Twin laser cannon", "req_level": 3, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "dps": 24.0},
+					{"id": "twin_blaster", "label": "Twin laser cannon", "req_level": 6, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "dps": 24.0},
 				]},
 				{"slot": "chassis", "label": "Front guard", "pos": Vector3(0.0, 0.40, -1.75), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Chrome nose", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
-					{"id": "crash_bumper", "label": "Reinforced crash bumper", "req_level": 4, "style": "armor_plate", "cost": {"beskar": 1, "durasteel": 2}, "hull_bonus": 75.0},
+					{"id": "crash_bumper", "label": "Reinforced crash bumper", "req_level": 9, "style": "armor_plate", "cost": {"beskar": 1, "durasteel": 2}, "hull_bonus": 75.0},
 				]},
 			],
 		},
 		{
 			"id": "repulsor_skiff",
 			"name": "Armored Repulsor Skiff",
-			"req_level": 6,
+			"req_level": 14,
 			"base_speed": 22.0,
 			"base_hull": 240.0,
 			"base_cost": {"durasteel": 12, "circuits": 4},
 			"hardpoints": [
 				{"slot": "chassis", "label": "Deck armor", "pos": Vector3(0.0, 0.55, -2.2), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Standard skiff hull", "req_level": 1, "style": "none", "cost": {}, "hull_bonus": 0.0},
-					{"id": "crash_bumper", "label": "Heavy ramming prow", "req_level": 7, "style": "armor_plate", "cost": {"beskar": 2}, "hull_bonus": 110.0},
+					{"id": "crash_bumper", "label": "Heavy ramming prow", "req_level": 16, "style": "armor_plate", "cost": {"beskar": 2}, "hull_bonus": 110.0},
 				]},
 			],
 		},
@@ -431,35 +431,35 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "back", "label": "Back pack", "pos": Vector3(0.0, 0.08, 0.22), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Utility pouch", "req_level": 1, "style": "none", "cost": {}, "gadget": ""},
-					{"id": "jetpack", "label": "Jetpack thruster", "req_level": 4, "style": "jetpack", "cost": {"durasteel": 3, "tibanna": 2}, "gadget": "jetpack"},
+					{"id": "jetpack", "label": "Jetpack thruster", "req_level": 9, "style": "jetpack", "cost": {"durasteel": 3, "tibanna": 2}, "gadget": "jetpack"},
 				]},
 				{"slot": "defense", "label": "Pauldrons", "pos": Vector3(0.28, 0.24, 0.0), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "std", "label": "Leather guard", "req_level": 1, "style": "none", "cost": {}, "hp_bonus": 0.0},
-					{"id": "buckler", "label": "Energy buckler", "req_level": 4, "style": "core_blue", "cost": {"circuits": 2}, "hp_bonus": 15.0, "gadget": "buckler"},
-					{"id": "beskar_pauldron", "label": "Heavy Beskar pauldrons", "req_level": 8, "style": "armor_plate", "cost": {"beskar": 2}, "hp_bonus": 45.0},
+					{"id": "buckler", "label": "Energy buckler", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2}, "hp_bonus": 15.0, "gadget": "buckler"},
+					{"id": "beskar_pauldron", "label": "Heavy Beskar pauldrons", "req_level": 19, "style": "armor_plate", "cost": {"beskar": 2}, "hp_bonus": 45.0},
 				]},
 				{"slot": "gadget", "label": "Tactical gadget", "pos": Vector3(-0.22, 0.05, -0.18), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "none", "label": "None", "req_level": 1, "style": "none", "cost": {}, "gadget": ""},
-					{"id": "bacta", "label": "Bacta auto-injector", "req_level": 3, "style": "core_green", "cost": {"circuits": 2}, "gadget": "bacta"},
-					{"id": "sensor_pulse", "label": "Sensor pulse ping", "req_level": 5, "style": "core_blue", "cost": {"circuits": 2}, "gadget": "sensor_pulse"},
-					{"id": "cloak", "label": "Thermal cloak", "req_level": 9, "style": "core_amber", "cost": {"circuits": 3, "kyber": 1}, "gadget": "cloak"},
+					{"id": "bacta", "label": "Bacta auto-injector", "req_level": 6, "style": "core_green", "cost": {"circuits": 2}, "gadget": "bacta"},
+					{"id": "sensor_pulse", "label": "Sensor pulse ping", "req_level": 11, "style": "core_blue", "cost": {"circuits": 2}, "gadget": "sensor_pulse"},
+					{"id": "cloak", "label": "Thermal cloak", "req_level": 21, "style": "core_amber", "cost": {"circuits": 3, "kyber": 1}, "gadget": "cloak"},
 				]},
 			],
 		},
 		{
 			"id": "beskar_exo",
 			"name": "Mandalorian Beskar Cuirass",
-			"req_level": 6,
+			"req_level": 14,
 			"base_hp_bonus": 55.0,
 			"base_cost": {"beskar": 3, "durasteel": 4},
 			"hardpoints": [
 				{"slot": "back", "label": "Back pack", "pos": Vector3(0.0, 0.08, 0.22), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Core pack", "req_level": 1, "style": "none", "cost": {}, "gadget": ""},
-					{"id": "jetpack", "label": "Z-6 Jetpack", "req_level": 4, "style": "jetpack", "cost": {"durasteel": 3, "tibanna": 2}, "gadget": "jetpack"},
+					{"id": "jetpack", "label": "Z-6 Jetpack", "req_level": 9, "style": "jetpack", "cost": {"durasteel": 3, "tibanna": 2}, "gadget": "jetpack"},
 				]},
 				{"slot": "gadget", "label": "Tactical gadget", "pos": Vector3(-0.22, 0.05, -0.18), "normal": Vector3(-1, 0, 0), "options": [
-					{"id": "bacta", "label": "Bacta auto-injector", "req_level": 3, "style": "core_green", "cost": {"circuits": 2}, "gadget": "bacta"},
-					{"id": "sensor_pulse", "label": "Sensor pulse ping", "req_level": 5, "style": "core_blue", "cost": {"circuits": 2}, "gadget": "sensor_pulse"},
+					{"id": "bacta", "label": "Bacta auto-injector", "req_level": 6, "style": "core_green", "cost": {"circuits": 2}, "gadget": "bacta"},
+					{"id": "sensor_pulse", "label": "Sensor pulse ping", "req_level": 11, "style": "core_blue", "cost": {"circuits": 2}, "gadget": "sensor_pulse"},
 				]},
 			],
 		},
@@ -473,29 +473,29 @@ const TEMPLATES: Dictionary = {
 			"hardpoints": [
 				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.02, -0.16), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Tinted glasteel", "req_level": 1, "style": "none", "cost": {}, "chip": ""},
-					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 3, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
-					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 6, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
+					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
+					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 14, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
 				]},
 				{"slot": "side", "label": "Side mount", "pos": Vector3(0.18, 0.14, 0.0), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "none", "label": "Clean rim", "req_level": 1, "style": "none", "cost": {}, "chip": ""},
-					{"id": "rangefinder", "label": "Rangefinder antenna", "req_level": 2, "style": "antenna", "cost": {"circuits": 1}, "chip": "rangefinder"},
-					{"id": "minimap", "label": "Minimap holo-array", "req_level": 4, "style": "core_blue", "cost": {"circuits": 2}, "chip": "minimap"},
+					{"id": "rangefinder", "label": "Rangefinder antenna", "req_level": 4, "style": "antenna", "cost": {"circuits": 1}, "chip": "rangefinder"},
+					{"id": "minimap", "label": "Minimap holo-array", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2}, "chip": "minimap"},
 				]},
 			],
 		},
 		{
 			"id": "mando_tvisor",
 			"name": "Mandalorian T-Visor",
-			"req_level": 4,
+			"req_level": 9,
 			"base_cost": {"beskar": 2, "circuits": 2},
 			"hardpoints": [
 				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.02, -0.16), "normal": Vector3(0, 0, -1), "options": [
-					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 3, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
-					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 6, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
+					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
+					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 14, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
 				]},
 				{"slot": "side", "label": "Side mount", "pos": Vector3(0.18, 0.16, 0.0), "normal": Vector3(1, 0, 0), "options": [
-					{"id": "rangefinder", "label": "Rangefinder antenna", "req_level": 2, "style": "antenna", "cost": {"circuits": 1}, "chip": "rangefinder"},
-					{"id": "minimap", "label": "Minimap holo-array", "req_level": 4, "style": "core_blue", "cost": {"circuits": 2}, "chip": "minimap"},
+					{"id": "rangefinder", "label": "Rangefinder antenna", "req_level": 4, "style": "antenna", "cost": {"circuits": 1}, "chip": "rangefinder"},
+					{"id": "minimap", "label": "Minimap holo-array", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2}, "chip": "minimap"},
 				]},
 			],
 		},
@@ -504,30 +504,30 @@ const TEMPLATES: Dictionary = {
 		{
 			"id": "bd7_unit",
 			"name": "R4 Astromech Droid",
-			"req_level": 3,
+			"req_level": 6,
 			"base_scan": 16.0,
 			"base_cost": {"durasteel": 4, "circuits": 3},
 			"hardpoints": [
 				{"slot": "optics", "label": "Optics", "pos": Vector3(0.12, 0.18, -0.14), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Standard lens", "req_level": 1, "style": "none", "cost": {}, "scan_bonus": 0.0},
-					{"id": "ore_scanner", "label": "Long-range ore scanner", "req_level": 4, "style": "core_blue", "cost": {"circuits": 2}, "scan_bonus": 14.0},
+					{"id": "ore_scanner", "label": "Long-range ore scanner", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2}, "scan_bonus": 14.0},
 				]},
 				{"slot": "defense", "label": "Defense pod", "pos": Vector3(-0.18, 0.12, 0.0), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "none", "label": "Unarmed", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
-					{"id": "stun_turret", "label": "Stun zapper pod", "req_level": 5, "style": "barrel_ext", "cost": {"circuits": 2, "tibanna": 1}, "dps": 16.0},
+					{"id": "stun_turret", "label": "Stun zapper pod", "req_level": 11, "style": "barrel_ext", "cost": {"circuits": 2, "tibanna": 1}, "dps": 16.0},
 				]},
 			],
 		},
 		{
 			"id": "gonk_unit",
 			"name": "GNK-7 Power Droid",
-			"req_level": 2,
+			"req_level": 4,
 			"base_scan": 10.0,
 			"base_cost": {"durasteel": 5, "circuits": 2},
 			"hardpoints": [
 				{"slot": "defense", "label": "Power bank", "pos": Vector3(0.0, 0.25, 0.18), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Standard generator", "req_level": 1, "style": "none", "cost": {}, "scan_bonus": 0.0},
-					{"id": "ore_scanner", "label": "Relay capacitor", "req_level": 4, "style": "core_amber", "cost": {"circuits": 2}, "scan_bonus": 8.0},
+					{"id": "ore_scanner", "label": "Relay capacitor", "req_level": 9, "style": "core_amber", "cost": {"circuits": 2}, "scan_bonus": 8.0},
 				]},
 			],
 		},

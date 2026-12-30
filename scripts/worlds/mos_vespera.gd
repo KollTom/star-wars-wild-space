@@ -3448,7 +3448,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					]))
 			"vaporator":
 				if _near_vap_idx >= 0 and _near_vap_idx < _vaporator_cds.size():
-					_vaporator_cds[_near_vap_idx] = 180.0
+					_vaporator_cds[_near_vap_idx] = 900.0
 					_hero.grant_reward(0, 22, {"durasteel": 1}, "vaporator")
 					GameEvents.toast_message.emit("Condensed coolant harvested (+22 cr, +1 Durasteel)")
 			"r4_ping":
@@ -3488,7 +3488,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					elif float(_near_house_node.get_meta("house_cooldown", 0.0)) > Time.get_unix_time_from_system():
 						GameEvents.toast_message.emit("Already searched recently — come back later")
 					else:
-						_near_house_node.set_meta("house_cooldown", Time.get_unix_time_from_system() + 300.0)
+						_near_house_node.set_meta("house_cooldown", Time.get_unix_time_from_system() + 1500.0)
 						var xp_claimed: bool = bool(_near_house_node.get_meta("xp_claimed", false))
 						_near_house_node.set_meta("xp_claimed", true)
 						if kind == "curio":

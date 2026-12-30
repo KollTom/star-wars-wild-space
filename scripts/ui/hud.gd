@@ -1333,10 +1333,12 @@ func _refresh_inventory_panel() -> void:
 			int(rm.get("beskar", 0)), int(rm.get("kyber", 0))
 		]
 
-	for slot_def in [["weapon", "Primary"], ["weapon_2", "Blaster 2"], ["helmet", "Helmet"], ["armor", "Armor"], ["grenade", "Grenade"], ["special", "Special"]]:
+	for slot_def in [["weapon", "Primary"], ["weapon_2", "Blaster 2"], ["saber", "Lightsaber"], ["helmet", "Helmet"], ["armor", "Armor"], ["grenade", "Grenade"], ["special", "Special"]]:
 		var slot: String = str(slot_def[0])
 		var slot_title: String = str(slot_def[1])
 		var rec: Dictionary = _hero_ref.stats.equipped_gear.get(slot, {})
+		if slot == "saber" and rec.is_empty() and not _hero_ref.has_force_access():
+			continue
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		_sheet_equipped_box.add_child(row)
@@ -1352,7 +1354,7 @@ func _refresh_inventory_panel() -> void:
 		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nlbl.add_theme_font_size_override("font_size", 12)
 		if rec.is_empty():
-			nlbl.text = "Empty" if slot in ["weapon_2", "helmet", "armor", "special"] else "Standard issue"
+			nlbl.text = "Empty" if slot in ["weapon_2", "saber", "helmet", "armor", "special"] else "Standard issue"
 			nlbl.add_theme_color_override("font_color", COL_INK_SUBTLE)
 			row.add_child(nlbl)
 		else:
@@ -1361,6 +1363,8 @@ func _refresh_inventory_panel() -> void:
 			nlbl.text = "%s%s (%s)" % [eq_prefix, str(rec.get("name", "Gear")), str(rec.get("stats_summary", ""))]
 			nlbl.add_theme_color_override("font_color", Color(0.45, 0.86, 0.98) if is_loaned_eq else COL_INK_PRIMARY)
 			row.add_child(nlbl)
+			if slot == "saber":
+				continue
 			var slot_cap: String = slot
 			var ubtn := Button.new()
 			ubtn.text = "Unequip"
@@ -1386,7 +1390,16 @@ func _refresh_inventory_panel() -> void:
 		empty_l.add_theme_color_override("font_color", COL_INK_SUBTLE)
 		_sheet_bag_box.add_child(empty_l)
 	else:
+		var food_counts: Dictionary = {}
 		for item in inv:
+			if item.has("food"):
+				food_counts[item["food"]] = int(food_counts.get(item["food"], 0)) + 1
+		for item in inv:
+			var food_n: int = int(food_counts.get(item["food"], 0)) if item.has("food") else 1
+			if food_n == 0:
+				continue  # already listed with its count
+			if item.has("food"):
+				food_counts.erase(item["food"])
 			var iid: String = str(item.get("item_id", ""))
 			var icat: String = str(item.get("category", ""))
 			var is_blaster_item: bool = false
@@ -1400,12 +1413,20 @@ func _refresh_inventory_panel() -> void:
 			var ilbl := Label.new()
 			var is_loaned_it: bool = bool(item.get("loaner", false))
 			var it_prefix: String = "[Loaned] " if is_loaned_it else ""
-			ilbl.text = "%s%s · %s" % [it_prefix, str(item.get("name", "Item")), str(item.get("stats_summary", icat.capitalize()))]
+			ilbl.text = "%s%s%s · %s" % [it_prefix, str(item.get("name", "Item")), " x%d" % food_n if food_n > 1 else "", str(item.get("stats_summary", icat.capitalize()))]
 			ilbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ilbl.add_theme_font_size_override("font_size", 11)
 			ilbl.add_theme_color_override("font_color", Color(0.45, 0.86, 0.98) if is_loaned_it else COL_INK_PRIMARY)
 			brow.add_child(ilbl)
-			if is_blaster_item:
+			if item.has("food"):
+				var eat_btn := Button.new()
+				eat_btn.text = "Eat"
+				eat_btn.custom_minimum_size = Vector2(56, 24)
+				eat_btn.pressed.connect(func() -> void:
+					_hero_ref.eat_food_item(iid)
+					_refresh_inventory_panel())
+				brow.add_child(eat_btn)
+			elif is_blaster_item:
 				var eq1_btn := Button.new()
 				eq1_btn.text = "#1"
 				eq1_btn.tooltip_text = "Equip as Primary Blaster"
