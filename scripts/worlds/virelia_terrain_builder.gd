@@ -116,6 +116,7 @@ static func get_interactive_stations() -> Array[Dictionary]:
 		{"id": "shipyard_broker", "pos": Vector3(13.2, 0.0, 10.5),    "radius": 3.2, "prompt": "Shipyard & Speeder Broker"},
 		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
 		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
+		{"id": "slicing_terminal","pos": Vector3(7.4, 0.0, 3.6),      "radius": 3.0, "prompt": "Open Slicing Console"},
 		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
 	]
 
@@ -378,6 +379,9 @@ static func _build_sylvan_hub(hub: Node3D, wmat: ShaderMaterial) -> void:
 	_solid_box(hub, Vector3(1.0, 1.4, 0.08), Vector3(-7.2, 1.2, 11.84), Color(0.36, 0.90, 0.92), 0.0, 0.2, 1.6)
 	_solid_box(hub, Vector3(1.8, 2.1, 0.35), Vector3(-9.5, 1.05, -9.2), Color(0.24, 0.26, 0.22), 0.2, 0.8)
 	_solid_box(hub, Vector3(1.4, 1.0, 0.08), Vector3(-9.5, 1.25, -9.0), Color(0.38, 0.92, 0.84), 0.0, 0.2, 2.0)
+	# Holonet Slicing Console
+	_solid_box(hub, Vector3(0.95, 1.55, 0.62), Vector3(7.4, 0.78, 3.6), Color(0.14, 0.20, 0.19), 0.62, 0.46)
+	_solid_box(hub, Vector3(0.72, 0.42, 0.08), Vector3(7.4, 1.18, 3.94), Color(0.32, 0.94, 0.62), 0.0, 0.2, 2.6)
 
 	# 6. Resources & Luminous Sanctuary Spores
 	for info in [

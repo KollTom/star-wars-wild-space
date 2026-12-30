@@ -223,5 +223,20 @@ func _check_galaxy_map_and_settings() -> int:
 		if not screen.encloses(sp.get_global_rect()):
 			fails += 1
 			push_error("FAIL SettingsPanel off-screen at %s: %s" % [sz, sp.get_global_rect()])
+
+		var ht_cls := load("res://scripts/ui/hacking_terminal_ui.gd") as GDScript
+		if ht_cls == null:
+			fails += 1
+			push_error("FAIL hacking_terminal_ui.gd missing")
+		else:
+			sp.visible = false
+			var ht := ht_cls.new() as Control
+			cc.add_child(ht)
+			await process_frame
+			await process_frame
+			if not screen.encloses(ht.get_global_rect()):
+				fails += 1
+				push_error("FAIL HackingTerminalUI off-screen at %s: %s" % [sz, ht.get_global_rect()])
+			ht.free()
 		vp.free()
 	return fails

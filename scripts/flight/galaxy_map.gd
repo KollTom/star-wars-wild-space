@@ -60,12 +60,27 @@ const PLANET_DATA: Dictionary = {
 		"holo_col": Color(0.32, 0.88, 0.74),
 		"threat_col": Color(0.36, 0.86, 0.62),
 	},
+	"death_star": {
+		"name": "DS-1 Battle Station",
+		"kind": "megastructure",
+		"coords": "112.6  -492.0",
+		"threat": "EXTREME",
+		"terrain": "Armored hull",
+		"affiliation": "Imperial",
+		"planet_class": "Megastructure",
+		"desc": "Moon-sized Imperial battle station holding a fixed deep-sector position. Slice Docking Bay 327 or strike its reactor core.",
+		"uv": Vector2(0.30, 0.70),
+		"radius_px": 30.0,
+		"holo_col": Color(0.92, 0.34, 0.28),
+		"threat_col": Color(0.98, 0.26, 0.22),
+	},
 }
 
 const LANES: Array[Dictionary] = [
-	{"from": "kessara", "to": "ignis",   "label": "KESSARA RUN",    "curve": Vector2(0.0, -0.14), "color": Color(0.94, 0.68, 0.28), "dashed": false},
-	{"from": "kessara", "to": "virelia", "label": "OUTER RIM SPUR", "curve": Vector2(-0.10, 0.12), "color": Color(0.92, 0.66, 0.28), "dashed": false},
-	{"from": "ignis",   "to": "virelia", "label": "ROUTE SEC-04",   "curve": Vector2(0.11, 0.05),  "color": Color(0.34, 0.82, 0.96), "dashed": true},
+	{"from": "kessara", "to": "ignis",      "label": "KESSARA RUN",        "curve": Vector2(0.0, -0.14),   "color": Color(0.94, 0.68, 0.28), "dashed": false},
+	{"from": "kessara", "to": "virelia",    "label": "OUTER RIM SPUR",     "curve": Vector2(-0.10, 0.12),  "color": Color(0.92, 0.66, 0.28), "dashed": false},
+	{"from": "ignis",   "to": "virelia",    "label": "ROUTE SEC-04",       "curve": Vector2(0.11, 0.05),   "color": Color(0.34, 0.82, 0.96), "dashed": true},
+	{"from": "kessara", "to": "death_star", "label": "DEEP SECTOR VECTOR", "curve": Vector2(-0.08, 0.04),  "color": Color(0.94, 0.36, 0.28), "dashed": true},
 ]
 
 var current_planet: String = "kessara"
@@ -89,6 +104,7 @@ var _holo_vp: SubViewport
 var _holo_pivot: Node3D
 var _holo_mat: StandardMaterial3D
 var _holo_moons: Node3D
+var _holo_dish: MeshInstance3D
 
 
 func _ready() -> void:
@@ -328,6 +344,14 @@ func _build_holo_orb() -> void:
 		m_mi.position = m_pos
 		_holo_moons.add_child(m_mi)
 
+	_holo_dish = MeshInstance3D.new()
+	_holo_dish.mesh = _build_wire_ring(0.24, 24)
+	_holo_dish.material_override = _holo_mat
+	_holo_dish.position = Vector3(0.28, 0.36, 0.72)
+	_holo_dish.rotation_degrees = Vector3(62.0, 22.0, 0.0)
+	_holo_dish.visible = false
+	_holo_pivot.add_child(_holo_dish)
+
 
 func _build_wire_sphere(radius: float, lat_steps: int, lon_steps: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -382,6 +406,8 @@ func _refresh_dossier() -> void:
 		_holo_mat.albedo_color = Color(hc.r, hc.g, hc.b, 0.85)
 	if _holo_moons != null:
 		_holo_moons.visible = (selected_planet == "kessara")
+	if _holo_dish != null:
+		_holo_dish.visible = (selected_planet == "death_star")
 
 	var is_here: bool = (selected_planet == current_planet)
 	_engage_btn.disabled = is_here
@@ -513,6 +539,15 @@ func _draw_planet_node(pid: String, c: Vector2, r: float, font: Font) -> void:
 		# Lava fissure veins
 		_chart.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.62, -r * 0.20), c + Vector2(-r * 0.10, r * 0.06), c + Vector2(r * 0.55, -r * 0.32)]), COL_LAVA, 2.6)
 		_chart.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.28, r * 0.58), c + Vector2(r * 0.12, r * 0.10), c + Vector2(r * 0.62, r * 0.40)]), Color(1.0, 0.62, 0.18, 0.92), 2.2)
+	elif pid == "death_star":
+		var pulse: float = 0.14 + 0.08 * sin(_anim_time * 3.0)
+		_chart.draw_circle(c, r * 1.48, Color(0.95, 0.28, 0.22, pulse))
+		_chart.draw_circle(c, r, Color(0.42, 0.45, 0.50))
+		_chart.draw_circle(c + Vector2(-r * 0.16, -r * 0.16), r * 0.72, Color(0.58, 0.61, 0.66, 0.45))
+		_chart.draw_line(c + Vector2(-r * 0.98, 0.0), c + Vector2(r * 0.98, 0.0), Color(0.14, 0.16, 0.20, 0.92), 3.0)
+		_chart.draw_circle(c + Vector2(r * 0.28, -r * 0.34), r * 0.28, Color(0.22, 0.24, 0.28))
+		_chart.draw_arc(c + Vector2(r * 0.28, -r * 0.34), r * 0.28, 0.0, TAU, 20, Color(0.45, 0.95, 0.48, 0.72), 1.4)
+		_chart.draw_circle(c + Vector2(r * 0.28, -r * 0.34), r * 0.07, Color(0.42, 1.0, 0.48, 0.92))
 	else:
 		_chart.draw_circle(c, r * 1.45, Color(0.28, 0.86, 0.72, 0.16))
 		_chart.draw_circle(c, r, Color(0.16, 0.48, 0.42))

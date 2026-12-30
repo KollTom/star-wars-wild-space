@@ -116,6 +116,7 @@ static func get_interactive_stations() -> Array[Dictionary]:
 		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
 		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
 		{"id": "relay",           "pos": Vector3(11.5, 0.0, -14.5),   "radius": 3.0, "prompt": "Slice Imperial Relay (clear Heat)"},
+		{"id": "slicing_terminal","pos": Vector3(6.8, 0.0, -11.5),    "radius": 3.0, "prompt": "Open Slicing Console"},
 		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
 		{"id": "capital_terminal","pos": IGNIS_CAPITAL_TERM_POS,      "radius": 4.2, "prompt": "Open Ignis Drydock Terminal (Capital Ships)"},
 	]
@@ -394,6 +395,9 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 	# Imperial Relay
 	_solid_box(hub, Vector3(0.85, 1.85, 0.65), Vector3(11.5, 0.92, -14.5), Color(0.18, 0.22, 0.28), 0.6, 0.5)
 	_solid_box(hub, Vector3(0.65, 0.42, 0.08), Vector3(11.5, 1.25, -14.12), Color(0.28, 0.84, 1.0), 0.0, 0.2, 2.4)
+	# Holonet Slicing Console
+	_solid_box(hub, Vector3(0.95, 1.55, 0.62), Vector3(6.8, 0.78, -11.5), Color(0.14, 0.20, 0.19), 0.62, 0.46)
+	_solid_box(hub, Vector3(0.72, 0.42, 0.08), Vector3(6.8, 1.18, -11.16), Color(0.32, 0.94, 0.62), 0.0, 0.2, 2.6)
 
 	# Ignis Prime Orbital Drydock plateau outside Cinderforge Citadel (mirrors Mos Vespera Badlands Drydock!)
 	var idock := Node3D.new()

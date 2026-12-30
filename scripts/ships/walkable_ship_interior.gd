@@ -14,14 +14,18 @@ const STUDIO_SCENE := preload("res://scenes/studio/blueprint_studio.tscn")
 
 var _hero: HeroController
 var _studio: BlueprintStudio
+var _slicing_layer: CanvasLayer
+var _slicing_backdrop: ColorRect
+var _slicing_ui: HackingTerminalUI
 var _active_station: String = ""
 
 const STATIONS: Array[Dictionary] = [
-	{"id": "pilot",  "pos": Vector3(0.0, 0.6, -4.4),  "prompt": "Take pilot seat (launch to orbit)", "radius": 2.4},
-	{"id": "turret", "pos": Vector3(0.0, 0.8, 0.2),   "prompt": "Enter turret station (gunner)",    "radius": 2.1},
-	{"id": "bacta",  "pos": Vector3(2.95, 1.0, -1.85), "prompt": "Use bacta healing pod",           "radius": 2.2},
-	{"id": "bench",  "pos": Vector3(3.15, 0.8, 2.1),   "prompt": "Onboard fabrication workbench",   "radius": 2.4},
-	{"id": "ramp",   "pos": Vector3(0.0, 0.4, 7.6),    "prompt": "Disembark to Mos Vespera",        "radius": 2.6},
+	{"id": "pilot",           "pos": Vector3(0.0, 0.6, -4.4),   "prompt": "Take pilot seat (launch to orbit)", "radius": 2.4},
+	{"id": "turret",          "pos": Vector3(0.0, 0.8, 0.2),    "prompt": "Enter turret station (gunner)",    "radius": 2.1},
+	{"id": "bacta",           "pos": Vector3(2.95, 1.0, -1.85), "prompt": "Use bacta healing pod",           "radius": 2.2},
+	{"id": "bench",           "pos": Vector3(3.15, 0.8, 2.1),   "prompt": "Onboard fabrication workbench",   "radius": 2.4},
+	{"id": "slicing_terminal","pos": Vector3(-2.65, 0.8, 2.1),  "prompt": "Open Slicing Console",            "radius": 2.3},
+	{"id": "ramp",            "pos": Vector3(0.0, 0.4, 7.6),    "prompt": "Disembark to Mos Vespera",        "radius": 2.6},
 ]
 
 
@@ -110,7 +114,32 @@ func _spawn_hero_and_ui() -> void:
 			GameSettings.capture_mouse_if_focused())
 	add_child(_studio)
 	_studio.set_hero(_hero)
+
+	_slicing_layer = CanvasLayer.new()
+	_slicing_layer.name = "SlicingModalLayer"
+	_slicing_layer.layer = 11
+	_slicing_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_slicing_layer)
+	_slicing_backdrop = FrontierTheme.make_blur_backdrop(Color(0.015, 0.024, 0.044, 0.80), 3.2)
+	_slicing_backdrop.visible = false
+	_slicing_layer.add_child(_slicing_backdrop)
+	var scc := CenterContainer.new()
+	scc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_slicing_backdrop.add_child(scc)
+	_slicing_ui = HackingTerminalUI.new()
+	_slicing_ui.closed.connect(_close_slicing_modal)
+	scc.add_child(_slicing_ui)
+
 	GameEvents.toast_message.emit("Boarded ship — E at pilot seat to launch")
+
+
+func _close_slicing_modal() -> void:
+	if _slicing_backdrop != null:
+		_slicing_backdrop.visible = false
+	if _hero != null:
+		_hero.studio_open = false
+	if not DisplayServer.get_name().begins_with("headless"):
+		GameSettings.capture_mouse_if_focused()
 
 
 func _equipped_ship_has_turrets() -> bool:
@@ -139,6 +168,11 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _slicing_backdrop != null and _slicing_backdrop.visible:
+		if event.is_action_pressed("pause_menu"):
+			_close_slicing_modal()
+			get_viewport().set_input_as_handled()
+		return
 	if _active_station != "" and event.is_action_pressed("interact"):
 		get_viewport().set_input_as_handled()
 		match _active_station:
@@ -161,6 +195,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			"bench":
 				_hero.studio_open = true
 				_studio.open_mode(true)
+			"slicing_terminal":
+				if _slicing_ui != null and _slicing_backdrop != null:
+					_slicing_ui.open_terminal(_hero)
+					_slicing_backdrop.visible = true
+					_hero.studio_open = true
+					if not DisplayServer.get_name().begins_with("headless"):
+						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			"ramp":
 				GameEvents.interact_prompt_changed.emit(false, "")
 				get_tree().change_scene_to_file("res://scenes/worlds/kessara/mos_vespera.tscn")

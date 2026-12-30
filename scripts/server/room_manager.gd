@@ -67,6 +67,7 @@ func create_room(host_peer_id: int, host_username: String, hero_data: Dictionary
 		"world_drops": {},
 		"structures": {},
 		"moved_objects": {},
+		"sliced_targets": {},
 	}
 	_rooms[code] = room
 	_peer_to_room[host_peer_id] = code
@@ -324,6 +325,26 @@ func record_object_transform(peer_id: int, object_id: String, pos: Vector3, rot:
 	return {"ok": true, "object_id": object_id}
 
 
+func record_sliced_target(peer_id: int, target_id: String, ship_id: String, subsystem: String) -> Dictionary:
+	if not _peer_to_room.has(peer_id) or target_id == "":
+		return {"ok": false}
+	var code: String = _peer_to_room[peer_id]
+	if not _rooms.has(code):
+		return {"ok": false}
+	var room: Dictionary = _rooms[code]
+	var sliced: Dictionary = room.get("sliced_targets", {})
+	var rec := {
+		"target_id": target_id,
+		"ship_id": ship_id,
+		"subsystem": subsystem,
+		"slicer_peer_id": peer_id,
+	}
+	sliced[target_id] = rec
+	room["sliced_targets"] = sliced
+	_rooms[code] = room
+	return {"ok": true, "record": rec}
+
+
 func _public_room_info(room: Dictionary) -> Dictionary:
 	var peer_list: Array = []
 	var peers: Dictionary = room["peers"]
@@ -340,4 +361,5 @@ func _public_room_info(room: Dictionary) -> Dictionary:
 		"peers": peer_list,
 		"ship_crew": (room.get("ship_crew", {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}) as Dictionary).duplicate(true),
 		"moved_objects": (room.get("moved_objects", {}) as Dictionary).duplicate(true),
+		"sliced_targets": (room.get("sliced_targets", {}) as Dictionary).duplicate(true),
 	}

@@ -125,6 +125,7 @@ func run_all() -> void:
 		"test_per_hero_models_and_sw_presets",
 		"test_m71_polish_locks_prompts_and_levelup",
 		"test_m72_ownership_loaners_vendors_and_force_trials",
+		"test_m74_unified_space_slicing_and_encounters",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -4395,6 +4396,140 @@ func test_m72_ownership_loaners_vendors_and_force_trials() -> bool:
 	hero_b.queue_free()
 	await process_frame
 	return true
+
+
+func test_m74_unified_space_slicing_and_encounters() -> bool:
+	var uss_cls := load("res://scripts/flight/unified_space_sector.gd") as GDScript
+	var sem_cls := load("res://scripts/flight/space_encounter_manager.gd") as GDScript
+	var ht_cls := load("res://scripts/ui/hacking_terminal_ui.gd") as GDScript
+	var gm_cls := load("res://scripts/flight/galaxy_map.gd") as GDScript
+	var rm_cls := load("res://scripts/server/room_manager.gd") as GDScript
+	var sc_cls := load("res://scripts/flight/ship_catalog.gd") as GDScript
+	var ig_cls := load("res://scripts/worlds/ignis_terrain_builder.gd") as GDScript
+	var vr_cls := load("res://scripts/worlds/virelia_terrain_builder.gd") as GDScript
+	var wsi_cls := load("res://scripts/ships/walkable_ship_interior.gd") as GDScript
+
+	# 1. Unified Space Sector: 3 planets + Death Star, >= 20km separation, LOD culling & floating origin
+	var dists: Dictionary = uss_cls.call("pairwise_planet_distances")
+	for pair_key in ["kessara_ignis", "kessara_virelia", "ignis_virelia", "kessara_death_star"]:
+		assert_true(float(dists.get(pair_key, 0.0)) >= 20000.0, "UnifiedSpaceSector %s separation >= 20km (got %.0f)" % [pair_key, float(dists.get(pair_key, 0.0))])
+
+	var sector := uss_cls.new() as Node3D
+	root.add_child(sector)
+	sector.call("build_sector", "kessara", Vector3.ZERO, false)
+	await process_frame
+	var belt_node := sector.find_child("AsteroidBelt_kessara", true, false) as GeometryInstance3D
+	assert_true(belt_node != null and belt_node.visibility_range_end > 0.0, "UnifiedSpaceSector asteroid belt uses visibility_range_end culling")
+	var k_body := sector.find_child("SectorBody_kessara", true, false) as Node3D
+	var ds_body := sector.find_child("SectorBody_death_star", true, false) as Node3D
+	assert_true(k_body != null and ds_body != null, "UnifiedSpaceSector contains Kessara and DS-1 Battle Station")
+	var pre_rel_dist: float = (sector.call("get_body_local_pos", "ignis") as Vector3).distance_to(sector.call("get_body_local_pos", "virelia"))
+
+	var focus := Node3D.new()
+	root.add_child(focus)
+	focus.global_position = Vector3(9500.0, 200.0, -3200.0)
+	var shift: Vector3 = sector.call("check_and_recenter", focus, [])
+	assert_true(shift.length() > 8000.0, "Floating-origin recenters beyond 8,000m threshold")
+	assert_true(focus.global_position.length() < 0.01, "Focus node recentered back to anchor")
+	var post_rel_dist: float = (sector.call("get_body_local_pos", "ignis") as Vector3).distance_to(sector.call("get_body_local_pos", "virelia"))
+	assert_true(absf(post_rel_dist - pre_rel_dist) < 0.5, "Floating-origin preserves exact relative planet distances")
+	var offset_after: Vector3 = sector.get("origin_offset")
+	assert_true(offset_after.length() > 8000.0, "origin_offset updated after recenter")
+
+	# 2. GalaxyAstrogationMap includes DS-1 Battle Station megastructure
+	var pdata: Dictionary = gm_cls.get("PLANET_DATA")
+	assert_true(pdata.has("death_star"), "GalaxyAstrogationMap includes death_star node")
+	assert_eq(str((pdata["death_star"] as Dictionary).get("kind", "")), "megastructure", "death_star marked as megastructure")
+
+	# 3. HackingTerminalUI strict active-mission dropdown filtering, INT + Spike scaling & minigame completion
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate() as CharacterBody3D
+	root.add_child(hero)
+	await process_frame
+	var hst: RefCounted = hero.get("stats")
+	var am_empty: Array[Dictionary] = []
+	hst.set("active_missions", am_empty)
+	hst.set("slicer_spikes", 2)
+	var attrs: Dictionary = hst.get("attributes")
+	attrs["int"] = 3
+	hst.set("attributes", attrs)
+	assert_eq((ht_cls.call("get_available_targets", hst) as Array).size(), 0, "HackingTerminalUI shows 0 targets when no slicing missions active")
+
+	var am_active: Array[Dictionary] = [{"mission_id": "q_cr90_heist"}, {"mission_id": "q_death_star"}]
+	hst.set("active_missions", am_active)
+	var tlist: Array = ht_cls.call("get_available_targets", hst)
+	assert_eq(tlist.size(), 2, "HackingTerminalUI lists strictly active mission relays")
+
+	var p_low: Dictionary = ht_cls.call("compute_slicing_params", tlist[1], 2, false)
+	var p_hi: Dictionary = ht_cls.call("compute_slicing_params", tlist[1], 10, true)
+	assert_true(float(p_hi["lock_window"]) > float(p_low["lock_window"]), "Higher INT + Spike widens lock window")
+	assert_true(int(p_hi["stages"]) <= int(p_low["stages"]), "Higher INT + Spike reduces or holds stage count")
+	assert_true(float(p_hi["time_limit"]) > float(p_low["time_limit"]), "Higher INT + Spike extends timer")
+
+	var ht := ht_cls.new() as Control
+	root.add_child(ht)
+	await process_frame
+	var hn: Node = root.get_node_or_null("HolonetNet")
+	ht.call("open_terminal", hero)
+	assert_true(bool(ht.call("start_slice", 1)), "HackingTerminalUI starts slice with Slicer Spike")
+	assert_eq(int(hst.get("slicer_spikes")), 1, "Starting slice with Spike consumes 1 spike")
+	var safety: int = 0
+	while str(ht.get("_phase")) in ["sequence", "frequency"] and safety < 40:
+		safety += 1
+		if str(ht.get("_phase")) == "sequence":
+			var seq: PackedStringArray = ht.get("_sequence")
+			var cur: int = int(ht.get("_seq_cursor"))
+			ht.call("submit_sequence_key", seq[cur])
+		elif str(ht.get("_phase")) == "frequency":
+			ht.set("_cursor_pos", float(ht.get("_lock_center")))
+			ht.call("attempt_frequency_lock")
+	assert_eq(str(ht.get("_phase")), "success", "HackingTerminalUI completes all stages cleanly")
+	assert_true(bool(hn.call("is_target_sliced", "cr90_hangar_relay")), "HolonetNet records sliced target on completion")
+
+	# 4. RoomManager records sliced_targets in room info
+	var rm: RefCounted = rm_cls.new()
+	var cr: Dictionary = rm.call("create_room", 1, "slicer", {"hero_id": "h_slicer", "name": "Slicer"})
+	var srec: Dictionary = rm.call("record_sliced_target", 1, "death_star_bay_327", "death_star", "bay_327_forcefield")
+	assert_true(bool(srec.get("ok", false)), "RoomManager records sliced target")
+	var rinfo: Dictionary = rm.call("get_room_by_peer", 1)
+	assert_true((rinfo.get("sliced_targets", {}) as Dictionary).has("death_star_bay_327"), "RoomManager exposes sliced_targets in room info")
+
+	# 5. SpaceEncounterManager cap (MAX_ACTIVE_ENCOUNTERS = 2), shift & clear_all
+	var sem := sem_cls.new() as Node3D
+	root.add_child(sem)
+	await process_frame
+	var e1: Dictionary = sem.call("try_spawn_encounter", focus, "imperial_corvette")
+	var e2: Dictionary = sem.call("try_spawn_encounter", focus, "distressed_freighter")
+	var e3: Dictionary = sem.call("try_spawn_encounter", focus, "roaming_star_destroyer")
+	assert_true(bool(e1.get("ok", false)) and bool(e2.get("ok", false)), "SpaceEncounterManager spawns up to 2 active encounters")
+	assert_eq(bool(e3.get("ok", false)), false, "SpaceEncounterManager enforces MAX_ACTIVE_ENCOUNTERS cap")
+	assert_eq(int(sem.call("get_active_encounter_count")), 2, "Active encounter count stays capped at 2")
+	var e1_root := e1["root"] as Node3D
+	var e1_x_before: float = e1_root.global_position.x
+	sem.call("apply_origin_shift", Vector3(500.0, 0.0, 0.0))
+	assert_true(absf(e1_root.global_position.x - (e1_x_before - 500.0)) < 0.01, "SpaceEncounterManager shifts encounter roots on recenter")
+	sem.call("clear_all")
+	assert_eq(int(sem.call("get_active_encounter_count")), 0, "SpaceEncounterManager clear_all empties active encounters")
+
+	# 6. Physical Slicing Console stations present on Ignis, Virelia, Capital Ships, YT-1300 & WalkableShipInterior
+	var has_st := func(arr: Array, sid: String) -> bool:
+		for item in arr:
+			if item is Dictionary and str((item as Dictionary).get("id", "")) == sid:
+				return true
+		return false
+	assert_true(has_st.call(ig_cls.call("get_interactive_stations"), "slicing_terminal"), "Ignis has slicing_terminal station")
+	assert_true(has_st.call(vr_cls.call("get_interactive_stations"), "slicing_terminal"), "Virelia has slicing_terminal station")
+	assert_true(has_st.call(sc_cls.get("CAPITAL_INTERIOR_STATIONS"), "slicing_terminal"), "Capital ships have slicing_terminal station")
+	assert_true(has_st.call((sc_cls.call("get_spec", "yt1300") as Dictionary).get("interior_stations", []), "slicing_terminal"), "YT-1300 has slicing_terminal station")
+	assert_true(has_st.call(wsi_cls.get("STATIONS"), "slicing_terminal"), "WalkableShipInterior has slicing_terminal station")
+
+	sem.queue_free()
+	ht.queue_free()
+	hero.queue_free()
+	focus.queue_free()
+	sector.queue_free()
+	await process_frame
+	return true
+
 
 
 

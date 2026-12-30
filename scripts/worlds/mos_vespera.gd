@@ -123,6 +123,9 @@ var _virelia_group: Node3D
 var _ignis_built: bool = false
 var _virelia_built: bool = false
 var _orbit_group: Node3D
+var _unified_space: UnifiedSpaceSector
+var _space_encounters: SpaceEncounterManager
+var _slicing_ui: HackingTerminalUI
 var _orbital_moons: Array[Node3D] = []
 var _orbital_belt_mm: MultiMeshInstance3D
 var _orbital_nebula_nodes: Array[Node3D] = []
@@ -438,7 +441,7 @@ func _apply_graphics_preset_to_world() -> void:
 
 func _apply_camera_far_clip(in_orbit: bool) -> void:
 	var hero_far: float = 8000.0 if in_orbit else 780.0
-	var ship_far: float = 45000.0 if in_orbit else 780.0
+	var ship_far: float = 60000.0 if in_orbit else 780.0
 	if _hero != null:
 		if _hero.cam_1p != null:
 			_hero.cam_1p.far = hero_far
@@ -1473,6 +1476,8 @@ func _build_orbital_layer() -> void:
 	_orbital_belt_mm.multimesh = belt_mm
 	_orbital_belt_mm.position = Vector3(0.0, ORBIT_CENTER_Y, 0.0)
 	_orbital_belt_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_orbital_belt_mm.visibility_range_end = UnifiedSpaceSector.ASTEROID_CULL_DISTANCE
+	_orbital_belt_mm.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	_orbital_belt_mm.visible = false
 	_orbit_group.add_child(_orbital_belt_mm)
 
@@ -1705,57 +1710,32 @@ func _build_orbital_layer() -> void:
 	_orbit_group.add_child(_moon_crag)
 	_orbital_moons.append(_moon_crag)
 
-	# 7. Distant Interplanetary Destination Corridor Beacons
+	# 7. Unified Wild Space Sector (real continuous 22km+ sector with Kessara, Ignis, Virelia & DS-1 Battle Station!)
+	_unified_space = UnifiedSpaceSector.new()
+	_unified_space.name = "UnifiedSpaceSector"
+	_unified_space.visible = false
+	_orbit_group.add_child(_unified_space)
+	_unified_space.build_sector(_current_system_planet, Vector3(0.0, ORBIT_CENTER_Y, 0.0), true)
+
+	_space_encounters = SpaceEncounterManager.new()
+	_space_encounters.name = "SpaceEncounterManager"
+	_space_encounters.visible = false
+	_orbit_group.add_child(_space_encounters)
+
+	# Compatibility references pointing straight to the real Kessara LOD planet & atmosphere inside UnifiedSpaceSector
+	var kess_holder := _unified_space._body_nodes.get("kessara", null) as Node3D
+	if kess_holder != null:
+		_orbital_planet_sphere = kess_holder.get_node_or_null("OrbitalPlanetSphere") as MeshInstance3D
+		_orbital_planet_atmo = kess_holder.get_node_or_null("OrbitalPlanetAtmoRim") as MeshInstance3D
+		if _orbital_planet_sphere != null:
+			_orbital_planet_sphere.visible = false
+		if _orbital_planet_atmo != null:
+			_orbital_planet_atmo.visible = false
 	_beacon_root = Node3D.new()
 	_beacon_root.name = "InterplanetaryBeacons"
 	_beacon_root.visible = false
 	_orbit_group.add_child(_beacon_root)
 	_rebuild_planet_corridor_beacons()
-
-	# Massive curved 3D Orbital Planet Sphere sitting beneath high orbit
-	_orbital_planet_sphere = MeshInstance3D.new()
-	_orbital_planet_sphere.name = "OrbitalPlanetSphere"
-	var osp := SphereMesh.new()
-	osp.radius = 1050.0; osp.height = 2100.0; osp.radial_segments = 64; osp.rings = 36
-	if _orbital_planet_shader != null:
-		var o_smat := ShaderMaterial.new()
-		o_smat.shader = _orbital_planet_shader
-		o_smat.set_shader_parameter("planet_type", _planet_type_idx(_current_system_planet))
-		o_smat.set_shader_parameter("rot_offset", 0.35)
-		osp.material = o_smat
-	else:
-		var omat := StandardMaterial3D.new()
-		omat.albedo_color = Color(0.76, 0.48, 0.28)
-		omat.roughness = 0.92
-		osp.material = omat
-	_orbital_planet_sphere.mesh = osp
-	_orbital_planet_sphere.position = Vector3(0.0, 220.0, -80.0)
-	_orbital_planet_sphere.visible = false
-	_orbit_group.add_child(_orbital_planet_sphere)
-
-	_orbital_planet_atmo = MeshInstance3D.new()
-	_orbital_planet_atmo.name = "OrbitalPlanetAtmoRim"
-	var oasp := SphereMesh.new()
-	oasp.radius = 1086.0; oasp.height = 2172.0; oasp.radial_segments = 64; oasp.rings = 36
-	if _orbital_atmo_shader != null:
-		var oa_smat := ShaderMaterial.new()
-		oa_smat.shader = _orbital_atmo_shader
-		oa_smat.set_shader_parameter("atmo_color", Color(0.95, 0.68, 0.42))
-		oa_smat.set_shader_parameter("intensity", 1.35)
-		oa_smat.set_shader_parameter("rim_power", 3.1)
-		oasp.material = oa_smat
-	else:
-		var oamat := StandardMaterial3D.new()
-		oamat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		oamat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		oamat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		oamat.cull_mode = BaseMaterial3D.CULL_FRONT
-		oamat.albedo_color = Color(0.95, 0.68, 0.42, 0.34)
-		oasp.material = oamat
-	_orbital_planet_atmo.mesh = oasp
-	_orbital_planet_atmo.position = _orbital_planet_sphere.position
-	_orbital_planet_atmo.visible = false
-	_orbit_group.add_child(_orbital_planet_atmo)
 
 
 func _planet_type_idx(pid: String) -> int:
@@ -1767,87 +1747,23 @@ func _planet_type_idx(pid: String) -> int:
 
 
 func _rebuild_planet_corridor_beacons() -> void:
-	if _beacon_root == null:
-		return
-	for ch in _beacon_root.get_children():
-		ch.queue_free()
 	_planet_beacons.clear()
-	var corridors: Dictionary = ORBIT_CORRIDORS.get(_current_system_planet, {})
-	for dest_id in corridors.keys():
-		var dir: Vector3 = (corridors[dest_id] as Vector3).normalized()
-		var bpos: Vector3 = Vector3(0.0, ORBIT_CENTER_Y, 0.0) + dir * INTERPLANETARY_PLANET_DIST
-		var theme: Dictionary = PLANET_THEMES.get(dest_id, PLANET_THEMES["kessara"])
-		var pcol: Color = theme["color"]
-		var bcol: Color = theme["atmo"]
-
-		var holder := Node3D.new()
-		holder.name = "Beacon_" + str(dest_id)
-		holder.position = bpos
-		holder.look_at_from_position(bpos, Vector3(0.0, ORBIT_CENTER_Y, 0.0), Vector3.UP)
-
-		# Dramatic shaded distant planet sphere (way far out at 4.2km!)
-		var orb := MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		sp.radius = 210.0; sp.height = 420.0; sp.radial_segments = 40; sp.rings = 24
-		if _orbital_planet_shader != null:
-			var d_smat := ShaderMaterial.new()
-			d_smat.shader = _orbital_planet_shader
-			d_smat.set_shader_parameter("planet_type", _planet_type_idx(str(dest_id)))
-			d_smat.set_shader_parameter("rot_offset", 1.1 if str(dest_id) == "ignis" else 2.4)
-			sp.material = d_smat
-		else:
-			var omat := StandardMaterial3D.new()
-			omat.albedo_color = pcol
-			omat.roughness = 0.88
-			omat.emission_enabled = true
-			omat.emission = bcol
-			omat.emission_energy_multiplier = 0.28
-			sp.material = omat
-		orb.mesh = sp
-		holder.add_child(orb)
-
-		# Glowing additive atmospheric halo rim around distant planet
-		var halo := MeshInstance3D.new()
-		var hsp := SphereMesh.new()
-		hsp.radius = 236.0; hsp.height = 472.0; hsp.radial_segments = 32; hsp.rings = 18
-		if _orbital_atmo_shader != null:
-			var h_smat := ShaderMaterial.new()
-			h_smat.shader = _orbital_atmo_shader
-			h_smat.set_shader_parameter("atmo_color", bcol)
-			h_smat.set_shader_parameter("intensity", 1.4)
-			h_smat.set_shader_parameter("rim_power", 3.0)
-			hsp.material = h_smat
-		else:
-			var hmat := StandardMaterial3D.new()
-			hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-			hmat.cull_mode = BaseMaterial3D.CULL_FRONT
-			hmat.albedo_color = Color(bcol.r, bcol.g, bcol.b, 0.34)
-			hsp.material = hmat
-		halo.mesh = hsp
-		holder.add_child(halo)
-
-		# Subtle distant orbital nav ring
-		var gate := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 275.0; tm.outer_radius = 290.0; tm.rings = 32; tm.ring_segments = 6
-		var gmat := StandardMaterial3D.new()
-		gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		gmat.albedo_color = Color(bcol.r, bcol.g, bcol.b, 0.38)
-		tm.material = gmat
-		gate.mesh = tm
-		gate.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		holder.add_child(gate)
-
-		_beacon_root.add_child(holder)
+	if _unified_space == null:
+		return
+	var origin_local := Vector3(0.0, ORBIT_CENTER_Y, 0.0)
+	for bid_var in UnifiedSpaceSector.SECTOR_BODIES.keys():
+		var bid: String = str(bid_var)
+		if bid == _current_system_planet:
+			continue
+		var spec: Dictionary = UnifiedSpaceSector.SECTOR_BODIES[bid]
+		var bpos: Vector3 = _unified_space.get_body_local_pos(bid)
+		var dir: Vector3 = (bpos - origin_local).normalized()
 		_planet_beacons.append({
-			"id": str(dest_id),
-			"name": str(theme["name"]),
+			"id": bid,
+			"name": str(spec["name"]),
 			"dir": dir,
 			"pos": bpos,
-			"color": bcol,
+			"color": spec["atmo_color"],
 		})
 
 
@@ -2667,8 +2583,24 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 	get_tree().create_timer(1.1).timeout.connect(func() -> void:
 		if not is_instance_valid(self):
 			return
-		_current_system_planet = planet_id if PLANET_THEMES.has(planet_id) else "kessara"
-		_switch_active_planet_surface(_current_system_planet)
+		var target_id: String = planet_id if UnifiedSpaceSector.SECTOR_BODIES.has(planet_id) else "kessara"
+		var is_landable: bool = UnifiedSpaceSector.LANDABLE_PLANETS.has(target_id)
+		if is_landable:
+			_current_system_planet = target_id
+			_switch_active_planet_surface(_current_system_planet)
+		var spec: Dictionary = UnifiedSpaceSector.SECTOR_BODIES[target_id]
+		if _unified_space != null:
+			_unified_space.recenter_to_body(target_id)
+			var bholder := _unified_space._body_nodes.get(target_id if is_landable else "kessara", null) as Node3D
+			if bholder != null:
+				_orbital_planet_sphere = bholder.get_node_or_null("OrbitalPlanetSphere") as MeshInstance3D
+				if _orbital_planet_sphere == null:
+					_orbital_planet_sphere = bholder.get_node_or_null("PlanetSphere") as MeshInstance3D
+				_orbital_planet_atmo = bholder.get_node_or_null("OrbitalPlanetAtmoRim") as MeshInstance3D
+				if _orbital_planet_atmo == null:
+					_orbital_planet_atmo = bholder.get_node_or_null("PlanetAtmo") as MeshInstance3D
+		if _space_encounters != null:
+			_space_encounters.clear_all()
 		var t: Dictionary = PLANET_THEMES[_current_system_planet]
 		if _moon_primary != null:
 			var moon_col: Color = Color(0.70, 0.66, 0.61)
@@ -2691,10 +2623,6 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 				(_moon_primary_halo.mesh.material as ShaderMaterial).set_shader_parameter("atmo_color", acol)
 			elif _moon_primary_halo.mesh.material is StandardMaterial3D:
 				(_moon_primary_halo.mesh.material as StandardMaterial3D).albedo_color = Color(acol.r, acol.g, acol.b, 0.22)
-		if _orbital_planet_sphere != null and _orbital_planet_sphere.mesh.material is ShaderMaterial:
-			(_orbital_planet_sphere.mesh.material as ShaderMaterial).set_shader_parameter("planet_type", _planet_type_idx(_current_system_planet))
-		if _orbital_planet_atmo != null and _orbital_planet_atmo.mesh.material is ShaderMaterial:
-			(_orbital_planet_atmo.mesh.material as ShaderMaterial).set_shader_parameter("atmo_color", t["atmo"])
 		_rebuild_planet_corridor_beacons()
 		if _active_ship != null:
 			_active_ship.is_landed = false
@@ -2703,10 +2631,13 @@ func _on_hyperspace_jump(planet_id: String) -> void:
 			_active_ship.reset_physics_interpolation()
 		_sync_docked_hangar_ships(true)
 		if _flight_hud != null:
-			_flight_hud.set_planet_label(str(t["name"]), _current_system_planet)
+			_flight_hud.set_planet_label(str(spec["name"]), target_id)
 		if _heat_sys != null:
 			_heat_sys.clear_heat("hyperspace jump")
-		GameEvents.toast_message.emit("Arrived in %s — descend to land or fight in orbit" % str(t["name"])))
+		if is_landable:
+			GameEvents.toast_message.emit("Arrived in %s — descend to land or fight in orbit" % str(spec["name"]))
+		else:
+			GameEvents.toast_message.emit("Arrived at %s — slice Docking Bay 327 or engage perimeter" % str(spec["name"])))
 	get_tree().create_timer(2.25).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			_jumping = false)
@@ -2787,6 +2718,14 @@ func _physics_process(_delta: float) -> void:
 		_wrap_entity_if_needed(_hero)
 	if _capital_ship != null and is_instance_valid(_capital_ship):
 		_sync_docked_hangar_ships(false)
+	if _in_orbit_view and _player_mode != "foot" and _unified_space != null and not _jumping:
+		var dyn_space: Array = []
+		for t in _orbit_ties:
+			if is_instance_valid(t):
+				dyn_space.append(t)
+		var shift_s: Vector3 = _unified_space.check_and_recenter(fly_ship_p, dyn_space)
+		if shift_s != Vector3.ZERO and _space_encounters != null:
+			_space_encounters.apply_origin_shift(shift_s)
 	var obs_phys: Vector3 = fly_ship_p.global_position if _player_mode == "pilot" or _player_mode == "turret" else (_active_speeder.global_position if _player_mode == "vehicle" and _active_speeder != null else _hero.global_position)
 	if Vector2(obs_phys.x, obs_phys.z).distance_squared_to(_last_wrap_obs_xz) >= 64.0:
 		_update_toroidal_world_wrap(obs_phys)
@@ -2938,27 +2877,20 @@ func _process(delta: float) -> void:
 	_stars_mesh.visible = space_blend > 0.12
 	_stars_mesh.global_position = obs_pos
 
-	# Seamless surface <-> 3D curved Orbital Planet Sphere swap (hysteresis prevents flicker!)
+	# Unified persistent Wild Space Sector (all 3 planets + Death Star + Rare Space Encounters)
+	if _unified_space != null:
+		_unified_space.visible = show_orbit_sphere
+		if show_orbit_sphere:
+			var sun_dir: Vector3 = _sun_light.global_basis.z if _sun_light != null else Vector3(0.55, 0.36, 0.75)
+			_unified_space.update_visuals(delta, obs_pos, sun_dir)
 	if _orbital_planet_sphere != null:
 		_orbital_planet_sphere.visible = show_orbit_sphere
+	if _orbital_planet_atmo != null:
 		_orbital_planet_atmo.visible = show_orbit_sphere
-		if show_orbit_sphere:
-			var pt: Dictionary = PLANET_THEMES[_current_system_planet]
-			var p_acol: Color = pt["atmo"]
-			if _orbital_planet_sphere.mesh.material is ShaderMaterial:
-				var psm := _orbital_planet_sphere.mesh.material as ShaderMaterial
-				psm.set_shader_parameter("planet_type", _planet_type_idx(_current_system_planet))
-				if _sun_light != null:
-					psm.set_shader_parameter("sun_dir", _sun_light.global_basis.z)
-			elif _orbital_planet_sphere.mesh.material is StandardMaterial3D:
-				(_orbital_planet_sphere.mesh.material as StandardMaterial3D).albedo_color = pt["color"]
-			if _orbital_planet_atmo.mesh.material is ShaderMaterial:
-				var asm := _orbital_planet_atmo.mesh.material as ShaderMaterial
-				asm.set_shader_parameter("atmo_color", p_acol)
-				if _sun_light != null:
-					asm.set_shader_parameter("sun_dir", _sun_light.global_basis.z)
-			elif _orbital_planet_atmo.mesh.material is StandardMaterial3D:
-				(_orbital_planet_atmo.mesh.material as StandardMaterial3D).albedo_color = Color(p_acol.r, p_acol.g, p_acol.b, 0.34)
+	if _space_encounters != null:
+		_space_encounters.visible = show_orbit_sphere
+		if show_orbit_sphere and _player_mode != "foot" and alt >= 1040.0 and not _jumping:
+			_space_encounters.tick_sublight(delta, fly_ship, true)
 	if _flight_hud != null and _flight_hud.visible:
 		_flight_hud.set_atmo_veil_color((PLANET_THEMES[_current_system_planet] as Dictionary)["atmo"])
 	# Keep rich orbital props (3 mini-moons, asteroid belt, nebula wisps, buoys, beacons) visible only in high orbit!
@@ -2980,11 +2912,15 @@ func _process(delta: float) -> void:
 	if _beacon_root != null:
 		_beacon_root.visible = show_orbit_sphere
 
-	# Seamless Interplanetary Deep-Space Flight Corridor Check (fly straight to Ignis/Virelia/Kessara!)
+	# Seamless Interplanetary Deep-Space Flight Corridor & Unified Space Waypoints
 	if _flight_hud != null:
-		if _player_mode != "foot" and alt >= 1040.0 and not _jumping and not _planet_beacons.is_empty():
+		if _player_mode != "foot" and alt >= 1040.0 and not _jumping and _unified_space != null:
 			var ship_pos: Vector3 = fly_ship.global_position
-			var wps: Array[Dictionary] = []
+			var wps: Array[Dictionary] = _unified_space.get_waypoint_list(ship_pos, 2800.0)
+			if _space_encounters != null:
+				for ewp in _space_encounters.get_active_waypoints(ship_pos):
+					wps.append(ewp)
+			_flight_hud.set_orbital_waypoints(wps)
 			var best_id: String = ""
 			var best_name: String = ""
 			var best_dot: float = -2.0
@@ -2992,20 +2928,11 @@ func _process(delta: float) -> void:
 			var flat_dist: float = flat_pos.length()
 			var flat_dir: Vector3 = Vector3(ship_pos.x, 0.0, ship_pos.z).normalized() if flat_dist > 1.0 else -fly_ship.global_basis.z
 			for b in _planet_beacons:
-				var bpos: Vector3 = b["pos"]
-				wps.append({
-					"id": b["id"],
-					"name": b["name"],
-					"pos": bpos,
-					"dist": ship_pos.distance_to(bpos),
-					"color": b["color"],
-				})
 				var dp: float = flat_dir.dot(b["dir"])
 				if dp > best_dot:
 					best_dot = dp
 					best_id = str(b["id"])
 					best_name = str(b["name"])
-			_flight_hud.set_orbital_waypoints(wps)
 			if best_id != "" and ((flat_dist >= INTERPLANETARY_JUMP_DIST and best_dot > 0.62) or flat_dist >= INTERPLANETARY_FALLBACK_DIST):
 				GameEvents.toast_message.emit("Entering %s slipstream corridor..." % best_name)
 				_on_hyperspace_jump(best_id)
@@ -3103,6 +3030,7 @@ func _process(delta: float) -> void:
 		try_cand.call("shipyard_broker", "Shipyard & Speeder Broker", hpos.distance_to(Vector3(13.8, 0.0, 10.6)), 3.2)
 		try_cand.call("barkeep", "Order Frontier Drink (Cantina Barkeep)", hpos.distance_to(Vector3(-17.4, 0.08, 1.5)), 3.1)
 		try_cand.call("relay", "Slice Imperial Relay (clear Heat)", hpos.distance_to(Vector3(11.5, 0.0, -18.5)), 3.0)
+		try_cand.call("slicing_terminal", "Open Slicing Console", hpos.distance_to(Vector3(-12.8, 0.0, 10.6)), 3.0)
 		var cur_sname: String = str(_active_ship.ship_spec.get("name", "Ship")) if _active_ship != null else "None"
 		try_cand.call("terminal", "Open Shipyard Terminal (%s)" % cur_sname, hpos.distance_to(PAD_TERMINAL_POS), 3.4)
 		if _is_near_capital_dock_terminal(hpos):
@@ -3441,6 +3369,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			"relay":
 				if _heat_sys != null:
 					_heat_sys.clear_heat("relay sliced")
+			"slicing_terminal":
+				if _slicing_ui != null:
+					_slicing_ui.open_terminal(_hero)
+					_open_m5_modal(_slicing_ui)
 			"pickup":
 				if _near_pickup_node != null and is_instance_valid(_near_pickup_node):
 					if HolonetNet != null and HolonetNet.is_online_coop():
@@ -3640,6 +3572,40 @@ func _spawn_kessara_m5_stations() -> void:
 	relay.mesh = rm
 	relay.position = Vector3(11.5, 0.92, -18.5)
 	_mos_vespera_hub.add_child(relay)
+
+	# Holonet Slicing Console (active mission relays: CR90 / Arquitens / Venator / Death Star!)
+	var sc_body := StaticBody3D.new()
+	sc_body.name = "SlicingConsole"
+	sc_body.position = Vector3(-12.8, 0.0, 10.6)
+	sc_body.collision_layer = 1 << 0
+	var sc_col := CollisionShape3D.new()
+	var sc_bs := BoxShape3D.new()
+	sc_bs.size = Vector3(0.95, 1.55, 0.62)
+	sc_col.shape = sc_bs
+	sc_col.position = Vector3(0.0, 0.78, 0.0)
+	sc_body.add_child(sc_col)
+	var sc_mi := MeshInstance3D.new()
+	var sc_bm := BoxMesh.new()
+	sc_bm.size = Vector3(0.95, 1.55, 0.62)
+	var sc_mat := StandardMaterial3D.new()
+	sc_mat.albedo_color = Color(0.14, 0.20, 0.19)
+	sc_mat.metallic = 0.62
+	sc_mat.roughness = 0.46
+	sc_bm.material = sc_mat
+	sc_mi.mesh = sc_bm
+	sc_mi.position = Vector3(0.0, 0.78, 0.0)
+	sc_body.add_child(sc_mi)
+	var sc_scr := MeshInstance3D.new()
+	var sc_sm := BoxMesh.new()
+	sc_sm.size = Vector3(0.72, 0.42, 0.06)
+	var sc_smat := StandardMaterial3D.new()
+	sc_smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sc_smat.albedo_color = Color(0.32, 0.94, 0.62)
+	sc_sm.material = sc_smat
+	sc_scr.mesh = sc_sm
+	sc_scr.position = Vector3(0.0, 1.18, -0.32)
+	sc_body.add_child(sc_scr)
+	_mos_vespera_hub.add_child(sc_body)
 	# Plaza Wardrobe Mirror relocated inside Mos Vespera Exile Quarters (11.0, 0.0, -1.5)!
 
 
@@ -3739,6 +3705,12 @@ func _setup_m5_systems_and_modals() -> void:
 		_deploy_speeder_by_id(vid, _active_vehicle_bay_pos))
 	mc.add_child(_vehicle_ui)
 
+	_slicing_ui = HackingTerminalUI.new()
+	_slicing_ui.name = "HackingTerminalUI"
+	_slicing_ui.visible = false
+	_slicing_ui.closed.connect(_close_m5_modals)
+	mc.add_child(_slicing_ui)
+
 	_sync_companion_droid()
 
 
@@ -3752,6 +3724,8 @@ func _open_m5_modal(target: Control) -> void:
 		_shipyard_ui.visible = false
 	if _vehicle_ui != null:
 		_vehicle_ui.visible = false
+	if _slicing_ui != null:
+		_slicing_ui.visible = false
 	target.visible = true
 	_modal_backdrop.visible = true
 	if _hero != null:
@@ -3770,6 +3744,8 @@ func _close_m5_modals() -> void:
 		_shipyard_ui.visible = false
 	if _vehicle_ui != null:
 		_vehicle_ui.visible = false
+	if _slicing_ui != null:
+		_slicing_ui.visible = false
 	_modal_backdrop.visible = false
 	if _hero != null:
 		_hero.studio_open = false

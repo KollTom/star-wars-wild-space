@@ -29,6 +29,7 @@ signal remote_structure_placed(planet_id: String, piece_dict: Dictionary)
 signal remote_structure_removed(planet_id: String, piece_id: String)
 signal object_transform_received(peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3)
 signal peer_appearance_received(peer_id: int, appearance: Dictionary, kyber_id: String)
+signal slicing_target_disabled(target_id: String, ship_id: String, subsystem: String, slicer_peer_id: int)
 
 var is_server_mode: bool = false
 var is_offline_solo: bool = true
@@ -39,6 +40,7 @@ var current_room_code: String = ""
 var current_room_peers: Dictionary[int, Dictionary] = {}
 var current_ship_crew: Dictionary = {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}
 var current_moved_objects: Dictionary = {}
+var sliced_targets: Dictionary = {}
 var pending_orbit_seat_kind: String = "pilot"
 var pending_orbit_turret_idx: int = -1
 
@@ -148,6 +150,7 @@ func start_offline_solo(hero_data: Dictionary) -> void:
 	active_hero = hero_data.duplicate(true)
 	current_room_code = ""
 	current_room_peers.clear()
+	sliced_targets.clear()
 	GameEvents.session_info_changed.emit("Offline", "", 1)
 
 
@@ -156,6 +159,7 @@ func disconnect_session() -> void:
 	is_connecting = false
 	current_room_code = ""
 	current_room_peers.clear()
+	sliced_targets.clear()
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -515,6 +519,7 @@ func rpc_room_entered(room_info: Dictionary) -> void:
 	current_room_code = str(room_info.get("code", ""))
 	current_room_peers.clear()
 	current_moved_objects = (room_info.get("moved_objects", {}) as Dictionary).duplicate(true)
+	sliced_targets = (room_info.get("sliced_targets", {}) as Dictionary).duplicate(true)
 	var my_id: int = multiplayer.get_unique_id()
 	for entry in (room_info.get("peers", []) as Array):
 		var pid: int = int(entry["peer_id"])
@@ -838,3 +843,49 @@ func rpc_peer_appearance(peer_id: int, appearance: Dictionary, kyber_id: String)
 		current_room_peers[peer_id]["appearance"] = appearance.duplicate(true)
 		current_room_peers[peer_id]["kyber_id"] = kyber_id
 	peer_appearance_received.emit(peer_id, appearance, kyber_id)
+
+
+func is_target_sliced(target_id: String) -> bool:
+	return sliced_targets.has(target_id)
+
+
+func broadcast_slice_success(target_id: String, ship_id: String, subsystem: String) -> void:
+	if target_id == "":
+		return
+	var local_peer: int = multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 1
+	sliced_targets[target_id] = {
+		"target_id": target_id,
+		"ship_id": ship_id,
+		"subsystem": subsystem,
+		"slicer_peer_id": local_peer,
+	}
+	slicing_target_disabled.emit(target_id, ship_id, subsystem, local_peer)
+	GameEvents.slicing_target_disabled.emit(target_id, ship_id, subsystem)
+	if is_online_coop():
+		rpc_slice_target_success.rpc_id(1, target_id, ship_id, subsystem)
+
+
+@rpc("any_peer", "reliable")
+func rpc_slice_target_success(target_id: String, ship_id: String, subsystem: String) -> void:
+	if not is_server_mode or not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	var res: Dictionary = _room_mgr.record_sliced_target(sender, target_id, ship_id, subsystem)
+	if not bool(res.get("ok", false)):
+		return
+	for pid in _room_mgr.get_room_peers(sender, true):
+		rpc_relay_slice_target_success.rpc_id(pid, sender, target_id, ship_id, subsystem)
+
+
+@rpc("any_peer", "reliable")
+func rpc_relay_slice_target_success(slicer_peer_id: int, target_id: String, ship_id: String, subsystem: String) -> void:
+	if multiplayer.get_remote_sender_id() != 1:
+		return
+	sliced_targets[target_id] = {
+		"target_id": target_id,
+		"ship_id": ship_id,
+		"subsystem": subsystem,
+		"slicer_peer_id": slicer_peer_id,
+	}
+	slicing_target_disabled.emit(target_id, ship_id, subsystem, slicer_peer_id)
+	GameEvents.slicing_target_disabled.emit(target_id, ship_id, subsystem)

@@ -135,7 +135,7 @@ func _ready() -> void:
 	_chase_cam = Camera3D.new()
 	_chase_cam.name = "ChaseCamera"
 	_chase_cam.fov = 70.0
-	_chase_cam.far = 45000.0
+	_chase_cam.far = 60000.0
 	_chase_cam.cull_mask = (1 << 0) | (1 << 2)
 	_chase_cam.position = _chase_base_pos
 	_chase_cam.current = false
@@ -145,7 +145,7 @@ func _ready() -> void:
 	_cockpit_cam.name = "CockpitCamera"
 	_cockpit_cam.fov = 76.0
 	_cockpit_cam.near = 0.08
-	_cockpit_cam.far = 45000.0
+	_cockpit_cam.far = 60000.0
 	_cockpit_cam.cull_mask = (1 << 0) | (1 << 1)
 	_cockpit_cam.position = Vector3(0.0, 1.55, -4.45)
 	_cockpit_cam.current = false
