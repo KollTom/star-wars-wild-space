@@ -4599,6 +4599,7 @@ func test_m73_cutscene_missions_npcs_and_manual() -> bool:
 		finished_flag["done"] = true
 		finished_flag["skipped"] = sk)
 	assert_true(bool(ic.call("is_playing")), "IntroCutscene starts playing")
+	assert_eq((ic.get("_cam") as Camera3D).cull_mask & (1 << 1), 0, "Cutscene camera hides the first-person saber (no second saber)")
 	ic.call("advance_for_test", 6.0)
 	assert_eq(int(ic.call("get_beat_index")), 1, "IntroCutscene advances to beat 1")
 	ic.call("skip")

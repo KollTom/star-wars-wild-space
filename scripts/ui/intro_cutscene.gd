@@ -135,6 +135,7 @@ func start_cutscene(world_root: Node3D, _hero: Node = null, on_finish_cb: Callab
 	_cam.name = "IntroCutsceneCam"
 	_cam.fov = 52.0
 	_cam.far = 900.0
+	_cam.cull_mask = (1 << 0) | (1 << 2)  # like Camera3P: world + 3P hero, never the first-person hands and saber
 	if world_root != null:
 		world_root.add_child(_cam)
 	else:
