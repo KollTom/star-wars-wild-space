@@ -129,7 +129,114 @@ static func get_next_req_xp(cur_rank: int) -> int:
 	return int((RANKS[cur_rank + 1] as Dictionary)["req_xp"])
 
 
-static func add_mastery(stats: HeroStats, amount: float) -> Dictionary:
+static func get_trial_mastery_cap(stats: HeroStats) -> float:
+	if stats == null:
+		return 99.0
+	match clampi(stats.force_rank, 0, MAX_RANK):
+		0: return MASTERY_INITIATE - 1.0
+		1: return MASTERY_DOUBLE_JUMP - 1.0
+		2: return MASTERY_FORCE_DASH - 1.0
+		3: return MASTERY_TRIPLE_JUMP - 1.0
+		4: return MASTERY_GRAND_MASTER - 1.0
+		_: return MAX_MASTERY
+
+
+static func evaluate_next_trial(stats: HeroStats, shrine_planet: String = "") -> Dictionary:
+	if stats == null:
+		return {"ok": false, "next_rank": 0, "title": "", "perks": "", "requirements": [], "reason": "No hero stats"}
+	if stats.force_rank >= MAX_RANK:
+		return {"ok": false, "next_rank": MAX_RANK, "title": "Grand Master", "perks": "All Force Trials completed", "requirements": [], "reason": "Full Force Mastery achieved"}
+	var is_sensitive: bool = stats.has_force_access() or int(stats.resources.get("kyber", 0)) > 0
+	if not is_sensitive:
+		return {"ok": false, "next_rank": stats.force_rank + 1, "title": "", "perks": "", "requirements": [{"label": "Force 4+ or 1 Kyber crystal", "done": false}], "reason": "Requires Force 4+ or 1 Kyber crystal"}
+
+	var next_r: int = stats.force_rank + 1
+	var minfo: Dictionary = MILESTONES[next_r]
+	var ft: Dictionary = stats.force_trials
+	var deflected: int = int(ft.get("bolts_deflected", 0))
+	var push_hits: int = int(ft.get("push_hits", 0))
+	var push_kos: int = int(ft.get("push_eliminations", 0))
+	var fighters: int = int(ft.get("fighters_destroyed", 0))
+	var bosses: int = int(ft.get("bosses_defeated", 0))
+	var sp: String = shrine_planet.strip_edges().to_lower()
+	var reqs: Array[Dictionary] = []
+
+	match next_r:
+		1:
+			var feat_ok: bool = deflected >= 5 or push_hits >= 3
+			reqs.append({"label": "Deflect %d/5 bolts OR Force Push %d/3 hits" % [deflected, push_hits], "done": feat_ok})
+			var k_ok: bool = sp == "kessara" or stats.has_visited_shrine("kessara")
+			reqs.append({"label": "Meditate at Kessara Shrine", "done": k_ok})
+		2:
+			reqs.append({"label": "Deflect %d/15 bolts" % deflected, "done": deflected >= 15})
+			reqs.append({"label": "Force Push hits %d/8" % push_hits, "done": push_hits >= 8})
+			reqs.append({"label": "Hero Level %d/2" % stats.level, "done": stats.level >= 2})
+		3:
+			var ign_ok: bool = sp == "ignis" or stats.has_visited_shrine("ignis")
+			reqs.append({"label": "Visit Ignis Prime Shrine", "done": ign_ok})
+			reqs.append({"label": "Force Push KOs %d/15" % push_kos, "done": push_kos >= 15})
+			reqs.append({"label": "Hero Level %d/4" % stats.level, "done": stats.level >= 4})
+		4:
+			var vir_ok: bool = sp == "virelia" or stats.has_visited_shrine("virelia")
+			reqs.append({"label": "Visit Virelia Sanctuary Shrine", "done": vir_ok})
+			reqs.append({"label": "Deflect %d/30 bolts" % deflected, "done": deflected >= 30})
+			reqs.append({"label": "Imperial fighters destroyed %d/5" % fighters, "done": fighters >= 5})
+			reqs.append({"label": "Hero Level %d/6" % stats.level, "done": stats.level >= 6})
+		5:
+			reqs.append({"label": "Defeat Darth Vader trial (%d/1)" % bosses, "done": bosses >= 1})
+			reqs.append({"label": "Hero Level %d/8" % stats.level, "done": stats.level >= 8})
+
+	var all_ok: bool = true
+	var missing: PackedStringArray = []
+	for r in reqs:
+		if not bool(r["done"]):
+			all_ok = false
+			missing.append(str(r["label"]))
+	return {
+		"ok": all_ok,
+		"next_rank": next_r,
+		"title": str(minfo["title"]),
+		"perks": str(minfo["perks"]),
+		"requirements": reqs,
+		"reason": "" if all_ok else ("Incomplete trial: " + ", ".join(missing)),
+	}
+
+
+static func meditate_promote(stats: HeroStats, shrine_planet: String = "") -> Dictionary:
+	if stats == null:
+		return {"ok": false, "reason": "No hero stats", "new_rank": 0, "title": "", "perks": "", "newly_unlocked": []}
+	var sp: String = shrine_planet.strip_edges().to_lower()
+	if sp != "":
+		stats.record_force_trial("shrines_visited", sp)
+		stats.record_force_trial("meditated_shrines", sp)
+	var ev: Dictionary = evaluate_next_trial(stats, sp)
+	if not bool(ev["ok"]):
+		return {"ok": false, "reason": str(ev["reason"]), "new_rank": stats.force_rank, "title": get_rank_title(stats.force_mastery), "perks": "", "newly_unlocked": []}
+	var next_r: int = int(ev["next_rank"])
+	var old_m: float = stats.force_mastery
+	stats.force_rank = next_r
+	stats.force_mastery = maxf(stats.force_mastery, rank_to_mastery(next_r))
+	var unlocked: Array[String] = []
+	if old_m < MASTERY_DOUBLE_JUMP and stats.force_mastery >= MASTERY_DOUBLE_JUMP:
+		unlocked.append("Force Double Jump")
+	if old_m < MASTERY_FORCE_DASH and stats.force_mastery >= MASTERY_FORCE_DASH:
+		unlocked.append("Force Dash")
+	if old_m < MASTERY_TRIPLE_JUMP and stats.force_mastery >= MASTERY_TRIPLE_JUMP:
+		unlocked.append("Force Triple Jump & Lightsaber Throw")
+	if old_m < MASTERY_GRAND_MASTER and stats.force_mastery >= MASTERY_GRAND_MASTER:
+		unlocked.append("360° Deflection & Heavy Telekinesis")
+	return {
+		"ok": true,
+		"reason": "",
+		"new_rank": next_r,
+		"mastery": stats.force_mastery,
+		"title": str(ev["title"]),
+		"perks": str(ev["perks"]),
+		"newly_unlocked": unlocked,
+	}
+
+
+static func add_mastery(stats: HeroStats, amount: float, respect_trial_cap: bool = false) -> Dictionary:
 	if stats == null or amount <= 0.0:
 		return {"ok": false, "gained": 0.0, "mastery": 0.0, "cap": 195.0, "capped_by_level": false, "next_level_needed": 2, "newly_unlocked": []}
 	var is_sensitive: bool = stats.get_attr("for") >= 4 or int(stats.resources.get("kyber", 0)) > 0
@@ -137,10 +244,13 @@ static func add_mastery(stats: HeroStats, amount: float) -> Dictionary:
 		return {"ok": false, "reason": "Requires Force 4+ or 1 Kyber crystal", "gained": 0.0, "mastery": stats.force_mastery, "cap": get_level_mastery_cap(stats.level), "capped_by_level": false, "next_level_needed": 2, "newly_unlocked": []}
 	var old_m: float = stats.force_mastery
 	var cap: float = get_level_mastery_cap(stats.level)
+	if respect_trial_cap:
+		cap = minf(cap, get_trial_mastery_cap(stats))
 	var new_m: float = clampf(old_m + amount, 0.0, minf(MAX_MASTERY, cap))
 	var gained: float = maxf(0.0, new_m - old_m)
 	stats.force_mastery = new_m
-	stats.force_rank = get_derived_rank(new_m)
+	if not respect_trial_cap:
+		stats.force_rank = get_derived_rank(new_m)
 	var unlocked: Array[String] = []
 	if old_m < MASTERY_DOUBLE_JUMP and new_m >= MASTERY_DOUBLE_JUMP:
 		unlocked.append("Force Double Jump")

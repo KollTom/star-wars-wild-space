@@ -5,15 +5,15 @@ extends StaticBody3D
 # Harvest with [E] or weapon/lightsaber strikes. Respawns after 60s.
 
 const NODE_STYLES: Dictionary = {
-	"durasteel": {"label": "Durasteel vein",   "color": Color(0.56, 0.60, 0.66), "amt_min": 2, "amt_max": 4, "xp": 30},
-	"circuits":  {"label": "Salvaged relay",   "color": Color(0.38, 0.86, 0.56), "amt_min": 2, "amt_max": 3, "xp": 32},
-	"tibanna":   {"label": "Tibanna canister", "color": Color(0.95, 0.52, 0.22), "amt_min": 1, "amt_max": 3, "xp": 35},
-	"beskar":    {"label": "Beskar ore vein",  "color": Color(0.76, 0.80, 0.86), "amt_min": 1, "amt_max": 2, "xp": 45},
-	"kyber":     {"label": "Kyber crystal",    "color": Color(0.28, 0.84, 1.00), "amt_min": 1, "amt_max": 2, "xp": 55},
+	"durasteel": {"label": "Durasteel vein",   "color": Color(0.56, 0.60, 0.66), "amt_min": 1, "amt_max": 3, "xp": 18},
+	"circuits":  {"label": "Salvaged relay",   "color": Color(0.38, 0.86, 0.56), "amt_min": 1, "amt_max": 2, "xp": 20},
+	"tibanna":   {"label": "Tibanna canister", "color": Color(0.95, 0.52, 0.22), "amt_min": 1, "amt_max": 2, "xp": 24},
+	"beskar":    {"label": "Beskar ore vein",  "color": Color(0.76, 0.80, 0.86), "amt_min": 1, "amt_max": 1, "xp": 35},
+	"kyber":     {"label": "Kyber crystal",    "color": Color(0.28, 0.84, 1.00), "amt_min": 1, "amt_max": 1, "xp": 45},
 }
 
 @export var resource_type: String = "durasteel"
-@export var respawn_delay: float = 60.0
+@export var respawn_delay: float = 240.0
 
 var health: HealthComponent
 var _available: bool = true
@@ -124,7 +124,7 @@ func harvest() -> Dictionary:
 	var drop := {resource_type: amt}
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and player.has_method("grant_reward"):
-		player.call("grant_reward", int(st["xp"]), 10, drop, "gather")
+		player.call("grant_reward", int(st["xp"]), 0, drop, "gather")
 	GameEvents.toast_message.emit("Gathered +%d %s · +%d XP" % [amt, resource_type.capitalize(), int(st["xp"])])
 	AudioDirector.play_sfx_3d("blaster_impact", global_position, -6.0, 0.08, 18.0)
 

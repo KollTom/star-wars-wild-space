@@ -198,11 +198,25 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 	_box(root, Vector3(1.15, 0.58, 2.05), Vector3(w * 0.30, 0.39, -0.35), metal_mat, Vector3.ZERO, true, batches, false)
 	_append_colored_box(vc_solid_st, Vector3(1.04, 0.16, 1.92), Vector3(w * 0.30, 0.74, -0.35), Vector3.ZERO, Color(0.76, 0.68, 0.54))
 
-	# Interactive interior terminal / supply locker (center back wall!)
+	# Interactive interior terminal / supply locker / Wardrobe Mirror (center back wall!)
 	var locker_pos := Vector3(0.0, 0.92, -d * 0.5 + 0.78)
-	var locker_sb := _box(root, Vector3(1.1, 1.65, 0.55), locker_pos, metal_mat, Vector3.ZERO, true, batches, false)
-	var scr_col := Color(0.28, 0.88, 1.0) if interact_kind == "relay" else Color(0.95, 0.68, 0.24)
-	_append_colored_box(vc_unshaded_st, Vector3(0.72, 0.44, 0.06), Vector3(0.0, 1.24, -d * 0.5 + 1.08), Vector3.ZERO, scr_col)
+	var locker_sb: StaticBody3D
+	if interact_kind == "wardrobe":
+		locker_sb = _box(root, Vector3(1.42, 2.22, 0.52), Vector3(0.0, 1.11, -d * 0.5 + 0.72), metal_mat, Vector3.ZERO, true, batches, false)
+		locker_sb.name = "ExileQuartersWardrobeMirror"
+		var w_brass := Color(0.78, 0.58, 0.28)
+		_append_colored_box(vc_solid_st, Vector3(1.56, 0.16, 0.64), Vector3(0.0, 0.08, -d * 0.5 + 0.74), Vector3.ZERO, metal_mat.albedo_color if metal_mat is StandardMaterial3D else Color(0.20, 0.21, 0.24))
+		_append_colored_box(vc_solid_st, Vector3(1.56, 0.14, 0.64), Vector3(0.0, 2.24, -d * 0.5 + 0.76), Vector3.ZERO, metal_mat.albedo_color if metal_mat is StandardMaterial3D else Color(0.20, 0.21, 0.24))
+		for sx in [-0.56, 0.56]:
+			_append_colored_box(vc_solid_st, Vector3(0.10, 1.88, 0.12), Vector3(sx, 1.16, -d * 0.5 + 0.98), Vector3.ZERO, w_brass)
+		_append_colored_box(vc_solid_st, Vector3(1.22, 0.10, 0.12), Vector3(0.0, 2.05, -d * 0.5 + 0.98), Vector3.ZERO, w_brass)
+		_append_colored_box(vc_solid_st, Vector3(1.22, 0.10, 0.12), Vector3(0.0, 0.26, -d * 0.5 + 0.98), Vector3.ZERO, w_brass)
+		_append_colored_box(vc_unshaded_st, Vector3(1.00, 1.68, 0.05), Vector3(0.0, 1.16, -d * 0.5 + 1.00), Vector3.ZERO, Color(0.24, 0.76, 0.94))
+		_append_colored_box(vc_unshaded_st, Vector3(0.92, 0.10, 0.20), Vector3(0.0, 2.34, -d * 0.5 + 0.92), Vector3.ZERO, Color(1.0, 0.78, 0.36))
+	else:
+		locker_sb = _box(root, Vector3(1.1, 1.65, 0.55), locker_pos, metal_mat, Vector3.ZERO, true, batches, false)
+		var scr_col := Color(0.28, 0.88, 1.0) if interact_kind == "relay" else Color(0.95, 0.68, 0.24)
+		_append_colored_box(vc_unshaded_st, Vector3(0.72, 0.44, 0.06), Vector3(0.0, 1.24, -d * 0.5 + 1.08), Vector3.ZERO, scr_col)
 
 	# Commit batched ArrayMesh MeshInstance3Ds grouped by Material
 	_commit_batch_dict(root, "ExtShadow", batches["ext_shadow"], GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 220.0)

@@ -160,6 +160,9 @@ var _queued_attack: bool = false
 var _blaster_cooldown: float = 0.0
 var _force_cooldown: float = 0.0
 var _saber_throw_cooldown: float = 0.0
+var _saber_thrown_out: bool = false
+var _custom_grapple_reach_bonus: float = 0.0
+var _custom_grapple_cd_mult: float = 1.0
 var _double_jump_hint_cd: float = 0.0
 var _step_timer: float = 0.0
 var _grapple_point: Vector3 = Vector3.ZERO
@@ -194,6 +197,8 @@ var _last_ui_blocking: bool = false
 var _last_ui_perfect: bool = false
 var _last_ui_grenade_count: int = -1
 var _last_ui_grenade_name: String = ""
+var _stamina_buff_timer: float = 0.0
+var _hp_regen_buff_timer: float = 0.0
 
 var health: HealthComponent
 var collision_shape: CollisionShape3D
@@ -246,7 +251,13 @@ func _ensure_mouse_captured() -> void:
 	if DisplayServer.get_name().begins_with("headless"):
 		return
 	if not studio_open and not get_tree().paused and visible:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		GameSettings.capture_mouse_if_focused()
+
+
+func _exit_tree() -> void:
+	strip_loaner_gear("session ended")
+	if GameSettings != null:
+		GameSettings.release_mouse()
 
 
 func _build_rig() -> void:
@@ -568,6 +579,11 @@ func _load_hero_model(path: String) -> void:
 		_jetpack_mesh_node = _build_jetpack_mesh()
 		model_root.add_child(_jetpack_mesh_node)
 	_sync_jetpack_visual()
+	# Keep 3P model & attachments on layer 3 (1 << 2) so 1P camera never renders own body
+	for vi in model_root.find_children("*", "VisualInstance3D", true, false):
+		(vi as VisualInstance3D).layers = 1 << 2
+	if model_root is VisualInstance3D:
+		(model_root as VisualInstance3D).layers = 1 << 2
 
 
 func get_loaded_model_path() -> String:
@@ -614,8 +630,8 @@ func apply_hero_profile(hero_data: Dictionary) -> void:
 		equipped_grenade = stats.equipped_grenade.duplicate(true)
 	grenade_count = clampi(stats.grenade_count, 0, max_grenades)
 	active_blaster_slot = clampi(stats.active_blaster_slot, 0, 1)
-	# Restore saved equipped gear (helmet / armor / weapon / weapon_2 / grenade) without duplicating inventory items
-	for slot in ["helmet", "armor", "grenade"]:
+	# Restore saved equipped gear (helmet / armor / weapon / weapon_2 / grenade / special) without duplicating inventory items
+	for slot in ["helmet", "armor", "grenade", "special"]:
 		var rec: Dictionary = stats.equipped_gear.get(slot, {})
 		if rec.is_empty():
 			continue
@@ -699,6 +715,9 @@ func _restore_modular_gear(cat: String, loadout: Dictionary, sd: Dictionary) -> 
 						att_w.add_child(_custom_weapon_root_3p)
 			if fp_rig != null:
 				fp_rig.set_modular_weapon_node(ModularCatalog.build_assembled_mesh("weapon", tid, parts_d), kind, optic_id)
+		"special":
+			_custom_grapple_reach_bonus = maxf(0.0, float(sd.get("reach_bonus", 0.0)))
+			_custom_grapple_cd_mult = clampf(float(sd.get("cooldown_mult", 1.0)), 0.3, 1.0)
 		"helmet":
 			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
 			_attach_modular_helmet_3d(str(loadout.get("template_id", "scout_visor")), loadout.get("parts", {}))
@@ -792,7 +811,8 @@ func apply_appearance(appearance_raw: Variant, persist: bool = true) -> void:
 	stats.appearance = app.duplicate(true)
 	stats.kyber_id = str(app["kyber_id"])
 	if model_root != null:
-		HeroAppearance.apply_to_model(model_root, app, 1 << 2)
+		var has_helm: bool = (_custom_helmet_root_3p != null and is_instance_valid(_custom_helmet_root_3p)) or (_custom_helmet_mesh != null and is_instance_valid(_custom_helmet_mesh))
+		HeroAppearance.apply_to_model(model_root, app, 1 << 2, has_helm)
 	if fp_rig != null:
 		fp_rig.apply_appearance(app)
 	_apply_saber_color(AccountStore.get_kyber_color(stats.kyber_id))
@@ -949,8 +969,7 @@ func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
 		model_root.position = Vector3.ZERO
 	GameEvents.player_death_state_changed.emit(false, 0.0, false)
 	reset_physics_interpolation()
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 	GameEvents.toast_message.emit("Returned to Mos Vespera Plaza")
 
 
@@ -981,6 +1000,7 @@ func _on_died() -> void:
 	visible = true
 	set_physics_process(true)
 	_mounted_vehicle = false
+	strip_loaner_gear("defeated")
 	set_ship_gravity_frame(null)
 	is_blocking = false
 	is_rolling = false
@@ -1046,7 +1066,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			GameSettings.capture_mouse_if_focused()
 	if event is InputEventMouseButton and _tk_active:
 		var mbt := event as InputEventMouseButton
 		if mbt.pressed and mbt.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -1085,21 +1105,42 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("gadget_cloak"):
 		trigger_thermal_cloak()
 	elif event.is_action_pressed("weapon_saber"):
-		if weapon_mode == WeaponMode.LIGHTSABER:
-			switch_weapon(WeaponMode.UNARMED)
-		else:
-			switch_weapon(WeaponMode.LIGHTSABER)
-	elif event.is_action_pressed("weapon_blaster"):
-		if weapon_mode == WeaponMode.BLASTER:
-			var w2_f: Dictionary = stats.equipped_gear.get("weapon_2", {}) if stats != null else {}
-			if not w2_f.is_empty():
-				swap_blaster_slot()
-			else:
+		if has_force_access():
+			if weapon_mode == WeaponMode.LIGHTSABER:
 				switch_weapon(WeaponMode.UNARMED)
+			else:
+				switch_weapon(WeaponMode.LIGHTSABER)
 		else:
+			# Slot 1 for non-Force heroes is Primary Blaster (no lightsaber error!)
+			if active_blaster_slot != 0:
+				swap_blaster_slot()
+			switch_weapon(WeaponMode.BLASTER)
+	elif event.is_action_pressed("weapon_blaster"):
+		if has_force_access():
+			if weapon_mode == WeaponMode.BLASTER:
+				var w2_f: Dictionary = stats.equipped_gear.get("weapon_2", {}) if stats != null else {}
+				if not w2_f.is_empty():
+					swap_blaster_slot()
+				else:
+					switch_weapon(WeaponMode.UNARMED)
+			else:
+				switch_weapon(WeaponMode.BLASTER)
+		else:
+			# Slot 2 for non-Force heroes is Secondary Blaster
+			var w2_nf: Dictionary = stats.equipped_gear.get("weapon_2", {}) if stats != null else {}
+			if not w2_nf.is_empty() and active_blaster_slot != 1:
+				swap_blaster_slot()
 			switch_weapon(WeaponMode.BLASTER)
 	elif event.is_action_pressed("weapon_unarmed"):
-		switch_weapon(WeaponMode.UNARMED)
+		# Key [3]: Secondary Blaster (empty-hand keybind removed; press active slot to holster)
+		var w2_s3: Dictionary = stats.equipped_gear.get("weapon_2", {}) if stats != null else {}
+		if not w2_s3.is_empty():
+			if weapon_mode == WeaponMode.BLASTER and active_blaster_slot == 1:
+				switch_weapon(WeaponMode.UNARMED)
+			else:
+				if active_blaster_slot != 1:
+					swap_blaster_slot()
+				switch_weapon(WeaponMode.BLASTER)
 	elif event.is_action_pressed("weapon_swap"):
 		if has_force_access():
 			var next_m: int = (int(weapon_mode) + 1) % 4
@@ -1137,7 +1178,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func switch_weapon(new_mode: WeaponMode) -> void:
 	if new_mode == WeaponMode.LIGHTSABER and not has_force_access():
-		GameEvents.toast_message.emit("Only Force-sensitive heroes can wield a lightsaber")
 		new_mode = WeaponMode.BLASTER
 	if weapon_mode == new_mode:
 		_sync_weapon_visibility()
@@ -1157,7 +1197,7 @@ func switch_weapon(new_mode: WeaponMode) -> void:
 func _sync_weapon_visibility() -> void:
 	var holstered: bool = _climb_weapon_holstered or weapon_mode == WeaponMode.UNARMED
 	var show_grenade: bool = (weapon_mode == WeaponMode.GRENADE) and not holstered
-	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered
+	var use_saber: bool = (weapon_mode == WeaponMode.LIGHTSABER) and has_force_access() and not holstered and not _saber_thrown_out
 	var show_blaster: bool = ((weapon_mode == WeaponMode.BLASTER) or (weapon_mode != WeaponMode.UNARMED and not show_grenade and not has_force_access())) and not holstered
 	var show_custom_saber: bool = use_saber and _custom_weapon_kind == "lightsaber" and (_custom_weapon_mesh != null or _custom_weapon_root_3p != null)
 	var show_custom_blaster: bool = show_blaster and _custom_weapon_kind == "blaster" and (_custom_weapon_mesh != null or _custom_weapon_root_3p != null)
@@ -1501,6 +1541,8 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 		fp_rig.play_deflect(deflect_dir)
 	if saber_3p != null:
 		saber_3p.trigger_deflect_flash(hit_pos, is_perfect)
+	if stats != null:
+		stats.record_force_trial("bolts_deflected", 1)
 	if is_perfect:
 		stamina = minf(max_stamina, stamina + 12.0)
 		grant_force_xp(25)
@@ -1605,6 +1647,8 @@ func trigger_force_push() -> void:
 			hc.take_damage(push_dmg, false, target.global_position + Vector3(0, 1.1, 0), "force_push")
 			GameEvents.player_damaged_target.emit(target, int(round(push_dmg)))
 	if hit_any:
+		if stats != null:
+			stats.record_force_trial("push_hits", 1)
 		grant_force_xp(18)
 
 	# Quick Force ripple visual ring
@@ -1725,7 +1769,7 @@ func try_throw_grenade() -> bool:
 	if is_downed or studio_open or _grenade_cd > 0.0:
 		return false
 	if grenade_count <= 0:
-		GameEvents.toast_message.emit("No grenades — recharging or craft in Studio [B]")
+		GameEvents.toast_message.emit("No grenades — resupply at the Munitions Quartermaster or craft at a Workbench")
 		return false
 	var scene_root: Node = (get_tree().current_scene if get_tree().current_scene != null else get_tree().root) if get_tree() != null else null
 	if scene_root == null:
@@ -1748,13 +1792,43 @@ func grant_force_xp(amount: int) -> void:
 	if amount <= 0 or stats == null:
 		return
 	stats.force_xp += amount
-	var mres: Dictionary = ForceTraining.add_mastery(stats, float(amount) * 0.55)
+	var mres: Dictionary = ForceTraining.add_mastery(stats, float(amount) * 0.55, true)
 	if bool(mres.get("ok", false)):
 		var unlocked: Array = mres.get("newly_unlocked", [])
 		if not unlocked.is_empty():
 			GameEvents.force_rank_changed.emit(stats.force_rank, ForceTraining.get_rank_title(stats.force_mastery))
 			GameEvents.toast_message.emit("Force Unlocked: %s!" % ", ".join(unlocked))
 	commit_hero_progress()
+
+
+func apply_food_buff(kind: String) -> void:
+	match kind:
+		"jerky":
+			_stamina_buff_timer = 180.0
+			stamina = max_stamina
+		"milk":
+			_hp_regen_buff_timer = 45.0
+		"bacta":
+			if health != null:
+				health.reset()
+
+
+func refill_grenades(kind: String, pack_qty: int) -> int:
+	var g_presets: Dictionary = {
+		"thermal": {"name": "Thermal Detonator", "kind": "thermal", "damage": 76.0, "radius": 8.5, "fuse": 1.8, "impact_fuse": false},
+		"ion_emp": {"name": "Ion EMP Grenade", "kind": "ion_emp", "damage": 58.0, "radius": 9.5, "fuse": 1.6, "impact_fuse": false},
+		"cryo": {"name": "Cryo Concussion Charge", "kind": "cryo", "damage": 50.0, "radius": 10.0, "fuse": 1.7, "impact_fuse": false},
+	}
+	if g_presets.has(kind) and (equipped_grenade.is_empty() or str(equipped_grenade.get("kind", "")) != kind):
+		equipped_grenade = (g_presets[kind] as Dictionary).duplicate(true)
+	grenade_count = clampi(grenade_count + maxi(1, pack_qty), 0, max_grenades)
+	if stats != null:
+		stats.equipped_grenade = equipped_grenade.duplicate(true)
+		stats.grenade_count = grenade_count
+	commit_hero_progress()
+	_sync_weapon_visibility()
+	_emit_ui_state(true)
+	return grenade_count
 
 
 func try_saber_throw() -> bool:
@@ -1765,33 +1839,51 @@ func try_saber_throw() -> bool:
 	if not bool(fspec["saber_throw"]):
 		GameEvents.toast_message.emit("Train Force Mastery to 650 (Hero Lvl 6) for Saber Throw")
 		return false
-	if _saber_throw_cooldown > 0.0 or stamina < 22.0 or weapon_mode != WeaponMode.LIGHTSABER:
+	if _saber_throw_cooldown > 0.0 or _saber_thrown_out or stamina < 22.0 or weapon_mode != WeaponMode.LIGHTSABER:
 		return false
 	_saber_throw_cooldown = 1.6
+	_saber_thrown_out = true
 	spend_stamina(22.0)
 	AudioDirector.play_sfx("saber_swing_heavy", -1.0, 0.04, 1.2)
 	var origin: Vector3 = global_position + Vector3(0.0, 1.25, 0.0)
 	var fwd: Vector3 = (get_aim_point(24.0) - origin).normalized()
-	var end_p: Vector3 = origin + fwd * 18.0
+	var max_dist: float = 18.0
+	# Stop at walls so saber throw never passes through solid geometry!
+	var space := get_world_3d().direct_space_state
+	var wq := PhysicsRayQueryParameters3D.create(origin, origin + fwd * max_dist)
+	wq.collision_mask = (1 << 0) | (1 << 6)
+	wq.exclude = [get_rid()]
+	var whit: Dictionary = space.intersect_ray(wq)
+	var actual_dist: float = max_dist
+	if not whit.is_empty():
+		actual_dist = maxf(0.8, origin.distance_to(whit["position"]) - 0.35)
+	var end_p: Vector3 = origin + fwd * actual_dist
+
+	# Hide lightsaber in player's hand while thrown
+	if saber_3p != null:
+		saber_3p.visible = false
+	if fp_rig != null:
+		fp_rig.set_weapon_mode(int(WeaponMode.UNARMED))
+
+	# Use the real spinning Lightsaber model instead of a flat disc
 	var bcol: Color = saber_3p.blade_color if saber_3p != null else Color(0.22, 0.78, 1.0)
-	var disc := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.95
-	cyl.bottom_radius = 0.95
-	cyl.height = 0.08
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(bcol.r, bcol.g, bcol.b, 0.85)
-	cyl.material = mat
-	disc.mesh = cyl
+	var thrown := Lightsaber.new()
+	thrown.blade_color = bcol
+	thrown.set_owner_body(self)
 	var parent_n: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
-	parent_n.add_child(disc)
-	disc.global_position = origin
-	var tw := disc.create_tween()
+	parent_n.add_child(thrown)
+	thrown.global_position = origin
+	thrown.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	thrown.set_ignited(true, true)
+
+	var out_dur: float = clampf(actual_dist / 42.0, 0.14, 0.36)
+	var ret_dur: float = clampf(actual_dist / 45.0, 0.14, 0.34)
+	var tw := thrown.create_tween()
 	var throw_dmg: float = 58.0 * _melee_mult
-	tw.tween_property(disc, "global_position", end_p, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_callback(func() -> void:
+	tw.set_parallel(true)
+	tw.tween_property(thrown, "global_position", end_p, out_dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(thrown, "rotation_degrees:y", 1080.0, out_dur).from(0.0)
+	tw.chain().tween_callback(func() -> void:
 		if not is_instance_valid(self) or not is_inside_tree() or get_tree() == null:
 			return
 		for node in get_tree().get_nodes_in_group("force_pushable"):
@@ -1800,13 +1892,22 @@ func try_saber_throw() -> bool:
 				continue
 			var rel: Vector3 = t.global_position + Vector3(0, 1.1, 0) - origin
 			var proj: float = rel.dot(fwd)
-			if proj >= 0.0 and proj <= 18.5 and (rel - fwd * proj).length() <= 2.4:
+			if proj >= 0.0 and proj <= actual_dist + 0.8 and (rel - fwd * proj).length() <= 2.4:
 				var hc := t.get_node_or_null("HealthComponent") as HealthComponent
 				if hc != null:
 					hc.take_damage(throw_dmg, true, t.global_position + Vector3(0, 1.2, 0), "saber_throw")
 					GameEvents.player_damaged_target.emit(t, int(round(throw_dmg))))
-	tw.tween_property(disc, "global_position", origin, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(disc.queue_free)
+	tw.chain().set_parallel(true)
+	tw.tween_property(thrown, "global_position", origin, ret_dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(thrown, "rotation_degrees:y", 2160.0, ret_dur)
+	tw.chain().tween_callback(func() -> void:
+		if is_instance_valid(thrown):
+			thrown.queue_free()
+		if is_instance_valid(self):
+			_saber_thrown_out = false
+			if fp_rig != null:
+				fp_rig.set_weapon_mode(int(weapon_mode))
+			_sync_weapon_visibility())
 	return true
 
 
@@ -1823,14 +1924,15 @@ func try_grapple() -> bool:
 	var origin: Vector3 = cam.global_position if cam != null else global_position + Vector3(0, 1.5, 0)
 	var dir: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * GRAPPLE_RANGE)
+	var g_range: float = GRAPPLE_RANGE + _custom_grapple_reach_bonus
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * g_range)
 	q.collision_mask = (1 << 0) | (1 << 6)
 	q.exclude = [get_rid()]
 	var hit: Dictionary = space.intersect_ray(q)
 	if hit.is_empty():
 		# Slight upward aim-assist ray makes catching ledges & roof lips much smoother!
 		var up_dir: Vector3 = (dir + Vector3(0.0, 0.14, 0.0)).normalized()
-		var q2 := PhysicsRayQueryParameters3D.create(origin, origin + up_dir * GRAPPLE_RANGE)
+		var q2 := PhysicsRayQueryParameters3D.create(origin, origin + up_dir * g_range)
 		q2.collision_mask = (1 << 0) | (1 << 6)
 		q2.exclude = [get_rid()]
 		hit = space.intersect_ray(q2)
@@ -1839,7 +1941,7 @@ func try_grapple() -> bool:
 	_grapple_point = hit["position"]
 	is_grappling = true
 	_grapple_timer = GRAPPLE_MAX_DURATION
-	_grapple_cooldown = GRAPPLE_COOLDOWN
+	_grapple_cooldown = GRAPPLE_COOLDOWN * _custom_grapple_cd_mult
 	_grapple_launch_t = 0.0
 	_grapple_latched = false
 	spend_stamina(GRAPPLE_STAMINA_COST)
@@ -1945,12 +2047,12 @@ func _physics_process(delta: float) -> void:
 		_saber_throw_cooldown = maxf(0.0, _saber_throw_cooldown - delta)
 	if _grenade_cd > 0.0:
 		_grenade_cd = maxf(0.0, _grenade_cd - delta)
-	if grenade_count < 3:
-		_grenade_regen_t += delta
-		if _grenade_regen_t >= 25.0:
-			_grenade_regen_t = 0.0
-			grenade_count += 1
-			_emit_ui_state(true)
+	if _stamina_buff_timer > 0.0:
+		_stamina_buff_timer = maxf(0.0, _stamina_buff_timer - delta)
+	if _hp_regen_buff_timer > 0.0:
+		_hp_regen_buff_timer = maxf(0.0, _hp_regen_buff_timer - delta)
+		if health != null and not is_downed and health.hp < health.max_hp:
+			health.heal(4.0 * delta)
 	if _double_jump_hint_cd > 0.0:
 		_double_jump_hint_cd = maxf(0.0, _double_jump_hint_cd - delta)
 	if _tk_hint_cd > 0.0:
@@ -2180,7 +2282,8 @@ func _physics_process(delta: float) -> void:
 	if is_sprinting:
 		spend_stamina(18.0 * delta)
 	elif not is_rolling and not is_sliding and not is_climbing and not is_blocking and _stamina_regen_delay <= 0.0:
-		stamina = minf(max_stamina, stamina + stamina_regen_rate * delta)
+		var s_regen_mult: float = 1.15 if _stamina_buff_timer > 0.0 else 1.0
+		stamina = minf(max_stamina, stamina + stamina_regen_rate * s_regen_mult * delta)
 
 	if _gravity_ship == null:
 		_try_stair_step_up(delta)
@@ -2232,10 +2335,8 @@ func _on_blueprint_equipped(_cat: String, bp_dict: Dictionary, _stats: Dictionar
 func _set_head_accessories_visible(vis: bool) -> void:
 	if model_root == null:
 		return
-	for ch in model_root.find_children("*", "Node3D", true, false):
-		var nm: String = ch.name.to_lower()
-		if nm.contains("hair") or nm.contains("horn") or nm.contains("lekku"):
-			(ch as Node3D).visible = vis
+	var app_raw: Variant = stats.appearance if stats != null else null
+	HeroAppearance.set_helmet_hair_hidden(model_root, not vis, app_raw)
 
 
 func _attach_modular_helmet_3d(tid: String, parts: Dictionary) -> void:
@@ -2340,10 +2441,12 @@ func _apply_blaster_record(rec: Dictionary) -> void:
 		equip_custom_blueprint(rec["bp_dict"], false)
 
 
-func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionary, target_slot: String = "", stash_old: bool = true) -> void:
+func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionary, target_slot: String = "", stash_old: bool = true, source_meta: Dictionary = {}) -> void:
 	var tid: String = str(loadout.get("template_id", ""))
 	var parts_d: Dictionary = loadout.get("parts", {})
-	if stats != null and tid != "":
+	var is_loaner: bool = bool(source_meta.get("loaner", false))
+	var owner_hid: String = str(source_meta.get("owner_hero_id", ""))
+	if stats != null and tid != "" and not is_loaner:
 		stats.modular_template_configs["%s:%s" % [cat, tid]] = parts_d.duplicate(true)
 		stats.modular_loadouts[cat] = loadout.duplicate(true)
 	match cat:
@@ -2358,13 +2461,18 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 					var prev_w: Dictionary = stats.equipped_gear.get(eq_slot, {})
 					if not prev_w.is_empty():
 						stats.gear_inventory.append(prev_w.duplicate(true))
-				stats.equipped_gear[eq_slot] = {
+				var new_w := {
 					"item_id": "mod_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)],
 					"name": str(loadout.get("name", "Custom Weapon")),
 					"category": "weapon",
 					"modular_loadout": loadout.duplicate(true),
 					"stats_summary": "%.0f DPS · %.0f m/s" % [float(sd.get("dps", 28.0)), maxf(38.0, float(sd.get("bolt_speed", 46.0)))],
 				}
+				if is_loaner:
+					new_w["loaner"] = true
+				if owner_hid != "":
+					new_w["owner_hero_id"] = owner_hid
+				stats.equipped_gear[eq_slot] = new_w
 				if eq_slot == "weapon_2":
 					active_blaster_slot = 1
 					stats.active_blaster_slot = 1
@@ -2395,17 +2503,25 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 			if stats != null:
 				stats.equipped_grenade = equipped_grenade.duplicate(true)
 				stats.grenade_count = grenade_count
-				stats.equipped_gear["grenade"] = {
+				var g_rec := {
 					"item_id": "mod_grd_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)],
 					"name": str(equipped_grenade["name"]),
 					"category": "grenade",
 					"modular_loadout": loadout.duplicate(true),
 					"stats_summary": "%.0f dmg · %.1fm" % [float(equipped_grenade["damage"]), float(equipped_grenade["radius"])],
 				}
+				if is_loaner:
+					g_rec["loaner"] = true
+				if owner_hid != "":
+					g_rec["owner_hero_id"] = owner_hid
+				stats.equipped_gear["grenade"] = g_rec
 				GameEvents.inventory_changed.emit()
 			commit_hero_progress()
 			_emit_ui_state(true)
 			GameEvents.toast_message.emit("Built & equipped %s x%d [Press 6]" % [str(equipped_grenade["name"]), grenade_count])
+		"special":
+			_custom_grapple_reach_bonus = maxf(0.0, float(sd.get("reach_bonus", 0.0)))
+			_custom_grapple_cd_mult = clampf(float(sd.get("cooldown_mult", 1.0)), 0.3, 1.0)
 		"helmet":
 			equipped_hud_chips = sd.get("hud_chips", PackedStringArray())
 			_attach_modular_helmet_3d(tid if tid != "" else "scout_visor", parts_d)
@@ -2414,13 +2530,18 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 					var prev_h: Dictionary = stats.equipped_gear.get("helmet", {})
 					if not prev_h.is_empty():
 						stats.gear_inventory.append(prev_h.duplicate(true))
-				stats.equipped_gear["helmet"] = {
+				var h_rec := {
 					"item_id": "mod_hlm_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)],
 					"name": str(loadout.get("name", "Helmet")),
 					"category": "helmet",
 					"modular_loadout": loadout.duplicate(true),
 					"stats_summary": _summarize_gear_stats("helmet", sd),
 				}
+				if is_loaner:
+					h_rec["loaner"] = true
+				if owner_hid != "":
+					h_rec["owner_hero_id"] = owner_hid
+				stats.equipped_gear["helmet"] = h_rec
 				GameEvents.inventory_changed.emit()
 			commit_hero_progress()
 			GameEvents.helmet_hud_chips_changed.emit(equipped_hud_chips)
@@ -2435,13 +2556,18 @@ func _on_modular_loadout_applied(cat: String, loadout: Dictionary, sd: Dictionar
 				var prev_a: Dictionary = stats.equipped_gear.get("armor", {})
 				if not prev_a.is_empty():
 					stats.gear_inventory.append(prev_a.duplicate(true))
-			stats.equipped_gear["armor"] = {
+			var a_rec := {
 				"item_id": "mod_arm_%d_%d" % [int(Time.get_unix_time_from_system()), randi_range(100, 999)],
 				"name": str(loadout.get("name", "Armor")),
 				"category": "armor",
 				"modular_loadout": loadout.duplicate(true),
 				"stats_summary": _summarize_gear_stats("armor", sd),
 			}
+			if is_loaner:
+				a_rec["loaner"] = true
+			if owner_hid != "":
+				a_rec["owner_hero_id"] = owner_hid
+			stats.equipped_gear["armor"] = a_rec
 			_refresh_derived_stats(false)
 			GameEvents.inventory_changed.emit()
 			commit_hero_progress()
@@ -2466,6 +2592,9 @@ func _summarize_gear_stats(cat: String, sd: Dictionary) -> String:
 			parts.append("%.0f DPS" % float(sd.get("dps", 0.0)))
 			for wm in (sd.get("weapon_mods", PackedStringArray()) as PackedStringArray):
 				parts.append(str(wm).capitalize())
+		"special":
+			_custom_grapple_reach_bonus = maxf(0.0, float(sd.get("reach_bonus", 0.0)))
+			_custom_grapple_cd_mult = clampf(float(sd.get("cooldown_mult", 1.0)), 0.3, 1.0)
 		"helmet":
 			for ch in (sd.get("hud_chips", PackedStringArray()) as PackedStringArray):
 				parts.append(str(ch).replace("_", " ").capitalize())
@@ -2494,6 +2623,46 @@ func equip_inventory_item(item_id: String) -> bool:
 	return equip_inventory_item_to_slot(item_id, "")
 
 
+func pickup_world_item(item_data: Dictionary) -> Dictionary:
+	if item_data.is_empty():
+		return {}
+	var copy: Dictionary = item_data.duplicate(true)
+	var owner_id: String = str(copy.get("owner_hero_id", ""))
+	if owner_id != "" and stats != null and stats.hero_id != "" and owner_id != stats.hero_id:
+		copy["loaner"] = true
+	elif owner_id != "" and stats != null and owner_id == stats.hero_id:
+		copy.erase("loaner")
+	add_item_to_inventory(copy)
+	return copy
+
+
+func strip_loaner_gear(reason: String = "") -> int:
+	if stats == null:
+		return 0
+	var removed: int = 0
+	for i in range(stats.gear_inventory.size() - 1, -1, -1):
+		if bool((stats.gear_inventory[i] as Dictionary).get("loaner", false)):
+			stats.gear_inventory.remove_at(i)
+			removed += 1
+	for slot in ["weapon", "weapon_2", "helmet", "armor", "grenade", "special"]:
+		var eq: Variant = stats.equipped_gear.get(slot, {})
+		if eq is Dictionary and bool((eq as Dictionary).get("loaner", false)):
+			var loaner_id: String = str((eq as Dictionary).get("item_id", ""))
+			unequip_gear_slot(slot)
+			for i in range(stats.gear_inventory.size() - 1, -1, -1):
+				var gi: Dictionary = stats.gear_inventory[i]
+				if bool(gi.get("loaner", false)) or (loaner_id != "" and str(gi.get("item_id", "")) == loaner_id):
+					stats.gear_inventory.remove_at(i)
+					removed += 1
+					break
+	if removed > 0:
+		GameEvents.inventory_changed.emit()
+		commit_hero_progress()
+		if reason != "":
+			GameEvents.toast_message.emit("Loaned gear expired (%s)" % reason)
+	return removed
+
+
 func equip_inventory_item_to_slot(item_id: String, target_slot: String = "") -> bool:
 	for i in stats.gear_inventory.size():
 		var rec: Dictionary = stats.gear_inventory[i]
@@ -2503,7 +2672,8 @@ func equip_inventory_item_to_slot(item_id: String, target_slot: String = "") -> 
 				var ml: Dictionary = rec["modular_loadout"]
 				var cat_m: String = str(ml.get("category", "weapon"))
 				var msd: Dictionary = ModularCatalog.compute_loadout_stats(cat_m, str(ml.get("template_id", "")), ml.get("parts", {}), stats.get_attr("int"))
-				_on_modular_loadout_applied(cat_m, ml, msd, target_slot, true)
+				var smeta := {"loaner": bool(rec.get("loaner", false)), "owner_hero_id": str(rec.get("owner_hero_id", ""))}
+				_on_modular_loadout_applied(cat_m, ml, msd, target_slot, true, smeta)
 			else:
 				equip_custom_blueprint(rec.get("bp_dict", {}), true, rec)
 			return true
@@ -2519,6 +2689,9 @@ func unequip_gear_slot(slot: String) -> bool:
 	stats.equipped_gear[slot] = {}
 	stats.gear_inventory.append(old_rec)
 	match slot:
+		"special":
+			_custom_grapple_reach_bonus = 0.0
+			_custom_grapple_cd_mult = 1.0
 		"helmet":
 			if _custom_helmet_mesh != null:
 				_custom_helmet_mesh.queue_free(); _custom_helmet_mesh = null
@@ -2582,6 +2755,8 @@ func drop_gear_item(id_or_slot: String, from_equipped: bool = false) -> bool:
 				break
 	if dropped.is_empty():
 		return false
+	if str(dropped.get("owner_hero_id", "")) == "" and stats != null and stats.hero_id != "":
+		dropped["owner_hero_id"] = stats.hero_id
 	var drop_pos: Vector3 = global_position + (-global_basis.z * 1.65) + Vector3(0.0, 0.35, 0.0)
 	GameEvents.inventory_changed.emit()
 	GameEvents.item_drop_requested.emit(dropped, drop_pos)
@@ -3260,7 +3435,6 @@ func _snap_to_climb_wall() -> void:
 	var target_xz: Vector3 = _climb_wall_pos + _climb_wall_normal * CLIMB_WALL_OFFSET
 	global_position.x = target_xz.x
 	global_position.z = target_xz.z
-	rotation.y = atan2(_climb_wall_normal.x, _climb_wall_normal.z)
 
 
 func _exit_climb(kick_away: bool = false) -> void:
@@ -3280,6 +3454,11 @@ func _exit_climb(kick_away: bool = false) -> void:
 
 func _tick_free_climb(delta: float) -> void:
 	if is_downed or stamina <= 1.0 or _wall_climb_budget <= 0.0:
+		_exit_climb(false)
+		return
+	# Release climb if player turns the camera away from the wall (past ~105 deg)
+	var look_fwd: Vector3 = Vector3(-sin(_yaw), 0.0, -cos(_yaw)).normalized()
+	if look_fwd.dot(-_climb_wall_normal) < -0.25:
 		_exit_climb(false)
 		return
 	var iv: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")

@@ -102,15 +102,22 @@ static func get_vehicle_terminals() -> Array[Dictionary]:
 	]
 
 
+const IGNIS_CAPITAL_DOCK_POS := Vector3(165.0, 0.0, -52.0)
+const IGNIS_CAPITAL_TERM_POS := Vector3(96.0, 0.0, -52.0)
+
+
 static func get_interactive_stations() -> Array[Dictionary]:
 	return [
 		{"id": "sabacc",          "pos": Vector3(-14.0, 0.0, 2.0),    "radius": 3.4, "prompt": "Play Corellian Sabacc (Foundry Hall)"},
-		{"id": "vendor",          "pos": Vector3(-8.8, 0.0, 1.5),     "radius": 3.1, "prompt": "Foundry Alloy & Beskar Stall"},
+		{"id": "vendor",          "pos": Vector3(-8.8, 0.0, 1.5),     "radius": 3.1, "prompt": "Foundry Alloy & Parts Stall"},
+		{"id": "munitions_stall", "pos": Vector3(-4.2, 0.0, 5.2),     "radius": 3.1, "prompt": "Munitions & Grenade Quartermaster"},
 		{"id": "food_stall",      "pos": Vector3(-8.8, 0.0, -4.5),    "radius": 3.1, "prompt": "Smoked Rations Stall"},
+		{"id": "shipyard_broker", "pos": Vector3(13.2, 0.0, 10.5),    "radius": 3.2, "prompt": "Shipyard & Speeder Broker"},
 		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
 		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
 		{"id": "relay",           "pos": Vector3(11.5, 0.0, -14.5),   "radius": 3.0, "prompt": "Slice Imperial Relay (clear Heat)"},
 		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
+		{"id": "capital_terminal","pos": IGNIS_CAPITAL_TERM_POS,      "radius": 4.2, "prompt": "Open Ignis Drydock Terminal (Capital Ships)"},
 	]
 
 
@@ -388,6 +395,21 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 	_solid_box(hub, Vector3(0.85, 1.85, 0.65), Vector3(11.5, 0.92, -14.5), Color(0.18, 0.22, 0.28), 0.6, 0.5)
 	_solid_box(hub, Vector3(0.65, 0.42, 0.08), Vector3(11.5, 1.25, -14.12), Color(0.28, 0.84, 1.0), 0.0, 0.2, 2.4)
 
+	# Ignis Prime Orbital Drydock plateau outside Cinderforge Citadel (mirrors Mos Vespera Badlands Drydock!)
+	var idock := Node3D.new()
+	idock.name = "IgnisCapitalFleetDock"
+	idock.set_meta("no_curve", true)
+	idock.position = IGNIS_CAPITAL_DOCK_POS
+	hub.add_child(idock)
+	_solid_box(idock, Vector3(180.0, 1.8, 120.0), Vector3(0.0, -0.9, 0.0), Color(0.22, 0.21, 0.23), 0.62, 0.58)
+	_solid_box(idock, Vector3(1.2, 1.85, 0.75), Vector3(-69.0, 0.92, 0.0), Color(0.18, 0.20, 0.24), 0.65, 0.48)
+	_solid_box(idock, Vector3(0.12, 0.50, 0.78), Vector3(-69.62, 1.28, 0.0), Color(0.28, 0.88, 1.0), 0.0, 0.2, 3.0)
+	idock.set_meta("terminal_world_pos", IGNIS_CAPITAL_TERM_POS)
+	for gx in [-76.0, 76.0]:
+		for gz in [-50.0, 50.0]:
+			_solid_box(idock, Vector3(3.0, 18.0, 3.0), Vector3(gx, 9.0, gz), Color(0.18, 0.17, 0.20), 0.68, 0.52)
+			_solid_box(idock, Vector3(2.0, 0.6, 2.0), Vector3(gx, 18.2, gz), Color(1.0, 0.48, 0.14), 0.0, 0.3, 2.6)
+
 	# 6. Dramatic Flanking Basalt Cliff Ring + Dedicated Molten Lava Canal under Bridge + Recessed Lava Waterfalls!
 	var lava_sh_hub := load("res://assets/shaders/lava_river.gdshader") as Shader
 	var lmat_hub: ShaderMaterial = null
@@ -554,6 +576,7 @@ static func _build_outer_regions(root: Node3D, wrap_entries: Array[Dictionary]) 
 	var cs_reg := _make_region(root, "Region_caldera_spire", cs_xz, wrap_entries)
 	var shrine := ForceShrine.new()
 	shrine.shrine_name = "Caldera Crucible Shrine"
+	shrine.planet_id = "ignis"
 	shrine.position = Vector3(0.0, cs_y + 0.1, 0.0)
 	cs_reg.add_child(shrine)
 	for a in 4:

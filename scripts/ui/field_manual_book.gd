@@ -15,42 +15,66 @@ const INK_RULE := Color(0.45, 0.31, 0.17, 0.42)
 
 const SPREADS: Array[Dictionary] = [
 	{
-		"tab": "I. Movement",
+		"tab": "I. Move",
 		"title": "Chapter I · Movement & Traversal",
-		"body": "Move across settlements and frontier canyons with W A S D. Hold Shift to sprint, and press Space to jump, double jump (with Force Mastery), or fly with an equipped jetpack.\n\nPress C to slide-evade with brief dodge frames, and hold Ctrl to crouch quietly behind cover. Walk into low steps or boarding ramps to step up automatically.\n\nWhile jumping against a wall, hold W and Space to climb and mantle over ledges. Press G to launch your grappling hook onto roofs and mesas, and press V anytime to switch between first-person and third-person view.",
-		"tips": "WASD Move  ·  Shift Sprint  ·  Space Jump/Jetpack\nC Slide  ·  Ctrl Crouch  ·  G Grapple  ·  V Camera",
+		"body": "Move across settlements and frontier canyons with {move_forward} {move_left} {move_back} {move_right}. Hold {sprint} to sprint, and press {jump} to jump, double jump (with Force Mastery), or fly with an equipped jetpack.\n\nPress {slide} to slide-evade with brief dodge frames, and hold {crouch} to crouch quietly behind cover. Walk into low steps or boarding ramps to step up automatically.\n\nWhile jumping against a wall, hold {move_forward} and {jump} to climb and mantle over ledges. Press {grapple} to launch your grappling hook onto roofs and mesas, and press {camera_toggle} anytime to switch between first-person and third-person view.",
+		"tips": "{move_forward}{move_left}{move_back}{move_right} Move  ·  {sprint} Sprint  ·  {jump} Jump/Jetpack\n{slide} Slide  ·  {crouch} Crouch  ·  {grapple} Grapple  ·  {camera_toggle} Camera",
 		"image": "res://assets/textures/ui/loading/slide_kessara_vista.jpg",
 		"caption": "Mos Vespera overlooking the Kessara canyon rim at twilight.",
 	},
 	{
 		"tab": "II. Combat",
-		"title": "Chapter II · Combat & The Force",
-		"body": "Press 1 for your Lightsaber (Force-sensitive heroes only), 2 for your Blaster (press 2 again to swap between Primary and Secondary Blaster!), 3 to holster, and 6 to equip Grenades. Hold U or Q to open the radial Weapon Wheel.\n\nLeft-click swings a three-hit saber combo, fires blasters, throws equipped grenades, or hurls Force-lifted objects. Right-click blocks with a blade, aims down sights with blasters, or displays the parabolic aiming arc for grenades. Scoped rifles adjust zoom with the mouse wheel.\n\nPress R to ignite or stow your blade, F for Force Push, J for Saber Throw, hold 4 for Telekinesis, and hold Y to toggle installed Helmet abilities.",
-		"tips": "1/2/3/6 Weapons  ·  Hold U/Q Wheel  ·  LMB Strike/Fire/Throw\nRMB Block/ADS/Aim Arc  ·  F Push  ·  Hold 4 Lift",
+		"title": "Chapter II · Combat, Dual Blasters & Grenades",
+		"body": "Press {weapon_saber} for your Lightsaber (Force-sensitive heroes only), {weapon_blaster} for your Primary Blaster, {weapon_unarmed} for your Secondary Blaster, and {throw_grenade} to equip Grenades. Hold {weapon_wheel} or {weapon_swap} to open the radial Weapon Wheel.\n\n{attack_primary} swings a three-hit saber combo, fires blasters, throws equipped grenades, or hurls Force-lifted objects. {block_deflect} blocks with a blade (timed blocks deflect bolts), aims down sights with blasters, or shows the parabolic landing arc for grenades.\n\nScoped rifles zoom in and out with the mouse wheel. Press {saber_ignite} to ignite or stow your blade, and hold {helmet_wheel} to open the Helmet Ability Wheel for X-Ray tracking and rangefinder chips.",
+		"tips": "{weapon_saber}/{weapon_blaster}/{weapon_unarmed}/{throw_grenade} Weapons  ·  Hold {weapon_wheel}/{weapon_swap} Wheel\n{attack_primary} Attack/Throw  ·  {block_deflect} Block/ADS/Arc  ·  Hold {helmet_wheel} Helmet Wheel",
+		"image": "res://assets/textures/ui/loading/slide_kessara_vista.jpg",
+		"caption": "Keep both a heavy sidearm and a scoped rifle ready for the frontier.",
+	},
+	{
+		"tab": "III. Force",
+		"title": "Chapter III · Training The Force",
+		"body": "Only heroes with Force sensitivity (such as Force Exile or characters with Force 4+ / Force Rank 1+) can wield a Lightsaber and channel the Force. Force mastery grows continuously as you practice.\n\nWHERE TO TRAIN: Visit glowing Force Shrines to meditate and accelerate training. You can find Force Shrines on Kessara outside Mos Vespera, near Cinderforge Citadel on Ignis Prime, and inside the ancient Sylvan Sanctuary on Virelia (the strongest shrine).\n\nHOW TO TRAIN: Press {force_push} for Force Push, {saber_throw} for Saber Throw, and hold {force_telekinesis} to lift and hurl props or enemies with Telekinesis. Using Force powers, meditating at shrines, and landing deflections raises your Force Mastery bar, unlocking higher Force Ranks, stronger pushes, and double/triple jumps.",
+		"tips": "{interact} at Force Shrine: Meditate  ·  {force_push} Force Push\n{saber_throw} Saber Throw  ·  Hold {force_telekinesis} Telekinesis  ·  Virelia has the richest shrine",
 		"image": "res://assets/textures/ui/loading/slide_virelia_vista.jpg",
 		"caption": "Virelia's emerald sanctuary shelters ancient Force shrines.",
 	},
 	{
-		"tab": "III. Flight",
-		"title": "Chapter III · Vehicles & Starships",
-		"body": "Walk near any glowing yellow-orange object and press E to interact, board a starship, deploy a capital vessel, or mount a town speeder. Press F to exit back to foot or onto a ship's interior deck.\n\nIn starships, hold W for gas and S to brake. Steer with the mouse, use A and D for yaw, Shift to boost, and G for landing gear. Press X in an X-Wing to open or close S-foils. Use F1–F4 to route power to Weapons, Engines, Shields, or Balanced.\n\nClimb steeply past 980m to enter orbit and travel between Kessara, Ignis Prime, and Virelia. You can draw weapons and fire while riding speeders.",
-		"tips": "E Board/Interact  ·  F Exit  ·  W/S Gas/Brake\nG Gear  ·  X X-Wing S-Foils  ·  F1–F4 Power",
-		"image": "res://assets/textures/ui/loading/slide_ignis_citadel.jpg",
-		"caption": "Cinderforge Citadel on Ignis Prime and its orbital drydock.",
-	},
-	{
-		"tab": "IV. Outfitter",
-		"title": "Chapter IV · Outfitter Studio",
-		"body": "Press B or visit any fabrication workbench to open the 3D Outfitter Studio. Customize blasters, lightsaber hilts, grenades, helmets with active HUD chips, armor gadgets, speeders, and starships. Hover any modifier to inspect its exact stats and effects.\n\nClicking Build & Equip crafts gear and moves your previous item safely into your backpack (you can even equip two blasters!). Ship and vehicle upgrades only cost materials once — click Save and every future spawn keeps your upgrades.\n\nPress Tab to spend attribute points, swap between Primary & Secondary Blaster, or drop items for co-op allies.",
-		"tips": "B Outfitter Studio  ·  Tab Hero & Gear  ·  E Workbench\n5 Materials: Durasteel · Circuits · Tibanna · Beskar · Kyber",
+		"tab": "IV. Loot",
+		"title": "Chapter IV · Materials & Credits",
+		"body": "There are 5 crafting materials used in the Outfitter Studio:\n• Durasteel — Scrap piles, ore veins, supply crates, and bandit salvage.\n• Circuits — Salvage crates, relay stations, and defeated tech enemies.\n• Tibanna — Fuel canisters, desert/refinery nodes, and starport trade.\n• Beskar — Rare armored veins, especially on Ignis Prime, and high-tier bounties.\n• Kyber — Rare crystal formations near Force Shrines and Virelia's sanctuary.\n\nHOW TO EARN CREDITS: Take contracts from Bounty Boards in town, defeat raiders in the wilds, loot crates (which respawn slowly over time), sell spare gear at vendors, or try your luck at the Cantina Sabacc table.",
+		"tips": "{interact} Harvest Nodes / Open Crates  ·  Bounty Boards for Big Payouts\nKessara: Common Scrap  ·  Ignis: Beskar/Ore  ·  Virelia: Kyber",
 		"image": "res://assets/textures/ui/loading/slide_ignis_volcanic.png",
 		"caption": "Volcanic ore veins feed Ignis Prime's master smiths.",
 	},
 	{
-		"tab": "V. Maps",
-		"title": "Chapter V · Wild Space Atlas",
-		"body": "Press M on any planet to open the hand-drawn parchment map and click anywhere to place a temporary waypoint beacon. Press M in orbit to open the Galaxy Astrogation Map and jump via hyperspace.\n\nChoose Co-op Holonet on the title screen to sign in, host a private room, and share your invite code (such as WLD-482) with friends. Teammates appear on the map, share loot, crew turrets together, and revive downed allies by holding E.\n\nSelect a world on the right page to inspect its cartographer's chart.",
-		"tips": "M Planet / Galaxy Map  ·  Right-Click Waypoint Pin\nCo-op: Host room & share invite code (up to 8 players)",
+		"tab": "V. Studio",
+		"title": "Chapter V · Outfitter Studio & Gear",
+		"body": "Visit any physical Fabrication Workbench (in town plazas or onboard walkable starships) and press {interact} to open the 3D Outfitter Studio. Customize blasters, lightsaber hilts, grenades, helmets with active HUD chips, armor gadgets (including Jetpacks — your hero only has a jetpack when your armor has the Jetpack modifier!), speeders, and starships.\n\nHover any modifier on the right to read its exact stats and effects. Clicking Build & Equip crafts gear and moves your previous equipped item safely into your backpack (you can carry two blasters in slots #1 and #2!).\n\nShip and vehicle upgrades are PAY-ONCE: click Save and every future spawn keeps those upgrades for free. Press {character_sheet} to spend attribute points, swap equipped gear, or drop items for co-op friends.",
+		"tips": "{interact} at Fabrication Workbench: Outfitter Studio  ·  {character_sheet} Hero & Gear\nBuild & Equip (Gear)  ·  Save (Ships/Vehicles, Pay-Once)",
+		"image": "res://assets/textures/ui/loading/slide_ignis_volcanic.png",
+		"caption": "Craft and tune every weapon, armor rig, and starship in 3D.",
+	},
+	{
+		"tab": "VI. Flight",
+		"title": "Chapter VI · Vehicles & Starships",
+		"body": "Walk near any small starfighter, speeder, or terminal and press {interact} to board or deploy. Small ships like X-Wings and TIE Fighters highlight completely when interactable; press {force_push} to exit back to foot (or onto a big ship's interior deck).\n\nIn starships, hold {move_forward} for gas and {move_back} to brake. Steer with the mouse, use {move_left}/{move_right} for yaw, {sprint} to boost, and {grapple} for landing gear. Press {gadget_pulse} in an X-Wing to open or close S-foils. Use {power_wep}–{power_bal} to route power to Weapons, Engines, Shields, or Balanced.\n\nClimb steeply past 980m to enter orbit and travel between Kessara, Ignis Prime, and Virelia. You can draw weapons, aim up and down, and fire while riding speeders.",
+		"tips": "{interact} Board/Interact  ·  {force_push} Exit  ·  {move_forward}/{move_back} Gas/Brake  ·  {sprint} Boost\n{grapple} Gear  ·  {gadget_pulse} X-Wing S-Foils  ·  {power_wep}–{power_bal} Power Routing",
+		"image": "res://assets/textures/ui/loading/slide_ignis_citadel.jpg",
+		"caption": "Cinderforge Citadel on Ignis Prime and its orbital drydock.",
+	},
+	{
+		"tab": "VII. Worlds",
+		"title": "Chapter VII · Wild Space Worlds",
+		"body": "KESSARA (Mos Vespera) — A sunlit canyon desert settlement with a cantina, Sabacc hall, bounty board, market stalls, shipyard pad, Badlands drydock, and your Exile Quarters. A safe starting town with no hostiles inside the walls.\n\nIGNIS PRIME (Cinderforge Citadel) — A volcanic forge world of basalt spires, lava rivers, slag harbors, and ashfall refineries. Rich in Durasteel, Tibanna, and Beskar ore.\n\nVIRELIA (Sylvan Sanctuary) — A misty emerald world of terraced villages, ancient temples, and strong Force Shrines. Best place to meditate for Force Mastery and hunt rare Kyber crystals.",
+		"tips": "Climb past 980m to reach Orbit  ·  Press {galaxy_map} in Orbit to Jump\nUse Mouse Wheel or Left/Right Arrows to flip pages",
+		"image": "res://assets/textures/ui/loading/slide_kessara_vista.jpg",
+		"caption": "Three distinct worlds orbiting the Kessara frontier sector.",
+	},
+	{
+		"tab": "VIII. Atlas",
+		"title": "Chapter VIII · Maps & Co-op Holonet",
+		"body": "Press {galaxy_map} on any planet to open the hand-drawn parchment map and right-click anywhere to place a temporary waypoint beacon. Press {galaxy_map} in orbit to open the Galaxy Astrogation Map and jump via hyperspace.\n\nChoose Co-op Holonet on the title screen to sign in, host a private room, and share your invite code (such as WLD-482) with friends. Teammates appear on the map, share loot, see Force-moved objects in sync, crew capital ship turrets together, and revive downed allies by holding {interact}.\n\nSelect a world on the right page to inspect its cartographer's chart.",
+		"tips": "{galaxy_map} Planet / Galaxy Map  ·  Right-Click Waypoint Pin\nCo-op: Host room & share invite code (up to 8 players)",
 		"is_map_spread": true,
 	},
 ]
@@ -85,6 +109,12 @@ func _ready() -> void:
 	theme = FrontierTheme.build_global_theme()
 	_build_ui()
 	set_spread(0, false)
+	if GameSettings != null and not GameSettings.keybindings_changed.is_connected(_on_keybindings_changed):
+		GameSettings.keybindings_changed.connect(_on_keybindings_changed)
+
+
+func _on_keybindings_changed() -> void:
+	set_spread(_spread_idx, false)
 
 
 func get_spread_index() -> int:
@@ -95,8 +125,8 @@ func set_spread(idx: int, animate: bool = true) -> void:
 	_spread_idx = clampi(idx, 0, SPREADS.size() - 1)
 	var sp: Dictionary = SPREADS[_spread_idx]
 	_left_title.text = str(sp["title"])
-	_left_body.text = str(sp["body"])
-	_left_tips.text = str(sp["tips"])
+	_left_body.text = InputPromptHelper.format_tokens(str(sp["body"]))
+	_left_tips.text = InputPromptHelper.format_tokens(str(sp["tips"]))
 
 	var is_map: bool = bool(sp.get("is_map_spread", false))
 	_map_switch_row.visible = is_map
@@ -161,6 +191,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif kc == KEY_ESCAPE:
 			visible = false
 			closed.emit()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		var bi: int = (event as InputEventMouseButton).button_index
+		if bi == MOUSE_BUTTON_WHEEL_DOWN:
+			next_page()
+			get_viewport().set_input_as_handled()
+		elif bi == MOUSE_BUTTON_WHEEL_UP:
+			prev_page()
 			get_viewport().set_input_as_handled()
 
 

@@ -23,6 +23,8 @@ var _current_ship_id: String = "yt1300"
 var _selected_id: String = "yt1300"
 var _capital_moored_name: String = ""
 var _terminal_mode: String = "standard" # "standard" | "capital"
+var _owned_ships: PackedStringArray = PackedStringArray()
+var _enforce_ownership: bool = false
 var _specs_by_id: Dictionary = {}
 var _row_buttons: Dictionary = {}
 
@@ -206,11 +208,21 @@ func _style_secondary_btn(btn: Button) -> void:
 	btn.add_theme_stylebox_override("pressed", _make_box(Color(0.13, 0.14, 0.15, 1.0), BORDER_STRONG, 8, 12, 1))
 
 
-func open_terminal(current_ship_id: String, capital_moored_name: String = "", terminal_mode: String = "standard") -> void:
+func _is_ship_owned(sid: String) -> bool:
+	if not _enforce_ownership or sid.begins_with("custom:"):
+		return true
+	if GameSettings != null and GameSettings.is_dev_unlock_active():
+		return true
+	return _owned_ships.has(sid)
+
+
+func open_terminal(current_ship_id: String, capital_moored_name: String = "", terminal_mode: String = "standard", owned_ships: PackedStringArray = PackedStringArray(), enforce_ownership: bool = false) -> void:
 	_current_ship_id = current_ship_id
 	_selected_id = current_ship_id
 	_capital_moored_name = capital_moored_name
 	_terminal_mode = terminal_mode
+	_owned_ships = owned_ships
+	_enforce_ownership = enforce_ownership
 	_rebuild_list()
 	if not _specs_by_id.has(_selected_id):
 		_selected_id = "cr90_corvette" if _terminal_mode == "capital" else ("xwing" if _terminal_mode == "hangar" else "yt1300")
@@ -324,15 +336,18 @@ func _add_ship_row(sid: String, spec: Dictionary) -> void:
 
 	var rlbl := Label.new()
 	var is_cap: bool = bool(spec.get("capital_class", false))
+	var is_owned: bool = _is_ship_owned(sid)
 	var tag: String = "%dm" % int(round(float(spec.get("ship_length", 0.0)))) if is_cap else ("Walk" if bool(spec.get("walkable", false)) else "1P")
-	if sid == _current_ship_id:
+	if not is_owned:
+		tag = "Locked"
+	elif sid == _current_ship_id:
 		tag = "Active"
 	rlbl.text = tag
 	rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	rlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	rlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rlbl.add_theme_font_size_override("font_size", 11)
-	rlbl.add_theme_color_override("font_color", ACCENT_AMBER if sid == _current_ship_id or is_cap else TEXT_MUTED)
+	rlbl.add_theme_color_override("font_color", Color(0.92, 0.44, 0.34) if not is_owned else (ACCENT_AMBER if sid == _current_ship_id or is_cap else TEXT_MUTED))
 	hb.add_child(rlbl)
 
 	btn.pressed.connect(func() -> void: _select_ship(sid))
@@ -389,19 +404,25 @@ func _select_ship(sid: String) -> void:
 	_add_stat_row("Turn rate", "%.2f rad/s" % float(spec.get("turn_rate", 1.5)))
 	_add_stat_row("Ordnance", "%d proton torpedoes" % int(spec.get("torpedoes", 4)))
 
-	if is_cap:
-		_deploy_note_lbl.text = "Deploys directly onto the East Capital Drydock apron. Walk aboard up the rear Boarding Ramp"
-	elif _terminal_mode == "hangar":
-		_deploy_note_lbl.text = "Spawns right inside this capital ship's open Hangar Bay — fly out or land back anytime"
+	var is_owned: bool = _is_ship_owned(sid)
+	if not is_owned:
+		_deploy_note_lbl.text = "Earned via high-tier boarding missions — not sold for credits." if is_cap else "Purchase at the Shipyard & Speeder Broker or earn via missions."
+		_deploy_btn.text = "Not Owned"
+		_deploy_btn.disabled = true
 	else:
-		_deploy_note_lbl.text = "Stages directly on Mos Vespera Pad 1"
+		if is_cap:
+			_deploy_note_lbl.text = "Deploys directly onto the Badlands Capital Drydock apron. Walk aboard up the rear Boarding Ramp"
+		elif _terminal_mode == "hangar":
+			_deploy_note_lbl.text = "Spawns right inside this capital ship's open Hangar Bay — fly out or land back anytime"
+		else:
+			_deploy_note_lbl.text = "Stages directly on Mos Vespera Pad 1"
 
-	if sid == _current_ship_id:
-		_deploy_btn.text = "Recall to pad" if not is_cap else "Active capital ship"
-		_deploy_btn.disabled = false
-	else:
-		_deploy_btn.text = "Deploy capital ship" if is_cap else "Deploy to pad"
-		_deploy_btn.disabled = false
+		if sid == _current_ship_id:
+			_deploy_btn.text = "Recall to pad" if not is_cap else "Active capital ship"
+			_deploy_btn.disabled = false
+		else:
+			_deploy_btn.text = "Deploy capital ship" if is_cap else "Deploy to pad"
+			_deploy_btn.disabled = false
 
 
 func _add_stat_bar(label: String, value: float, max_val: float, text_val: String, highlight: bool) -> void:

@@ -12,7 +12,7 @@ enum Role { CITIZEN_PATROL, CANTINA_PATRON, GONK_DROID, ASTROMECH_DROID, RAIDER_
 @export var patrol_offsets: Array[Vector3] = []
 @export var fire_interval: float = 2.6
 @export var aggro_range: float = 24.0
-@export var respawn_delay: float = 90.0
+@export var respawn_delay: float = 180.0
 @export var is_imperial: bool = false
 @export var planet_id: String = "kessara"
 @export var outfit_tint: Color = Color(1.0, 1.0, 1.0, 0.0)
@@ -189,18 +189,22 @@ func _on_died() -> void:
 		var role_tag: String = "imperial" if is_imperial else ("raider" if role == Role.RAIDER_ENEMY else "turret")
 		GameEvents.enemy_defeated.emit(role_tag, planet_id, global_position)
 		var player := get_tree().get_first_node_in_group("player")
+		if _last_damage_source == "force_push" and player != null and player.get("stats") != null:
+			(player.get("stats") as HeroStats).record_force_trial("push_eliminations", 1)
 		if player != null and player.has_method("grant_reward"):
 			if role == Role.RAIDER_ENEMY:
-				var drop := {"durasteel": 2, "tibanna": 1}
+				var drop := {"durasteel": 1}
 				if is_imperial:
 					drop["circuits"] = 1
-				if randf() < (0.50 if is_imperial else 0.35):
+				elif randf() < 0.30:
+					drop["tibanna"] = 1
+				if randf() < (0.25 if is_imperial else 0.15):
 					drop["beskar"] = 1
-				player.call("grant_reward", 90 if is_imperial else 75, 35 if is_imperial else 25, drop, "combat")
-				GameEvents.toast_message.emit(("%s defeated · +90 XP" % display_name) if is_imperial else "Raider defeated · +75 XP · +25 cr")
+				player.call("grant_reward", 70 if is_imperial else 50, 35 if is_imperial else 22, drop, "combat")
+				GameEvents.toast_message.emit(("%s defeated · +70 XP · +35 cr" % display_name) if is_imperial else "Raider defeated · +50 XP · +22 cr")
 			else:
-				player.call("grant_reward", 55, 15, {"durasteel": 1, "circuits": 1}, "combat")
-				GameEvents.toast_message.emit("Turret neutralized · +55 XP · +15 cr")
+				player.call("grant_reward", 35, 12, {"durasteel": 1}, "combat")
+				GameEvents.toast_message.emit("Turret neutralized · +35 XP · +12 cr")
 
 	get_tree().create_timer(respawn_delay).timeout.connect(func() -> void:
 		if is_instance_valid(self):

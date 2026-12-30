@@ -972,7 +972,7 @@ func _place_architecture_and_props() -> void:
 	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(-14.6, 2.48, -14.2), -28.0, "Terrace Resident Locker", "locker", pbr_cb)
 	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(-19.4, 0.0, 14.8), -120.0, "West Quarter Supply Chest", "locker", pbr_cb)
 	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(11.2, 0.0, -10.8), 75.0, "East Quarter Locker", "locker", pbr_cb)
-	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(11.0, 0.0, -1.5), 96.0, "Merchant Quarters Chest", "locker", pbr_cb)
+	EnterableHouseBuilder.build_house(_mos_vespera_hub, "dome_homestead", Vector3(11.0, 0.0, -1.5), 96.0, "Customize Appearance (Exile Quarters Mirror)", "wardrobe", pbr_cb)
 
 	# Ornate Carved Masonry Archways framing the bazaar & upper stairs (moved north gate clear of Staircase 1!)
 	_place_glb(BASE + "terrace_arch_gate.glb", Vector3(1.2, 0.0, -11.4), 0.0, Vector3.ONE, true, false)
@@ -981,9 +981,11 @@ func _place_architecture_and_props() -> void:
 	_place_glb(BASE + "canyon_arch_and_mesas.glb", Vector3(0.0, 0.0, -23.5), 0.0, Vector3(1.12, 1.12, 1.12), true, false)
 	# Richly Stocked Bazaar Market Stalls (Black-Market booth moved cleanly clear of SW archway & stairs!)
 	_place_glb(BASE + "market_stall.glb", Vector3(5.2, 0.0, 6.2), 140.0, Vector3.ONE, true, false)
+	_place_glb(BASE + "market_stall.glb", Vector3(10.8, 0.0, 6.2), 115.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "market_stall.glb", Vector3(7.4, 0.0, 1.4), 96.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "market_stall.glb", Vector3(-10.2, 0.0, 12.2), -18.0, Vector3.ONE, true, false)
 	_place_glb(BASE + "market_stall.glb", Vector3(-11.4, 2.48, -17.6), 12.0, Vector3(0.95, 0.95, 0.95), true, false)
+	_place_glb(BASE + "market_stall.glb", Vector3(13.8, 0.0, 10.6), 165.0, Vector3(0.95, 0.95, 0.95), true, false)
 	# Interactive Moisture Vaporators
 	_vaporator_positions = [Vector3(11.5, 0.0, -14.8), Vector3(-18.5, 0.0, -24.0)]
 	_vaporator_cds = [0.0, 0.0]
@@ -2004,6 +2006,11 @@ func _setup_shipyard_pad() -> void:
 	_flight_hud.bind_ship(_active_ship)
 	_spawn_active_ship(_selected_ship_id)
 	_active_ship.set_radar_texture(_flight_hud.get_radar_texture())
+	var dev_all_init: bool = GameSettings != null and GameSettings.is_dev_unlock_active()
+	if not dev_all_init and _hero != null and _hero.stats != null and not _hero.stats.owns_ship(_selected_ship_id):
+		_pad_ship.visible = false
+		_pad_ship.set_physics_process(false)
+		_pad_ship.collision_layer = 0
 
 	# 14 Imperial TIE Fighters patrolling 5 distinct orbital & deep-space sectors around the planet!
 	var tie_sectors := [
@@ -2083,6 +2090,9 @@ func _spawn_active_ship(ship_id: String) -> void:
 	_active_ship = target_ship
 	_controlled_ship = target_ship
 	target_ship.pilot_active = false
+	target_ship.visible = true
+	target_ship.set_physics_process(true)
+	target_ship.collision_layer = (1 << 0) | (1 << 3)
 	target_ship.load_ship_spec(chosen_spec)
 	var saved_supg: Dictionary = _get_saved_ship_upgrades(ship_id)
 	if not saved_supg.is_empty():
@@ -2094,10 +2104,14 @@ func _spawn_active_ship(ship_id: String) -> void:
 	target_ship.autopilot_enabled = false
 	target_ship.set_meta("capital_moored", false)
 	if is_cap:
-		var dock_node := _mos_vespera_hub.get_node_or_null("CapitalFleetDock") as Node3D
-		var deck_y: float = dock_node.position.y if dock_node != null else maxf(KessaraTerrainBuilder.sample_height(CAPITAL_DOCK_POS.x, CAPITAL_DOCK_POS.z) + 1.5, 4.0)
-		target_ship.rotation_degrees = Vector3(0.0, -90.0, 0.0) # Bow East, BoardingRamp & open Hangar Bay West toward Mos Vespera
-		target_ship.global_position = Vector3(CAPITAL_DOCK_POS.x, deck_y + target_ship.bottom_offset + 0.02, CAPITAL_DOCK_POS.z)
+		if _current_system_planet == "ignis":
+			target_ship.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+			target_ship.global_position = Vector3(IgnisTerrainBuilder.IGNIS_CAPITAL_DOCK_POS.x, target_ship.bottom_offset + 0.02, IgnisTerrainBuilder.IGNIS_CAPITAL_DOCK_POS.z)
+		else:
+			var dock_node := _mos_vespera_hub.get_node_or_null("CapitalFleetDock") as Node3D
+			var deck_y: float = dock_node.position.y if dock_node != null else maxf(KessaraTerrainBuilder.sample_height(CAPITAL_DOCK_POS.x, CAPITAL_DOCK_POS.z) + 1.5, 4.0)
+			target_ship.rotation_degrees = Vector3(0.0, -90.0, 0.0) # Bow East, BoardingRamp & open Hangar Bay West toward Mos Vespera
+			target_ship.global_position = Vector3(CAPITAL_DOCK_POS.x, deck_y + target_ship.bottom_offset + 0.02, CAPITAL_DOCK_POS.z)
 		target_ship.sync_autopilot_hold_pos()
 		CurvedWorldHelper.apply_recursive(target_ship)
 		CurvedWorldHelper.set_curvature_enabled(target_ship, not _hero_aboard_ship)
@@ -2414,8 +2428,7 @@ func _close_surface_map() -> void:
 			_hero.studio_open = false
 	elif _active_ship != null:
 		_active_ship.controls_locked = false
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 
 
 func _on_ship_destroyed() -> void:
@@ -2536,8 +2549,7 @@ func _enter_turret_mode(idx: int) -> void:
 	_flight_hud.set_turret_ref(ts)
 	_flight_hud.set_camera_override(ts.get_camera())
 	_flight_hud.set_seat_mode(true, ts.seat_label)
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 
 
 func _sync_docked_hangar_ships(snap_physics: bool = false) -> void:
@@ -2628,8 +2640,7 @@ func _exit_seat_to_foot() -> void:
 	_flight_hud.set_turret_ref(null)
 	_flight_hud.set_camera_override(null)
 	_hud.visible = true
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 
 
 func _clamp_above_surface(pos: Vector3) -> Vector3:
@@ -3085,23 +3096,24 @@ func _process(delta: float) -> void:
 		try_cand.call("sabacc", "Play Corellian Sabacc", hpos.distance_to(Vector3(-12.3, 0.0, 5.1)), 2.8)
 		try_cand.call("bounties", "Bounty Guild Board", hpos.distance_to(Vector3(-10.7, 0.0, -2.7)), 2.8)
 		try_cand.call("vendor", "Alloy & Parts Stall", hpos.distance_to(Vector3(5.2, 0.0, 6.2)), 3.1)
-		try_cand.call("food_stall", "Spice & Rations Food Stall", hpos.distance_to(Vector3(7.4, 0.0, 1.4)), 3.1)
+		try_cand.call("munitions_stall", "Munitions & Grenade Quartermaster", hpos.distance_to(Vector3(10.8, 0.0, 6.2)), 3.1)
+		try_cand.call("food_stall", "Cantina & Food Stall", hpos.distance_to(Vector3(7.4, 0.0, 1.4)), 3.1)
 		try_cand.call("black_market", "Black-Market Slicer Booth", hpos.distance_to(Vector3(-10.2, 0.0, 12.2)), 3.1)
 		try_cand.call("curio_stall", "Relic & Curio Trader", hpos.distance_to(Vector3(-11.4, 2.48, -17.6)), 3.2)
+		try_cand.call("shipyard_broker", "Shipyard & Speeder Broker", hpos.distance_to(Vector3(13.8, 0.0, 10.6)), 3.2)
 		try_cand.call("barkeep", "Order Frontier Drink (Cantina Barkeep)", hpos.distance_to(Vector3(-17.4, 0.08, 1.5)), 3.1)
-		try_cand.call("wardrobe_plaza", "Customize Appearance (Wardrobe Mirror)", hpos.distance_to(Vector3(-7.6, 0.0, 2.2)), 2.7)
 		try_cand.call("relay", "Slice Imperial Relay (clear Heat)", hpos.distance_to(Vector3(11.5, 0.0, -18.5)), 3.0)
 		var cur_sname: String = str(_active_ship.ship_spec.get("name", "Ship")) if _active_ship != null else "None"
 		try_cand.call("terminal", "Open Shipyard Terminal (%s)" % cur_sname, hpos.distance_to(PAD_TERMINAL_POS), 3.4)
 		if _is_near_capital_dock_terminal(hpos):
-			try_cand.call("capital_terminal", "Open Capital Fleet Drydock Terminal", 1.0, 4.0)
+			try_cand.call("capital_terminal", "Open Badlands Drydock Terminal (Capital Ships)", 1.0, 4.0)
 	elif _planet_stations.has(_current_system_planet):
 		for st_d in (_planet_stations[_current_system_planet] as Array):
 			try_cand.call(str(st_d["id"]), str(st_d.get("prompt", "Interact")), hpos.distance_to(st_d["pos"]), float(st_d.get("radius", 3.1)))
 
 	if _hangar_ship != null and is_instance_valid(_hangar_ship) and _hangar_ship.is_landed:
 		try_cand.call("hangar_pilot", "Enter %s cockpit" % str(_hangar_ship.ship_spec.get("name", "Fighter")), hpos.distance_to(_hangar_ship.global_position), 5.2)
-	if _active_speeder != null and not _active_speeder.is_destroyed:
+	if _active_speeder != null and _active_speeder.visible and not _active_speeder.is_destroyed:
 		try_cand.call("speeder", "Mount %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")), hpos.distance_to(_active_speeder.global_position), 3.2)
 	var vt_near: Variant = _find_near_vehicle_terminal(hpos)
 	if vt_near != null:
@@ -3217,26 +3229,26 @@ func _resolve_highlight_node(near_id: String, hpos: Vector3) -> Node3D:
 			return _near_house_node
 		"speeder":
 			return _active_speeder
-		"hangar_pilot", "pilot", "turret", "bacta", "bench":
+		"hangar_pilot":
+			if _hangar_ship != null and is_instance_valid(_hangar_ship):
+				var hs_spec: Dictionary = _hangar_ship.ship_spec
+				if not bool(hs_spec.get("capital_class", false)) and not bool(hs_spec.get("walkable", false)):
+					return _hangar_ship
+			return null
+		"pilot":
+			if _active_ship != null and is_instance_valid(_active_ship):
+				var as_spec: Dictionary = _active_ship.ship_spec
+				if not bool(as_spec.get("capital_class", false)) and not bool(as_spec.get("walkable", false)):
+					return _active_ship
+			return null
+		"turret", "bacta", "bench":
 			return null
 	var search_pos: Vector3 = hpos
 	match near_id:
-		"sabacc":
-			search_pos = Vector3(-12.3, 0.0, 5.1)
-		"bounties":
-			search_pos = Vector3(-10.7, 0.0, -2.7)
-		"vendor":
-			search_pos = Vector3(5.2, 0.0, 6.2)
-		"food_stall":
-			search_pos = Vector3(7.4, 0.0, 1.4)
-		"black_market":
-			search_pos = Vector3(-10.2, 0.0, 12.2)
-		"curio_stall":
-			search_pos = Vector3(-11.4, 2.48, -17.6)
-		"barkeep":
-			search_pos = Vector3(-17.4, 0.08, 1.5)
+		"bounties", "vendor", "munitions_stall", "food_stall", "black_market", "curio_stall", "shipyard_broker", "barkeep", "sabacc":
+			return null
 		"wardrobe_plaza":
-			search_pos = Vector3(-7.6, 0.0, 2.2)
+			search_pos = Vector3(-7.2, 0.0, 12.2)
 		"relay":
 			search_pos = Vector3(11.5, 0.0, -18.5)
 		"terminal":
@@ -3303,10 +3315,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
-	if event.is_action_pressed("open_studio"):
-		if _studio != null and not _studio.visible:
-			_open_studio(false)
-	elif event.is_action_pressed("interact") and _ship_station_near != "" and _interact_debounce_t <= 0.0:
+	if event.is_action_pressed("interact") and _ship_station_near != "" and _interact_debounce_t <= 0.0:
 		_interact_debounce_t = 0.16
 		get_viewport().set_input_as_handled()
 		match _ship_station_near:
@@ -3342,6 +3351,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _bv_ui != null:
 					_open_m5_modal(_bv_ui)
 					_bv_ui.open_vendor(_hero)
+			"munitions_stall":
+				if _bv_ui != null:
+					_open_m5_modal(_bv_ui)
+					_bv_ui.open_munitions_stall(_hero)
 			"food_stall":
 				if _bv_ui != null:
 					_open_m5_modal(_bv_ui)
@@ -3354,6 +3367,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _bv_ui != null:
 					_open_m5_modal(_bv_ui)
 					_bv_ui.open_curio_stall(_hero)
+			"shipyard_broker":
+				if _bv_ui != null:
+					_open_m5_modal(_bv_ui)
+					_bv_ui.open_shipyard_broker(_hero)
 			"barkeep":
 				var now_bk: float = Time.get_unix_time_from_system()
 				if now_bk >= _barkeep_cd:
@@ -3392,12 +3409,19 @@ func _unhandled_input(event: InputEvent) -> void:
 					var nm: String = _near_npc_talk.display_name
 					GameEvents.dialogue_requested.emit(nm, _current_system_planet.capitalize() + " Local", PackedStringArray([
 						"Quiet shift so far, traveler. Keep your blaster clear past the town rim.",
-						"If you need gear or ship parts, press B to open the Blueprint Studio.",
+						"If you need gear or ship parts, visit a Fabrication Workbench and press %s." % InputPromptHelper.key_label(&"interact", "E"),
 					]))
 			"house_locker":
 				if _near_house_node != null and is_instance_valid(_near_house_node):
 					var kind: String = str(_near_house_node.get_meta("house_kind", "locker"))
-					if kind == "relay":
+					if kind == "wardrobe":
+						if _wardrobe_ui != null and _hero != null and _hero.stats != null:
+							_wardrobe_ui.set_model_path(_hero.get_loaded_model_path())
+							_wardrobe_ui.set_has_force(_hero.has_force_access())
+							_wardrobe_ui.set_appearance(_hero.stats.appearance, false)
+							_wardrobe_ui.set_equipped_gear(_hero.stats.equipped_gear)
+							_open_m5_modal(_wardrobe_ui)
+					elif kind == "relay":
 						if _heat_sys != null:
 							_heat_sys.clear_heat("bunker console sliced")
 					elif float(_near_house_node.get_meta("house_cooldown", 0.0)) > Time.get_unix_time_from_system():
@@ -3424,26 +3448,32 @@ func _unhandled_input(event: InputEvent) -> void:
 					else:
 						var it: Dictionary = _near_pickup_node.item_data.duplicate(true)
 						var pid_rm: String = _near_pickup_node.pickup_id
-						_hero.add_item_to_inventory(it)
-						GameEvents.toast_message.emit("Picked up '%s'" % str(it.get("name", "Gear")))
+						var picked: Dictionary = _hero.pickup_world_item(it)
+						var lp: String = "[Loaned] " if bool(picked.get("loaner", false)) else ""
+						GameEvents.toast_message.emit("Picked up %s'%s'" % [lp, str(picked.get("name", "Gear"))])
 						_remove_world_pickup(pid_rm)
 						_near_pickup_node = null
 			"terminal":
 				if _shipyard_ui != null:
 					_shipyard_mode = "standard"
-					_shipyard_ui.open_terminal(_selected_ship_id, "", "standard")
+					var os_std: PackedStringArray = _hero.stats.owned_ships if (_hero != null and _hero.stats != null) else PackedStringArray()
+					_shipyard_ui.open_terminal(_selected_ship_id, "", "standard", os_std, true)
 					_open_m5_modal(_shipyard_ui)
 				else:
 					_cycle_pad_ship()
 			"capital_terminal":
 				if _shipyard_ui != null:
 					_shipyard_mode = "capital"
-					_shipyard_ui.open_terminal(_selected_ship_id, "", "capital")
+					var os_cap: PackedStringArray = _hero.stats.owned_ships if (_hero != null and _hero.stats != null) else PackedStringArray()
+					_shipyard_ui.open_terminal(_selected_ship_id, "", "capital", os_cap, true)
 					_open_m5_modal(_shipyard_ui)
+				else:
+					_cycle_pad_ship()
 			"hangar_terminal":
 				if _shipyard_ui != null:
 					_shipyard_mode = "hangar"
-					_shipyard_ui.open_terminal(_hangar_ship_id, "", "hangar")
+					var os_hg: PackedStringArray = _hero.stats.owned_ships if (_hero != null and _hero.stats != null) else PackedStringArray()
+					_shipyard_ui.open_terminal(_hangar_ship_id, "", "hangar", os_hg, true)
 					_open_m5_modal(_shipyard_ui)
 			"hangar_pilot":
 				GameEvents.interact_prompt_changed.emit(false, "")
@@ -3453,7 +3483,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_enter_speeder_mode()
 			"speeder_terminal":
 				if _vehicle_ui != null:
-					_vehicle_ui.open_terminal(_selected_speeder_id, _active_vehicle_bay_label)
+					var ov: PackedStringArray = _hero.stats.owned_vehicles if (_hero != null and _hero.stats != null) else PackedStringArray()
+					_vehicle_ui.open_terminal(_selected_speeder_id, _active_vehicle_bay_label, ov, true)
 					_open_m5_modal(_vehicle_ui)
 				else:
 					_cycle_speeder()
@@ -3482,8 +3513,7 @@ func _open_studio(workbench_mode: bool) -> void:
 func _on_studio_closed() -> void:
 	if _hero != null:
 		_hero.studio_open = false
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 
 
 func _on_studio_fabricate(bp_dict: Dictionary, _stats: Dictionary) -> void:
@@ -3581,6 +3611,7 @@ func _switch_active_planet_surface(planet_id: String) -> void:
 func _spawn_kessara_m5_stations() -> void:
 	_kessara_shrine = ForceShrine.new()
 	_kessara_shrine.shrine_name = "Kessara Canyon Shrine"
+	_kessara_shrine.planet_id = "kessara"
 	_kessara_shrine.position = Vector3(-32.0, 0.0, -34.0)
 	_mos_vespera_hub.add_child(_kessara_shrine)
 
@@ -3609,69 +3640,7 @@ func _spawn_kessara_m5_stations() -> void:
 	relay.mesh = rm
 	relay.position = Vector3(11.5, 0.92, -18.5)
 	_mos_vespera_hub.add_child(relay)
-
-	# Mos Vespera Plaza Wardrobe Mirror Locker (M6.1.6 Character Customization — Clone Wars brass & durasteel trim!)
-	var wlocker := StaticBody3D.new()
-	wlocker.name = "WardrobeLocker_Plaza"
-	wlocker.position = Vector3(-7.6, 0.0, 2.2)
-	wlocker.rotation_degrees = Vector3(0.0, 90.0, 0.0)
-	wlocker.collision_layer = 1 << 0
-	var wcol := CollisionShape3D.new()
-	var wbs := BoxShape3D.new()
-	wbs.size = Vector3(1.48, 2.32, 0.58)
-	wcol.shape = wbs
-	wcol.position = Vector3(0.0, 1.16, 0.0)
-	wlocker.add_child(wcol)
-	var wfmat := StandardMaterial3D.new()
-	wfmat.albedo_color = Color(0.20, 0.21, 0.24)
-	wfmat.metallic = 0.68
-	wfmat.roughness = 0.42
-	var brass_mat := StandardMaterial3D.new()
-	brass_mat.albedo_color = Color(0.76, 0.56, 0.28)
-	brass_mat.metallic = 0.78
-	brass_mat.roughness = 0.34
-	var add_wbox := func(sz: Vector3, pos: Vector3, mat: Material) -> void:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = sz
-		bm.material = mat
-		mi.mesh = bm
-		mi.position = pos
-		wlocker.add_child(mi)
-	add_wbox.call(Vector3(1.42, 2.22, 0.52), Vector3(0.0, 1.11, 0.0), wfmat)
-	add_wbox.call(Vector3(1.56, 0.16, 0.64), Vector3(0.0, 0.08, 0.02), wfmat)
-	add_wbox.call(Vector3(1.56, 0.14, 0.64), Vector3(0.0, 2.24, 0.04), wfmat)
-	for sx in [-0.56, 0.56]:
-		add_wbox.call(Vector3(0.10, 1.88, 0.12), Vector3(sx, 1.16, 0.26), brass_mat)
-	add_wbox.call(Vector3(1.22, 0.10, 0.12), Vector3(0.0, 2.05, 0.26), brass_mat)
-	add_wbox.call(Vector3(1.22, 0.10, 0.12), Vector3(0.0, 0.26, 0.26), brass_mat)
-	var wmirror := MeshInstance3D.new()
-	var wmm := BoxMesh.new()
-	wmm.size = Vector3(1.00, 1.68, 0.05)
-	var wmmat := StandardMaterial3D.new()
-	wmmat.albedo_color = Color(0.22, 0.68, 0.84)
-	wmmat.metallic = 0.72
-	wmmat.roughness = 0.12
-	wmmat.emission_enabled = true
-	wmmat.emission = Color(0.22, 0.74, 0.94)
-	wmmat.emission_energy_multiplier = 0.72
-	wmm.material = wmmat
-	wmirror.mesh = wmm
-	wmirror.position = Vector3(0.0, 1.16, 0.26)
-	wlocker.add_child(wmirror)
-	var wlamp := MeshInstance3D.new()
-	var wlm := BoxMesh.new()
-	wlm.size = Vector3(0.92, 0.10, 0.20)
-	var wlmat := StandardMaterial3D.new()
-	wlmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wlmat.albedo_color = Color(1.0, 0.76, 0.34)
-	wlm.material = wlmat
-	wlamp.mesh = wlm
-	wlamp.position = Vector3(0.0, 2.34, 0.20)
-	wlocker.add_child(wlamp)
-	for w_gi in wlocker.find_children("*", "GeometryInstance3D", true, false):
-		(w_gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_mos_vespera_hub.add_child(wlocker)
+	# Plaza Wardrobe Mirror relocated inside Mos Vespera Exile Quarters (11.0, 0.0, -1.5)!
 
 
 func _setup_m5_systems_and_modals() -> void:
@@ -3732,6 +3701,10 @@ func _setup_m5_systems_and_modals() -> void:
 	_bv_ui.heat_bribe_requested.connect(func() -> void:
 		if _heat_sys != null:
 			_heat_sys.clear_heat("black-market bribe"))
+	_bv_ui.ship_purchased.connect(func(ship_id: String) -> void:
+		_deploy_ship_by_id(ship_id))
+	_bv_ui.vehicle_purchased.connect(func(vid: String) -> void:
+		_deploy_speeder_by_id(vid, _active_vehicle_bay_pos))
 	mc.add_child(_bv_ui)
 
 	_wardrobe_ui = CharacterCustomizerPanel.new(true)
@@ -3800,8 +3773,7 @@ func _close_m5_modals() -> void:
 	_modal_backdrop.visible = false
 	if _hero != null:
 		_hero.studio_open = false
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 
 
 func _sync_companion_droid() -> void:
@@ -3915,6 +3887,11 @@ func _setup_speeder_bay() -> void:
 	if not saved_vupg_init.is_empty():
 		_active_speeder.apply_modular_upgrades(saved_vupg_init)
 	CurvedWorldHelper.apply_recursive(_active_speeder)
+	var dev_all_v: bool = GameSettings != null and GameSettings.is_dev_unlock_active()
+	if not dev_all_v and _hero != null and _hero.stats != null and not _hero.stats.owns_vehicle(_selected_speeder_id):
+		_active_speeder.visible = false
+		_active_speeder.set_physics_process(false)
+		_active_speeder.collision_layer = 0
 
 
 func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
@@ -3930,6 +3907,9 @@ func _deploy_speeder_by_id(vid: String, bay_pos: Vector3) -> void:
 		_active_speeder.apply_modular_upgrades(saved_vupg)
 	_active_speeder.global_position = bay_pos
 	_active_speeder.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	_active_speeder.visible = true
+	_active_speeder.set_physics_process(true)
+	_active_speeder.collision_layer = (1 << 0) | (1 << 3)
 	CurvedWorldHelper.apply_recursive(_active_speeder)
 	_register_sync_object("player_speeder", _active_speeder)
 	GameEvents.toast_message.emit("Speeder deployed: %s" % str(_active_speeder.vehicle_spec.get("name", "Speeder")))
@@ -3981,8 +3961,7 @@ func _exit_speeder_mode() -> void:
 	_hero.reset_physics_interpolation()
 	_hero.sync_camera_preference()
 	_hud.visible = true
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 
 
 func _on_vehicle_pilot_damage(amount: float, lethal: bool) -> void:
@@ -4073,6 +4052,9 @@ func _on_enemy_defeated(role_tag: String, planet_id: String, _wpos: Vector3) -> 
 			_hero.commit_hero_progress()
 	if _heat_sys != null and role_tag == "imperial" and _hero != null:
 		_heat_sys.add_heat(25.0, "Imperial trooper eliminated", _hero.global_position)
+	if role_tag == "boss" and _hero != null and _hero.stats != null:
+		_hero.stats.record_force_trial("bosses_defeated", 1)
+		_hero.commit_hero_progress()
 
 
 func _on_local_item_drop_requested(item_data: Dictionary, world_pos: Vector3) -> void:
@@ -4156,8 +4138,9 @@ func _wire_coop_networking() -> void:
 	HolonetNet.world_item_claimed.connect(func(pickup_id: String, claimer_peer_id: int, item_data: Dictionary) -> void:
 		_remove_world_pickup(pickup_id)
 		if multiplayer.has_multiplayer_peer() and claimer_peer_id == multiplayer.get_unique_id() and _hero != null:
-			_hero.add_item_to_inventory(item_data)
-			GameEvents.toast_message.emit("Picked up '%s'" % str(item_data.get("name", "Gear"))))
+			var picked_net: Dictionary = _hero.pickup_world_item(item_data)
+			var lp_net: String = "[Loaned] " if bool(picked_net.get("loaner", false)) else ""
+			GameEvents.toast_message.emit("Picked up %s'%s'" % [lp_net, str(picked_net.get("name", "Gear"))]))
 	for pid in HolonetNet.current_room_peers.keys():
 		_on_peer_joined_room(int(pid), HolonetNet.current_room_peers[pid])
 	for oid in HolonetNet.current_moved_objects.keys():

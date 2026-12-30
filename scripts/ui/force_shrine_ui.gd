@@ -22,6 +22,7 @@ var _ladder_box: VBoxContainer
 var _meditate_btn: Button
 var _attune_btn: Button
 var _msg_lbl: Label
+var _trial_box: VBoxContainer
 
 
 func _ready() -> void:
@@ -88,6 +89,16 @@ func _build_ui() -> void:
 	_ladder_box.add_theme_constant_override("separation", 5)
 	v.add_child(_ladder_box)
 
+	var tr_h := Label.new()
+	tr_h.text = "Next Force Trial"
+	tr_h.add_theme_font_size_override("font_size", 12)
+	tr_h.add_theme_color_override("font_color", COL_CYAN)
+	v.add_child(tr_h)
+
+	_trial_box = VBoxContainer.new()
+	_trial_box.add_theme_constant_override("separation", 3)
+	v.add_child(_trial_box)
+
 	_msg_lbl = Label.new()
 	_msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_msg_lbl.add_theme_font_size_override("font_size", 11)
@@ -98,14 +109,12 @@ func _build_ui() -> void:
 	btns.add_theme_constant_override("separation", 8)
 	v.add_child(btns)
 	_meditate_btn = Button.new()
-	_meditate_btn.text = "Meditate Trial (+75 Force XP)"
+	_meditate_btn.text = "Meditate & Complete Trial"
 	_meditate_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_meditate_btn.pressed.connect(_on_meditate)
 	btns.add_child(_meditate_btn)
 	_attune_btn = Button.new()
-	_attune_btn.text = "Train Mastery (Spend Force XP)"
-	_attune_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_attune_btn.pressed.connect(_on_attune)
+	_attune_btn.visible = false
 	btns.add_child(_attune_btn)
 
 
@@ -113,6 +122,9 @@ func open_shrine(hero: HeroController, shrine: ForceShrine) -> void:
 	_hero_ref = hero
 	_shrine_ref = shrine
 	_msg_lbl.text = ""
+	if _hero_ref != null and _hero_ref.stats != null and _shrine_ref != null:
+		_hero_ref.stats.record_force_trial("shrines_visited", _shrine_ref.planet_id)
+		_hero_ref.commit_hero_progress()
 	visible = true
 	refresh()
 
@@ -149,13 +161,27 @@ func refresh() -> void:
 		l.add_theme_color_override("font_color", COL_INK if unlocked else COL_MUTED)
 		_ladder_box.add_child(l)
 
-	var can_med: bool = (_shrine_ref != null and _shrine_ref.can_meditate())
-	_meditate_btn.disabled = not can_med
-	_meditate_btn.text = "Meditate Trial (+75 Force XP)" if can_med else "Shrine recharging (%.0fs)" % (_shrine_ref.get_cooldown_left() if _shrine_ref != null else 0.0)
-	var chk: Dictionary = ForceTraining.can_train_next(st)
-	_attune_btn.disabled = not bool(chk["ok"])
-	if not bool(chk["ok"]) and m < ForceTraining.MAX_MASTERY:
-		_msg_lbl.text = str(chk["reason"])
+	var shrine_pid: String = _shrine_ref.planet_id if _shrine_ref != null else "kessara"
+	var ev: Dictionary = ForceTraining.evaluate_next_trial(st, shrine_pid)
+	if _trial_box != null:
+		for ch in _trial_box.get_children():
+			ch.queue_free()
+		for req in (ev.get("requirements", []) as Array):
+			var r_ok: bool = bool(req.get("done", false))
+			var rl := Label.new()
+			rl.text = "%s %s" % ["[OK]" if r_ok else "[--]", str(req.get("label", ""))]
+			rl.add_theme_font_size_override("font_size", 11)
+			rl.add_theme_color_override("font_color", Color(0.44, 0.88, 0.56) if r_ok else COL_MUTED)
+			_trial_box.add_child(rl)
+
+	if st.force_rank >= ForceTraining.MAX_RANK:
+		_meditate_btn.disabled = true
+		_meditate_btn.text = "Grand Master Achieved"
+	else:
+		_meditate_btn.disabled = not bool(ev["ok"])
+		_meditate_btn.text = ("Meditate & Promote to %s" % str(ev["title"])) if bool(ev["ok"]) else "Complete Trial Requirements"
+		if not bool(ev["ok"]):
+			_msg_lbl.text = str(ev["reason"])
 
 
 func _fmt_mass(kg: float) -> String:
@@ -165,11 +191,18 @@ func _fmt_mass(kg: float) -> String:
 
 
 func _on_meditate() -> void:
-	if _hero_ref == null or _shrine_ref == null or not _shrine_ref.trigger_meditate():
+	if _hero_ref == null or _hero_ref.stats == null:
 		return
-	_hero_ref.grant_force_xp(75)
-	AudioDirector.play_sfx("force_push", -4.0, 0.04, 0.72)
-	_msg_lbl.text = "The Force resonates within you (+75 Force XP)."
+	var shrine_pid: String = _shrine_ref.planet_id if _shrine_ref != null else "kessara"
+	var res: Dictionary = ForceTraining.meditate_promote(_hero_ref.stats, shrine_pid)
+	if bool(res["ok"]):
+		_hero_ref.commit_hero_progress()
+		GameEvents.force_rank_changed.emit(int(res["new_rank"]), str(res["title"]))
+		AudioDirector.play_sfx("force_double_jump", -1.0, 0.02, 0.95)
+		GameEvents.toast_message.emit("Force Rank Promoted: %s!" % str(res["title"]))
+		_msg_lbl.text = str(res["perks"])
+	else:
+		_msg_lbl.text = str(res["reason"])
 	refresh()
 
 

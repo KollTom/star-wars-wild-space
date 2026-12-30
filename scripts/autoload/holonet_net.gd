@@ -50,6 +50,10 @@ var _peer_sessions: Dictionary[int, Dictionary] = {}  # peer_id -> {username, di
 # Offline solo store
 var _offline_store: AccountStore
 
+# Cross-process hero session lock
+var _active_lock_hero_id: String = ""
+var _lock_hb_accum: float = 0.0
+
 
 func _ready() -> void:
 	_offline_store = AccountStore.new("user://offline_save.json")
@@ -58,6 +62,43 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+func _process(delta: float) -> void:
+	if _active_lock_hero_id == "":
+		return
+	_lock_hb_accum += delta
+	if _lock_hb_accum >= SessionLock.HEARTBEAT_SECONDS:
+		_lock_hb_accum = 0.0
+		SessionLock.heartbeat(_active_lock_hero_id)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		release_hero_lock()
+
+
+func _exit_tree() -> void:
+	release_hero_lock()
+
+
+func acquire_hero_lock(hero_id: String) -> Dictionary:
+	if hero_id == "":
+		return {"ok": false, "error": "Select a valid hero first."}
+	if _active_lock_hero_id != "" and _active_lock_hero_id != hero_id:
+		release_hero_lock()
+	var res: Dictionary = SessionLock.acquire(hero_id)
+	if bool(res.get("ok", false)):
+		_active_lock_hero_id = hero_id
+		_lock_hb_accum = 0.0
+	return res
+
+
+func release_hero_lock() -> void:
+	if _active_lock_hero_id != "":
+		SessionLock.release(_active_lock_hero_id)
+		_active_lock_hero_id = ""
+		_lock_hb_accum = 0.0
 
 
 func is_online_coop() -> bool:
@@ -111,6 +152,7 @@ func start_offline_solo(hero_data: Dictionary) -> void:
 
 
 func disconnect_session() -> void:
+	release_hero_lock()
 	is_connecting = false
 	current_room_code = ""
 	current_room_peers.clear()
@@ -431,6 +473,9 @@ func rpc_create_room(hero_id: String) -> void:
 		return
 	_peer_sessions[sender]["hero"] = hero
 	var res: Dictionary = _room_mgr.create_room(sender, str(_peer_sessions[sender]["username"]), hero)
+	if not bool(res.get("ok", false)):
+		rpc_room_error.rpc_id(sender, str(res.get("error", "Could not create room")))
+		return
 	print("[HolonetServer] room_created code=%s host=%d" % [res["code"], sender])
 	rpc_room_entered.rpc_id(sender, res["room"])
 

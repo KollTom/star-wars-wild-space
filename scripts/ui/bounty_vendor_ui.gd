@@ -6,22 +6,30 @@ extends PanelContainer
 signal closed()
 signal droid_purchased()
 signal heat_bribe_requested()
+signal ship_purchased(ship_id: String)
+signal vehicle_purchased(vehicle_id: String)
 
 const COL_BG := FrontierTheme.COL_BG_DEEP
 const COL_ACCENT := FrontierTheme.COL_BRASS
 const COL_INK := FrontierTheme.COL_INK
 const COL_MUTED := FrontierTheme.COL_INK_MUTED
 
-const PRICES: Dictionary = {
+const BUY_PRICES: Dictionary = {
+	"durasteel": 25,
+	"circuits": 40,
+	"tibanna": 55,
+}
+const SELL_PRICES: Dictionary = {
 	"durasteel": 15,
-	"circuits": 25,
-	"tibanna": 35,
+	"circuits": 24,
+	"tibanna": 33,
 	"beskar": 85,
 	"kyber": 120,
 }
 
 var _title_lbl: Label
 var _sub_lbl: Label
+var _list_scroll: ScrollContainer
 var _list_box: VBoxContainer
 var _hero_ref: HeroController
 var _bounty_ref: BountySystem
@@ -63,9 +71,15 @@ func _build_ui() -> void:
 	_sub_lbl.add_theme_color_override("font_color", COL_MUTED)
 	v.add_child(_sub_lbl)
 
+	_list_scroll = ScrollContainer.new()
+	_list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_list_scroll.custom_minimum_size = Vector2(0, 0)
+	v.add_child(_list_scroll)
+
 	_list_box = VBoxContainer.new()
+	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list_box.add_theme_constant_override("separation", 6)
-	v.add_child(_list_box)
+	_list_scroll.add_child(_list_box)
 
 
 func open_bounties(hero: HeroController, bsys: BountySystem) -> void:
@@ -80,7 +94,15 @@ func open_bounties(hero: HeroController, bsys: BountySystem) -> void:
 func open_vendor(hero: HeroController) -> void:
 	_mode = "vendor"
 	_hero_ref = hero
-	_title_lbl.text = "Frontier Alloy & Parts Stall"
+	_title_lbl.text = "Alloy & Parts Stall"
+	visible = true
+	_refresh()
+
+
+func open_munitions_stall(hero: HeroController) -> void:
+	_mode = "munitions_stall"
+	_hero_ref = hero
+	_title_lbl.text = "Munitions & Grenade Quartermaster"
 	visible = true
 	_refresh()
 
@@ -88,7 +110,7 @@ func open_vendor(hero: HeroController) -> void:
 func open_food_stall(hero: HeroController) -> void:
 	_mode = "food_stall"
 	_hero_ref = hero
-	_title_lbl.text = "Spice & Rations Food Stall"
+	_title_lbl.text = "Cantina & Food Stall"
 	visible = true
 	_refresh()
 
@@ -109,9 +131,77 @@ func open_curio_stall(hero: HeroController) -> void:
 	_refresh()
 
 
+func open_shipyard_broker(hero: HeroController) -> void:
+	_mode = "shipyard_broker"
+	_hero_ref = hero
+	_title_lbl.text = "Shipyard & Speeder Broker"
+	visible = true
+	_refresh()
+
+
+static func buy_grenade_pack(hero: HeroController, kind: String, qty: int, cost: int) -> Dictionary:
+	if hero == null or hero.stats == null:
+		return {"ok": false, "reason": "No hero"}
+	var st: HeroStats = hero.stats
+	if st.credits < cost:
+		return {"ok": false, "reason": "Not enough credits"}
+	if hero.grenade_count >= hero.max_grenades:
+		return {"ok": false, "reason": "Grenade belt already full"}
+	st.credits -= cost
+	var new_count: int = hero.refill_grenades(kind, qty)
+	GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+	return {"ok": true, "grenade_count": new_count, "credits": st.credits}
+
+
+static func buy_vehicle(hero: HeroController, vehicle_id: String) -> Dictionary:
+	if hero == null or hero.stats == null:
+		return {"ok": false, "reason": "No hero"}
+	if not VehicleCatalog.VEHICLES.has(vehicle_id):
+		return {"ok": false, "reason": "Unknown speeder"}
+	var st: HeroStats = hero.stats
+	if st.owns_vehicle(vehicle_id):
+		return {"ok": false, "reason": "Already owned"}
+	var spec: Dictionary = VehicleCatalog.get_spec(vehicle_id)
+	var price: int = int(spec.get("price", 650))
+	if st.credits < price:
+		return {"ok": false, "reason": "Not enough credits"}
+	st.credits -= price
+	st.unlock_vehicle(vehicle_id)
+	if st.selected_speeder == "":
+		st.selected_speeder = vehicle_id
+	hero.commit_hero_progress()
+	GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+	return {"ok": true, "vehicle_id": vehicle_id, "price": price, "credits": st.credits}
+
+
+static func buy_ship(hero: HeroController, ship_id: String) -> Dictionary:
+	if hero == null or hero.stats == null:
+		return {"ok": false, "reason": "No hero"}
+	if not ShipCatalog.SHIPS.has(ship_id):
+		return {"ok": false, "reason": "Unknown starship"}
+	var spec: Dictionary = ShipCatalog.get_spec(ship_id)
+	if bool(spec.get("capital_class", false)) or bool(spec.get("mission_only", false)):
+		return {"ok": false, "reason": "Capital ships are earned strictly via boarding missions"}
+	var st: HeroStats = hero.stats
+	if st.owns_ship(ship_id):
+		return {"ok": false, "reason": "Already owned"}
+	var price: int = int(spec.get("price", 2400))
+	if st.credits < price:
+		return {"ok": false, "reason": "Not enough credits"}
+	st.credits -= price
+	st.unlock_ship(ship_id)
+	if hero.equipped_ship_id == "":
+		hero.equipped_ship_id = ship_id
+	hero.commit_hero_progress()
+	GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+	return {"ok": true, "ship_id": ship_id, "price": price, "credits": st.credits}
+
+
 func _refresh() -> void:
 	for ch in _list_box.get_children():
 		ch.queue_free()
+	if _list_scroll != null:
+		_list_scroll.custom_minimum_size = Vector2(0, 320 if _mode in ["shipyard_broker", "munitions_stall"] else 210)
 	if _mode == "bounties" and _bounty_ref != null:
 		var act: Dictionary = _bounty_ref.get_active_bounty()
 		if not act.is_empty():
@@ -152,10 +242,9 @@ func _refresh() -> void:
 			row.add_child(btn)
 	elif _mode == "vendor" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
-		_sub_lbl.text = "Credits: %d cr — buy alloys/crystals or sell spare salvage (60%% value)." % st.credits
+		_sub_lbl.text = "Credits: %d cr — common industrial materials only. Rare Beskar & Kyber must be mined, salvaged, or earned." % st.credits
 		for mat_key in ["durasteel", "circuits", "tibanna", "beskar", "kyber"]:
-			var price: int = int(PRICES[mat_key])
-			var sell_p: int = int(round(float(price) * 0.6))
+			var sell_p: int = int(round(float(int(SELL_PRICES[mat_key])) * 0.6))
 			var have: int = int(st.resources.get(mat_key, 0))
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 6)
@@ -167,87 +256,206 @@ func _refresh() -> void:
 			lbl.add_theme_color_override("font_color", COL_INK)
 			row.add_child(lbl)
 			var mk: String = mat_key
-			var b_buy := Button.new()
-			b_buy.text = "Buy (%d cr)" % price
-			b_buy.disabled = st.credits < price
-			b_buy.pressed.connect(func() -> void:
-				if st.credits >= price:
-					st.credits -= price
-					_hero_ref.grant_reward(0, 0, {mk: 1}, "vendor")
-					_refresh())
-			row.add_child(b_buy)
+			if BUY_PRICES.has(mk):
+				var price: int = int(BUY_PRICES[mk])
+				var b_buy := Button.new()
+				b_buy.text = "Buy (%d cr)" % price
+				b_buy.disabled = st.credits < price
+				b_buy.pressed.connect(func() -> void:
+					if st.credits >= price:
+						st.credits -= price
+						_hero_ref.grant_reward(0, 0, {mk: 1}, "vendor")
+						_refresh())
+				row.add_child(b_buy)
+			else:
+				var rare_l := Label.new()
+				rare_l.text = "Salvage only"
+				rare_l.add_theme_font_size_override("font_size", 11)
+				rare_l.add_theme_color_override("font_color", COL_MUTED)
+				row.add_child(rare_l)
 			var b_sell := Button.new()
 			b_sell.text = "Sell (+%d cr)" % sell_p
 			b_sell.disabled = have <= 0
 			b_sell.pressed.connect(func() -> void:
 				if int(st.resources.get(mk, 0)) > 0:
-					st.resources[mk] = int(st.resources[mk]) - 1
+					st.resources[mk] = int(st.resources.get(mk, 0)) - 1
 					st.credits += sell_p
 					_hero_ref.commit_hero_progress()
 					GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
 					_refresh())
 			row.add_child(b_sell)
 
+	elif _mode == "munitions_stall" and _hero_ref != null and _hero_ref.stats != null:
+		var st: HeroStats = _hero_ref.stats
+		_sub_lbl.text = "Credits: %d cr  ·  Grenades: %d/%d — ordnance packs, power cells & starter schematics." % [st.credits, _hero_ref.grenade_count, _hero_ref.max_grenades]
+		for g_item in [
+			["Thermal Detonator Pack (+2)", "Refills 2 Thermal Detonators", 60, "thermal"],
+			["Ion EMP Grenade Pack (+2)", "Refills 2 Ion EMP Grenades", 80, "ion_emp"],
+			["Cryo Concussion Pack (+2)", "Refills 2 Cryo Charges", 85, "cryo"],
+		]:
+			var g_title: String = str(g_item[0])
+			var g_kind: String = str(g_item[3])
+			var g_cost: int = int(g_item[2])
+			_add_action_row(g_title, str(g_item[1]), g_cost, st.credits >= g_cost and _hero_ref.grenade_count < _hero_ref.max_grenades, func() -> void:
+				var res: Dictionary = BountyVendorUI.buy_grenade_pack(_hero_ref, g_kind, 2, g_cost)
+				if bool(res.get("ok", false)):
+					GameEvents.toast_message.emit("Resupplied %s (%d/%d)" % [g_title, int(res["grenade_count"]), _hero_ref.max_grenades])
+				_refresh())
+		_add_action_row("Weapon Power Cell Bundle", "+2 Tibanna, +1 Circuits", 130, st.credits >= 130, func() -> void:
+			st.credits -= 130
+			_hero_ref.grant_reward(0, 0, {"tibanna": 2, "circuits": 1}, "munitions")
+			GameEvents.toast_message.emit("Acquired Power Cell Bundle (+2 Tibanna, +1 Circuits)")
+			_refresh())
+		for s_item in [
+			["dl44_pistol", "Schematic: DL-44 Heavy Blaster", 180],
+			["thermal_detonator", "Schematic: Thermal Detonator", 220],
+			["scout_visor", "Schematic: Frontier Scout Helmet", 260],
+			["grappling_hook", "Schematic: Grappling Hook", 300],
+			["frontier_rig", "Schematic: Frontier Exile Rig", 320],
+		]:
+			var sid: String = str(s_item[0])
+			var stitle: String = str(s_item[1])
+			var scost: int = int(s_item[2])
+			var owned_s: bool = st.owns_schematic(sid)
+			_add_action_row(stitle, "Unlocked in Studio" if owned_s else "Unlocks Fabrication Schematic", 0 if owned_s else scost, (not owned_s) and st.credits >= scost, func() -> void:
+				if st.owns_schematic(sid) or st.credits < scost:
+					return
+				st.credits -= scost
+				st.unlock_schematic(sid)
+				_hero_ref.commit_hero_progress()
+				GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+				GameEvents.toast_message.emit("Unlocked %s!" % stitle)
+				_refresh(), "Owned" if owned_s else "")
+
 	elif _mode == "food_stall" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
-		_sub_lbl.text = "Credits: %d cr — hot frontier rations & healing drinks." % st.credits
+		_sub_lbl.text = "Credits: %d cr — hot frontier rations & timed field buffs." % st.credits
 		for item in [
-			["Blue Milk Cup", "+40 HP refresh", 20, "milk"],
-			["Spiced Bantha Jerky", "Refills stamina & energy", 18, "jerky"],
-			["Bacta Stimpack", "Restores 100% HP immediately", 45, "bacta"],
+			["Spiced Bantha Jerky", "+15% stamina regen for 3 min", 35, "jerky"],
+			["Blue Milk", "Gradual HP regen (+4 HP/s, 45s)", 40, "milk"],
+			["Bacta Stimpack", "Instant 100% HP heal", 90, "bacta"],
 		]:
 			_add_action_row(str(item[0]), str(item[1]), int(item[2]), st.credits >= int(item[2]), func() -> void:
 				st.credits -= int(item[2])
-				match str(item[3]):
-					"milk": _hero_ref.health.heal(40.0)
-					"jerky": _hero_ref.stamina = _hero_ref.max_stamina
-					"bacta": _hero_ref.health.reset()
+				_hero_ref.apply_food_buff(str(item[3]))
 				_hero_ref.commit_hero_progress()
 				GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
 				GameEvents.toast_message.emit("Enjoyed %s!" % str(item[0]))
 				_refresh())
 	elif _mode == "black_market" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
-		_sub_lbl.text = "Credits: %d cr — discreet off-ledger goods & Imperial patrol bribes." % st.credits
-		_add_action_row("Bribe Imperial Patrol", "Scrubs all active Imperial Heat", 65, st.credits >= 65, func() -> void:
-			st.credits -= 65
+		_sub_lbl.text = "Credits: %d cr  ·  Slicer Spikes: %d — Imperial Heat wipes & illicit schematics." % [st.credits, st.slicer_spikes]
+		_add_action_row("Imperial Heat Wipe", "Scrubs all active Imperial Heat", 180, st.credits >= 180, func() -> void:
+			st.credits -= 180
 			heat_bribe_requested.emit()
 			_hero_ref.commit_hero_progress()
 			GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
 			GameEvents.toast_message.emit("Imperial logs wiped — Heat cleared!")
 			_refresh())
-		_add_action_row("Smuggled Kyber Shard", "+1 Kyber crystal (unlocks Studio recipes)", 110, st.credits >= 110, func() -> void:
-			st.credits -= 110
-			_hero_ref.grant_reward(0, 0, {"kyber": 1}, "black_market")
-			_refresh())
-		_add_action_row("Bounty Beskar Ingot", "+2 Beskar ingots", 140, st.credits >= 140, func() -> void:
+		_add_action_row("Encrypted Slicer Spike", "Extends Hacking Terminal time windows", 140, st.credits >= 140, func() -> void:
 			st.credits -= 140
-			_hero_ref.grant_reward(0, 0, {"beskar": 2}, "black_market")
+			st.slicer_spikes += 1
+			_hero_ref.commit_hero_progress()
+			GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+			GameEvents.toast_message.emit("Purchased Slicer Spike (Owned: %d)" % st.slicer_spikes)
 			_refresh())
+		for bm_item in [
+			["cryo_concussion", "Illicit Schematic: Cryo Concussion", 750],
+			["e11s_carbine", "Illicit Schematic: E-11S Carbine", 950],
+			["dlt19x_sniper", "Illicit Schematic: DLT-19X Sniper", 1800],
+		]:
+			var bmid: String = str(bm_item[0])
+			var bmtitle: String = str(bm_item[1])
+			var bmcost: int = int(bm_item[2])
+			var bm_owned: bool = st.owns_schematic(bmid)
+			_add_action_row(bmtitle, "Unlocked in Studio" if bm_owned else "Unlocks rare Fabrication Schematic", 0 if bm_owned else bmcost, (not bm_owned) and st.credits >= bmcost, func() -> void:
+				if st.owns_schematic(bmid) or st.credits < bmcost:
+					return
+				st.credits -= bmcost
+				st.unlock_schematic(bmid)
+				_hero_ref.commit_hero_progress()
+				GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+				GameEvents.toast_message.emit("Acquired %s!" % bmtitle)
+				_refresh(), "Owned" if bm_owned else "")
 	elif _mode == "curio_stall" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
-		_sub_lbl.text = "Credits: %d cr — ancient Outer Rim charts & Force lore." % st.credits
+		_sub_lbl.text = "Credits: %d cr — shrine coordinates, crystal rumors & Force artifact exchanges (manuals unlock automatically)." % st.credits
 		var lore_read: bool = st.seen_studio_guides.has("lore_holocron_kessara")
-		_add_action_row("Ancient Holocron Fragment", "Unlocks Kessara shrine lore (one-time)" if not lore_read else "Already studied", 55, (not lore_read) and st.credits >= 55, func() -> void:
-			if st.seen_studio_guides.has("lore_holocron_kessara"):
+		var has_kyber: bool = int(st.resources.get("kyber", 0)) >= 1
+		_add_action_row("Ancient Holocron Fragment", "Force artifact study (1 Kyber) — unlocks Lightsaber schematic" if not lore_read else "Already studied", 0, (not lore_read) and has_kyber, func() -> void:
+			if st.seen_studio_guides.has("lore_holocron_kessara") or int(st.resources.get("kyber", 0)) < 1:
 				return
-			st.credits -= 55
+			st.resources["kyber"] = int(st.resources.get("kyber", 0)) - 1
 			st.seen_studio_guides.append("lore_holocron_kessara")
+			if not st.discovered_lore.has("shrine_kessara"):
+				st.discovered_lore.append("shrine_kessara")
+			if st.has_force_access():
+				st.unlock_schematic("exile_saber")
 			_hero_ref.grant_reward(120, 0, {}, "curio_lore")
 			GameEvents.dialogue_requested.emit("Relic Trader", "Curio Stall", PackedStringArray([
 				"The crystal inside flickers faintly as your hand nears it.",
 				"An etched star-line points north beyond Mos Vespera — to the Whispering Slot Canyon shrine.",
 			]))
-			_refresh())
-		_add_action_row("Kessara Shrine Chart", "Free directions to the Whispering Sanctuary", 0, true, func() -> void:
+			_refresh(), "Studied" if lore_read else "Offer 1 Kyber")
+		_add_action_row("Kessara Shrine Coordinates", "Free rumor: Whispering Slot Canyon", 0, true, func() -> void:
+			if not st.discovered_lore.has("shrine_kessara"):
+				st.discovered_lore.append("shrine_kessara")
+			_hero_ref.commit_hero_progress()
 			GameEvents.dialogue_requested.emit("Relic Trader", "Curio Stall", PackedStringArray([
 				"Follow the northern cairn road straight past the canyon arch.",
 				"The ancient Force Shrine stands in the Whispering Slot Canyon near Z -480.",
 			]))
 			_refresh())
+		_add_action_row("Ignis & Virelia Shrine Rumors", "Free coordinates to off-world shrines", 0, true, func() -> void:
+			for lk in ["shrine_ignis", "shrine_virelia"]:
+				if not st.discovered_lore.has(lk):
+					st.discovered_lore.append(lk)
+			_hero_ref.commit_hero_progress()
+			GameEvents.dialogue_requested.emit("Relic Trader", "Curio Stall", PackedStringArray([
+				"On Ignis Prime, seek the Obsidian Shrine beyond Cinderforge Citadel.",
+				"On Virelia, follow the mist path to the Sylvan Spire Sanctuary shrine.",
+			]))
+			_refresh())
+	elif _mode == "shipyard_broker" and _hero_ref != null and _hero_ref.stats != null:
+		var st: HeroStats = _hero_ref.stats
+		_sub_lbl.text = "Credits: %d cr — speeders & mid-tier starships. Capital Ships & Death Star require boarding missions." % st.credits
+		var hdr_v := Label.new()
+		hdr_v.text = "Repulsor Speeders"
+		hdr_v.add_theme_font_size_override("font_size", 11)
+		hdr_v.add_theme_color_override("font_color", COL_ACCENT)
+		_list_box.add_child(hdr_v)
+		for vid in VehicleCatalog.ORDER:
+			var v_id: String = str(vid)
+			var vspec: Dictionary = VehicleCatalog.get_spec(v_id)
+			var vprice: int = int(vspec.get("price", 650))
+			var vowned: bool = st.owns_vehicle(v_id)
+			_add_action_row(str(vspec["name"]), "%s · %.0f m/s" % [str(vspec["class_label"]), float(vspec["max_speed"])], 0 if vowned else vprice, (not vowned) and st.credits >= vprice, func() -> void:
+				var vr: Dictionary = BountyVendorUI.buy_vehicle(_hero_ref, v_id)
+				if bool(vr.get("ok", false)):
+					GameEvents.toast_message.emit("Purchased %s!" % str(vspec["name"]))
+					vehicle_purchased.emit(v_id)
+				_refresh(), "Owned" if vowned else "")
+		var hdr_s := Label.new()
+		hdr_s.text = "Starships & Freighters"
+		hdr_s.add_theme_font_size_override("font_size", 11)
+		hdr_s.add_theme_color_override("font_color", COL_ACCENT)
+		_list_box.add_child(hdr_s)
+		for sid in ShipCatalog.ORDER:
+			var s_id: String = str(sid)
+			var sspec: Dictionary = ShipCatalog.get_spec(s_id)
+			if bool(sspec.get("capital_class", false)) or bool(sspec.get("mission_only", false)):
+				continue
+			var sprice: int = int(sspec.get("price", 2400))
+			var sowned: bool = st.owns_ship(s_id)
+			_add_action_row(str(sspec["name"]), "%s · %.0f m/s" % [str(sspec["class_label"]), float(sspec["speed"])], 0 if sowned else sprice, (not sowned) and st.credits >= sprice, func() -> void:
+				var sr: Dictionary = BountyVendorUI.buy_ship(_hero_ref, s_id)
+				if bool(sr.get("ok", false)):
+					GameEvents.toast_message.emit("Purchased %s!" % str(sspec["name"]))
+					ship_purchased.emit(s_id)
+				_refresh(), "Owned" if sowned else "")
 
 
-func _add_action_row(title_txt: String, desc_txt: String, cost: int, enabled: bool, on_buy: Callable) -> void:
+func _add_action_row(title_txt: String, desc_txt: String, cost: int, enabled: bool, on_buy: Callable, custom_btn_text: String = "") -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_list_box.add_child(row)
@@ -259,7 +467,10 @@ func _add_action_row(title_txt: String, desc_txt: String, cost: int, enabled: bo
 	lbl.add_theme_color_override("font_color", COL_INK)
 	row.add_child(lbl)
 	var btn := Button.new()
-	btn.text = ("Buy (%d cr)" % cost) if cost > 0 else "Ask"
+	if custom_btn_text != "":
+		btn.text = custom_btn_text
+	else:
+		btn.text = ("Buy (%d cr)" % cost) if cost > 0 else "Ask"
 	btn.disabled = not enabled
 	btn.pressed.connect(on_buy)
 	row.add_child(btn)

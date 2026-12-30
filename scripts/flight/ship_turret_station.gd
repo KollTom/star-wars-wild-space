@@ -141,7 +141,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				GameSettings.capture_mouse_if_focused()
 		elif is_zoomed and mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_zoom_fov = clampf(_zoom_fov - 3.5, FOV_ZOOM_MIN, FOV_ZOOM_MAX)
 			return

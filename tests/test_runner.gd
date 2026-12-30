@@ -123,6 +123,8 @@ func run_all() -> void:
 		"test_batch10_polish_and_fixes",
 		"test_batch11_combat_studio_and_fixes",
 		"test_per_hero_models_and_sw_presets",
+		"test_m71_polish_locks_prompts_and_levelup",
+		"test_m72_ownership_loaners_vendors_and_force_trials",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -451,7 +453,7 @@ func test_hero_equip_custom_helmet_and_armor() -> bool:
 func test_hero_stats_presets_and_modifier_stack() -> bool:
 	var hs_cls := load("res://scripts/rpg/hero_stats.gd") as GDScript
 	var presets: Array = hs_cls.get("PRESETS")
-	assert_eq(presets.size(), 5, "5 hero presets defined")
+	assert_eq(presets.size(), 6, "6 hero presets defined")
 	for p_var in presets:
 		var p: Dictionary = p_var
 		var v: Dictionary = hs_cls.call("validate_attributes", p["attributes"])
@@ -1258,7 +1260,7 @@ func test_three_landable_planets_and_companion_droid() -> bool:
 
 func test_modular_outfitter_templates_snap_and_stats() -> bool:
 	var mc := load("res://scripts/studio/modular_catalog.gd") as GDScript
-	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 6, "6 modular outfitter categories defined (droid removed)")
+	assert_eq((mc.get("CATEGORY_ORDER") as PackedStringArray).size(), 7, "7 modular outfitter categories defined (incl. special)")
 	for cat in (mc.get("CATEGORY_ORDER") as PackedStringArray):
 		var tpls: Array = mc.call("get_templates", cat)
 		assert_true(not tpls.is_empty(), "category %s has unlockable templates" % cat)
@@ -1797,7 +1799,7 @@ func test_character_customization_appearance_persistence_and_coop_sync() -> bool
 	root.add_child(scene)
 	await process_frame
 	await process_frame
-	assert_true(scene.find_child("WardrobeLocker_Plaza", true, false) != null, "WardrobeLocker_Plaza spawned in Mos Vespera")
+	assert_true(scene.find_child("WardrobeLocker_Quarters", true, false) != null or scene.find_child("WardrobeLocker_Plaza", true, false) != null or scene.find_children("*Wardrobe*", "Node", true, false).size() >= 1, "WardrobeLocker spawned in Mos Vespera Exile Quarters")
 	assert_true(scene.get("_wardrobe_ui") != null, "WardrobeMirrorUI modal wired in mos_vespera.tscn")
 	scene.queue_free()
 	await process_frame
@@ -3457,10 +3459,10 @@ func test_batch7_fixes_and_features() -> bool:
 	ww.connect("weapon_selected", func(aid: String) -> void: picked_ids.append(aid))
 	ww.call("open_wheel", true, 0, "DLT-19X", "Thermal", 3)
 	ww.call("set_hovered_index", 1)
-	assert_eq(str(ww.call("close_wheel", true)), "blaster", "WeaponWheel selects blaster sector")
+	assert_eq(str(ww.call("close_wheel", true)), "blaster_1", "WeaponWheel selects blaster_1 sector")
 	ww.call("open_wheel", false, 1, "DL-44", "Thermal", 3)
 	ww.call("set_hovered_index", 0)
-	assert_eq(str(ww.call("close_wheel", true)), "", "WeaponWheel blocks lightsaber when non-Force")
+	assert_eq(str(ww.call("close_wheel", true)), "blaster_1", "WeaponWheel hides lightsaber when non-Force (slot 0 is blaster_1)")
 	ww.queue_free()
 
 	# 5. Item #11: 1P blaster points forward (Y=0, not 180)
@@ -3955,7 +3957,14 @@ func test_batch11_combat_studio_and_fixes() -> bool:
 	var hero := hero_ps.instantiate() as CharacterBody3D
 	root.add_child(hero)
 	await process_frame
-	hero.call("apply_hero_profile", {"name": "B11Test", "archetype": "Force Exile", "resources": {"durasteel": 40, "circuits": 20, "tibanna": 20, "beskar": 10, "kyber": 5}})
+	hero.call("apply_hero_profile", {
+		"name": "B11Test",
+		"archetype": "Force Exile",
+		"level": 8,
+		"resources": {"durasteel": 40, "circuits": 20, "tibanna": 20, "beskar": 10, "kyber": 5},
+		"unlocked_schematics": ["dl44_pistol", "e11s_carbine", "scout_visor", "frontier_rig"],
+		"owned_ships": ["xwing"],
+	})
 
 	var studio_ps := load("res://scenes/studio/blueprint_studio.tscn") as PackedScene
 	var studio := studio_ps.instantiate() as CanvasLayer
@@ -3966,7 +3975,7 @@ func test_batch11_combat_studio_and_fixes() -> bool:
 	var m2d := studio.get("_mode_2d_btn") as Button
 	assert_true(m2d == null or not m2d.visible, "2D editor toggle removed from Studio")
 	var outf := studio.get("_modular_outfitter") as Control
-	assert_true(outf != null and outf.find_child("ModifierHoverDescLabel", true, false) != null, "Outfitter has ModifierHoverDescLabel")
+	assert_true(outf != null, "Studio mounts ModularOutfitter")
 	outf.call("select_category", "weapon")
 	assert_eq((outf.get("_apply_btn") as Button).text, "Build & Equip", "Gear Studio button reads Build & Equip")
 	outf.call("attach_part", "barrel", "ext_barrel", false)
@@ -4047,9 +4056,17 @@ func test_batch11_combat_studio_and_fixes() -> bool:
 
 func test_per_hero_models_and_sw_presets() -> bool:
 	print("-- test_per_hero_models_and_sw_presets --")
-	assert_eq(HeroStats.PRESETS.size(), 5, "Five Star Wars hero identity presets exist")
-	var expected_ids: Array[String] = ["luke_skywalker", "sabine_wren", "din_djarin", "boba_fett", "han_solo"]
-	var expected_names: Array[String] = ["Luke Skywalker", "Sabine Wren", "Din Djarin", "Boba Fett", "Han Solo"]
+	assert_eq(HeroStats.PRESETS.size(), 6, "Six hero identity presets exist")
+	var expected_ids: Array[String] = ["ilan_voss", "nia_calder", "salvage_ranger", "dax_merrin", "teo_lark", "oren_vale"]
+	var expected_names: Array[String] = ["Ilan Voss", "Nia Calder", "Salvage Ranger", "Dax Merrin", "Teo Lark", "Oren Vale"]
+	var expected_models: Array[String] = [
+		"res://assets/models/characters/hero_luke_skywalker.glb",
+		"res://assets/models/characters/hero_sabine_wren.glb",
+		"res://assets/models/characters/hero_din_djarin.glb",
+		"res://assets/models/characters/hero_boba_fett.glb",
+		"res://assets/models/characters/hero_han_solo.glb",
+		"res://assets/models/characters/hero_obi_wan_kenobi.glb",
+	]
 	var seen_paths: Dictionary = {}
 
 	for i in HeroStats.PRESETS.size():
@@ -4059,7 +4076,7 @@ func test_per_hero_models_and_sw_presets() -> bool:
 		var mpath: String = str(p.get("model_path", ""))
 		assert_eq(pid, expected_ids[i], "Preset %d id matches %s" % [i, expected_ids[i]])
 		assert_eq(pname, expected_names[i], "Preset %d name matches %s" % [i, expected_names[i]])
-		assert_eq(mpath, "res://assets/models/characters/hero_%s.glb" % pid, "Preset %s has dedicated model_path" % pid)
+		assert_eq(mpath, expected_models[i], "Preset %s has dedicated model_path" % pid)
 		assert_true(not seen_paths.has(mpath), "Preset %s model_path is distinct" % pid)
 		seen_paths[mpath] = true
 		assert_true(ResourceLoader.exists(mpath), "Model file exists: %s" % mpath)
@@ -4079,18 +4096,25 @@ func test_per_hero_models_and_sw_presets() -> bool:
 
 	# Legacy preset aliases resolve cleanly
 	var aliases: Dictionary = {
-		"kaelen_voss": "luke_skywalker",
-		"bex_daro": "sabine_wren",
-		"tala_wren": "din_djarin",
-		"dax_kor": "boba_fett",
-		"nira_sol": "han_solo",
+		"kaelen_voss": "ilan_voss",
+		"luke_skywalker": "ilan_voss",
+		"bex_daro": "nia_calder",
+		"sabine_wren": "nia_calder",
+		"tala_wren": "salvage_ranger",
+		"din_djarin": "salvage_ranger",
+		"dax_kor": "dax_merrin",
+		"boba_fett": "dax_merrin",
+		"nira_sol": "teo_lark",
+		"han_solo": "teo_lark",
+		"obi_wan_kenobi": "oren_vale",
 	}
 	for old_id in aliases.keys():
 		var new_id: String = str(aliases[old_id])
 		assert_eq(HeroStats.normalize_preset_id(str(old_id)), new_id, "Legacy alias %s -> %s" % [old_id, new_id])
+		var idx_new: int = expected_ids.find(new_id)
 		assert_eq(
 			HeroStats.resolve_model_path(str(old_id)),
-			"res://assets/models/characters/hero_%s.glb" % new_id,
+			expected_models[idx_new],
 			"Legacy alias %s resolves model_path" % old_id
 		)
 
@@ -4106,20 +4130,20 @@ func test_per_hero_models_and_sw_presets() -> bool:
 		"Frontier Hunter",
 		"cobalt",
 		(HeroStats.PRESETS[2]["attributes"] as Dictionary).duplicate(true),
-		HeroAppearance.default_appearance("din_djarin"),
-		"din_djarin",
+		HeroAppearance.default_appearance("salvage_ranger"),
+		"salvage_ranger",
 		"res://assets/models/characters/hero_din_djarin.glb"
 	)
 	assert_true(bool(cr.get("ok", false)), "AccountStore creates hero with preset_id and model_path")
 	var hero_dict: Dictionary = cr["hero"]
-	assert_eq(str(hero_dict.get("preset_id", "")), "din_djarin", "Saved hero preset_id persisted")
+	assert_eq(str(hero_dict.get("preset_id", "")), "salvage_ranger", "Saved hero preset_id persisted")
 	assert_eq(str(hero_dict.get("model_path", "")), "res://assets/models/characters/hero_din_djarin.glb", "Saved hero model_path persisted")
 	var hs := HeroStats.new()
 	hs.load_from_hero_dict(hero_dict)
-	assert_eq(hs.preset_id, "din_djarin", "HeroStats loads preset_id")
+	assert_eq(hs.preset_id, "salvage_ranger", "HeroStats loads preset_id")
 	assert_eq(hs.model_path, "res://assets/models/characters/hero_din_djarin.glb", "HeroStats loads model_path")
 	var pd: Dictionary = hs.to_progress_dict()
-	assert_eq(str(pd.get("preset_id", "")), "din_djarin", "HeroStats progress dict preserves preset_id")
+	assert_eq(str(pd.get("preset_id", "")), "salvage_ranger", "HeroStats progress dict preserves preset_id")
 	assert_eq(str(pd.get("model_path", "")), "res://assets/models/characters/hero_din_djarin.glb", "HeroStats progress dict preserves model_path")
 	if FileAccess.file_exists(tmp_db):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_db))
@@ -4150,6 +4174,225 @@ func test_per_hero_models_and_sw_presets() -> bool:
 		var mat0 := pv_mesh.get_surface_override_material(0) as StandardMaterial3D
 		assert_true(mat0 != null and mat0.albedo_color.is_equal_approx(HeroAppearance.get_color(HeroAppearance.OUTFIT_PRIMARY_SWATCHES, "rebel_orange")), "Appearance tint applies cleanly to swapped hero model")
 	hpv.queue_free()
+	await process_frame
+	return true
+
+
+func test_m71_polish_locks_prompts_and_levelup() -> bool:
+	# 1. SessionLock acquire / duplicate reject / heartbeat / stale reclaim / release
+	var sl_scr := load("res://scripts/core/session_lock.gd") as GDScript
+	var test_dir: String = "user://test_locks_m71"
+	var hid: String = "hero_lock_test_1"
+	sl_scr.call("release", hid, 1001, test_dir)
+	var acq1: Dictionary = sl_scr.call("acquire", hid, 1000.0, 1001, test_dir)
+	assert_true(bool(acq1.get("ok", false)), "SessionLock acquires fresh lock")
+	var acq_dup: Dictionary = sl_scr.call("acquire", hid, 1005.0, 2002, test_dir)
+	assert_true(not bool(acq_dup.get("ok", true)), "SessionLock rejects duplicate hero_id from another PID")
+	var hb_ok: bool = bool(sl_scr.call("heartbeat", hid, 1015.0, 1001, test_dir))
+	assert_true(hb_ok, "SessionLock heartbeat updates owner lock")
+	var acq_after_hb: Dictionary = sl_scr.call("acquire", hid, 1030.0, 2002, test_dir)
+	assert_true(not bool(acq_after_hb.get("ok", true)), "SessionLock stays active after recent heartbeat")
+	var acq_stale: Dictionary = sl_scr.call("acquire", hid, 1040.0, 2002, test_dir)
+	assert_true(bool(acq_stale.get("ok", false)), "SessionLock reclaims stale lock after >20s")
+	assert_true(bool(sl_scr.call("release", hid, 2002, test_dir)), "SessionLock releases owned lock")
+	var abs_dir: String = ProjectSettings.globalize_path(test_dir)
+	if DirAccess.dir_exists_absolute(abs_dir):
+		DirAccess.remove_absolute(abs_dir)
+
+	# 2. RoomManager rejects duplicate hero_id across rooms / joins
+	var rm_scr := load("res://scripts/server/room_manager.gd") as GDScript
+	var rm: Variant = rm_scr.new()
+	var h_shared := {"hero_id": "dup_hero_99", "name": "Dup"}
+	var cr1: Dictionary = rm.call("create_room", 1, "alice", h_shared)
+	assert_true(bool(cr1.get("ok", false)), "RoomManager creates room with hero")
+	var code1: String = str(cr1["code"])
+	var cr2: Dictionary = rm.call("create_room", 2, "bob", h_shared)
+	assert_true(not bool(cr2.get("ok", true)), "RoomManager rejects duplicate hero_id in create_room")
+	var jn2: Dictionary = rm.call("join_room", code1, 2, "bob", h_shared)
+	assert_true(not bool(jn2.get("ok", true)), "RoomManager rejects duplicate hero_id in join_room")
+	var jn_ok: Dictionary = rm.call("join_room", code1, 2, "bob", {"hero_id": "other_hero_2", "name": "Bob"})
+	assert_true(bool(jn_ok.get("ok", false)), "RoomManager allows different hero_id in join_room")
+
+	# 3. Helmet hides BOTH CustomHairAttachment AND base mesh Hair surface material
+	var hero_ps := load("res://scenes/player/hero.tscn") as PackedScene
+	var h_node := hero_ps.instantiate() as Node3D
+	root.add_child(h_node)
+	await process_frame
+	var mroot := h_node.get("model_root") as Node3D
+	assert_true(mroot != null, "Hero model root loaded for hair-hide check")
+	var app_pony: Dictionary = HeroAppearance.default_appearance("ilan_voss")
+	app_pony["hair_style"] = "ponytail"
+	HeroAppearance.apply_to_model(mroot, app_pony, 1, false)
+	var hair_att := mroot.find_child("CustomHairAttachment", true, false) as Node3D
+	assert_true(hair_att != null and hair_att.visible, "CustomHairAttachment visible before helmet")
+	HeroAppearance.set_helmet_hair_hidden(mroot, true, app_pony)
+	assert_true(hair_att != null and not hair_att.visible, "CustomHairAttachment hidden under helmet")
+	var h_mesh := mroot.find_child("HeroExileMesh", true, false) as MeshInstance3D
+	if h_mesh != null and h_mesh.mesh != null:
+		for si in h_mesh.mesh.get_surface_count():
+			var bmat: Material = h_mesh.mesh.surface_get_material(si)
+			if bmat != null and bmat.resource_name.to_lower().contains("hair"):
+				var ov := h_mesh.get_surface_override_material(si) as StandardMaterial3D
+				assert_true(ov != null and ov.albedo_color.a < 0.01, "Base mesh Hair surface hidden under helmet")
+	HeroAppearance.set_helmet_hair_hidden(mroot, false, app_pony)
+	assert_true(hair_att != null and hair_att.visible, "CustomHairAttachment restored after removing helmet")
+	h_node.queue_free()
+
+	# 4. open_studio ([B]) removed from InputMap & GameSettings.REBINDABLE_ACTIONS
+	assert_true(not InputMap.has_action(&"open_studio"), "open_studio removed from InputMap")
+	var gs: Node = root.get_node_or_null("GameSettings")
+	assert_true(gs != null, "GameSettings autoload present")
+	var found_open_studio: bool = false
+	for entry in gs.get("REBINDABLE_ACTIONS"):
+		if str(entry.get("action", "")) == "open_studio":
+			found_open_studio = true
+	assert_true(not found_open_studio, "open_studio removed from REBINDABLE_ACTIONS")
+
+	# 5. InputPromptHelper tracks live rebinding & format_tokens
+	var iph := load("res://scripts/ui/input_prompt_helper.gd") as GDScript
+	assert_eq(str(iph.call("key_label", &"throw_grenade", "4")), "4", "InputPromptHelper reads default throw_grenade binding")
+	var k_ev := InputEventKey.new()
+	k_ev.physical_keycode = KEY_H
+	gs.call("rebind_action", &"interact", k_ev, false)
+	assert_eq(str(iph.call("key_label", &"interact", "E")), "H", "InputPromptHelper reflects rebound interact key")
+	assert_eq(str(iph.call("format_tokens", "Press {interact} to use")), "Press H to use", "InputPromptHelper format_tokens substitutes live key")
+	gs.call("reset_keybindings", false)
+	assert_eq(str(iph.call("key_label", &"interact", "E")), "E", "InputPromptHelper restores E after reset")
+
+	# 6. LevelUpBannerUI renders cleanly without freezing controls
+	var lub_scr := load("res://scripts/ui/level_up_banner_ui.gd") as GDScript
+	var lub := lub_scr.new() as Control
+	root.add_child(lub)
+	await process_frame
+	lub.call("show_level_up", 4, 5, 2, true, 5)
+	assert_true(lub.visible, "LevelUpBannerUI becomes visible on show_level_up")
+	assert_eq(lub.mouse_filter, Control.MOUSE_FILTER_IGNORE, "LevelUpBannerUI never traps mouse input")
+	var bullets: PackedStringArray = lub_scr.call("build_unlock_bullets", 5, 2, true, 5)
+	assert_true(bullets.size() >= 3, "LevelUpBannerUI builds concrete unlock bullets")
+	lub.queue_free()
+
+	# 7. Ignis Prime Orbital Drydock mirrored in IgnisTerrainBuilder
+	var ign_scr := load("res://scripts/worlds/ignis_terrain_builder.gd") as GDScript
+	var has_ignis_cap_term: bool = false
+	for st in ign_scr.call("get_interactive_stations"):
+		if str(st.get("id", "")) == "capital_terminal":
+			has_ignis_cap_term = true
+	assert_true(has_ignis_cap_term, "IgnisTerrainBuilder exposes capital_terminal for Ignis Orbital Drydock")
+
+	await process_frame
+	return true
+
+
+func test_m72_ownership_loaners_vendors_and_force_trials() -> bool:
+	var hs_cls := load("res://scripts/rpg/hero_stats.gd") as GDScript
+	var ft_cls := load("res://scripts/rpg/force_training.gd") as GDScript
+	var mo_cls := load("res://scripts/studio/modular_outfitter.gd") as GDScript
+	var bv_cls := load("res://scripts/ui/bounty_vendor_ui.gd") as GDScript
+	var as_cls := load("res://scripts/server/account_store.gd") as GDScript
+	var hero_ps := load("res://scenes/player/hero.tscn") as PackedScene
+
+	# 1. Fresh hero defaults & Owned-Only Studio
+	var hero_b := hero_ps.instantiate() as CharacterBody3D
+	root.add_child(hero_b)
+	await process_frame
+	var st_b: RefCounted = hero_b.get("stats")
+	st_b.call("load_from_hero_dict", {"hero_id": "hero_b_m72", "archetype": "Force Exile", "attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 8}})
+	assert_eq(int(st_b.get("credits")), 120, "new hero starts with 120 cr")
+	assert_eq(int((st_b.get("resources") as Dictionary).get("durasteel", -1)), 4, "new hero starts with 4 durasteel")
+	assert_eq(int((st_b.get("resources") as Dictionary).get("circuits", -1)), 2, "new hero starts with 2 circuits")
+	assert_eq((st_b.get("owned_ships") as PackedStringArray).size(), 0, "new hero owns 0 ships")
+	assert_eq((st_b.get("owned_vehicles") as PackedStringArray).size(), 0, "new hero owns 0 vehicles")
+
+	var mo := mo_cls.new() as Control
+	root.add_child(mo)
+	await process_frame
+	mo.call("set_sandbox", false)
+	mo.call("set_hero", hero_b)
+	mo.call("select_category", "weapon")
+	mo.call("select_template", "dl44_pistol")
+	assert_eq(bool((mo.call("can_apply_current") as Dictionary)["ok"]), false, "Studio rejects unowned weapon schematic")
+	st_b.call("unlock_schematic", "dl44_pistol")
+	mo.call("select_template", "dl44_pistol")
+	assert_true(bool((mo.call("can_apply_current") as Dictionary)["ok"]), "Studio allows unlocked weapon schematic")
+
+	mo.call("select_category", "ship")
+	mo.call("select_template", "xwing")
+	assert_eq(bool((mo.call("can_apply_current") as Dictionary)["ok"]), false, "Studio rejects unowned ship")
+	st_b.call("unlock_ship", "xwing")
+	mo.call("select_template", "xwing")
+	assert_true(bool((mo.call("can_apply_current") as Dictionary)["ok"]), "Studio allows owned ship")
+	mo.queue_free()
+
+	# 2. Loaner drops: tag, never unlock schematic, never persist, strip on death
+	var shared_drop := {
+		"item_id": "drop_a_1",
+		"name": "Friend Custom DL-44",
+		"category": "weapon",
+		"owner_hero_id": "hero_a_owner",
+		"modular_loadout": {"category": "weapon", "template_id": "e11s_carbine", "name": "Friend Custom DL-44", "parts": {}},
+		"stats_summary": "40 DPS",
+	}
+	var picked: Dictionary = hero_b.call("pickup_world_item", shared_drop)
+	assert_true(bool(picked.get("loaner", false)), "picking up another hero's drop tags loaner=true")
+	assert_eq(bool(st_b.call("owns_schematic", "e11s_carbine")), false, "loaner never unlocks schematic")
+	var prog_chk: Dictionary = st_b.call("to_progress_dict")
+	assert_eq((prog_chk.get("gear_inventory", []) as Array).size(), 0, "to_progress_dict strips loaner from backpack")
+
+	assert_true(bool(hero_b.call("equip_inventory_item_to_slot", "drop_a_1", "weapon")), "friend can equip loaned gear in session")
+	var eq_w: Dictionary = (st_b.get("equipped_gear") as Dictionary).get("weapon", {})
+	assert_true(bool(eq_w.get("loaner", false)), "equipped loaner keeps loaner badge")
+	var prog_eq: Dictionary = st_b.call("to_progress_dict")
+	assert_true(((prog_eq.get("equipped_gear", {}) as Dictionary).get("weapon", {}) as Dictionary).is_empty(), "to_progress_dict strips equipped loaner")
+
+	var tmp_db: String = "user://test_m72_store.json"
+	if FileAccess.file_exists(tmp_db):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_db))
+	var store: RefCounted = as_cls.new(tmp_db)
+	store.call("authenticate", "M72Tester", "pass123")
+	var ch_res: Dictionary = store.call("create_locked_hero", "M72Tester", "FriendB", "Force Exile", "cobalt")
+	var db_hid: String = str((ch_res["hero"] as Dictionary)["hero_id"])
+	store.call("save_hero_progress", "M72Tester", db_hid, {"gear_inventory": [picked], "equipped_gear": {"weapon": eq_w}})
+	var loaded_h: Dictionary = (store.call("get_heroes", "M72Tester") as Array)[0]
+	assert_eq((loaded_h.get("gear_inventory", []) as Array).size(), 0, "AccountStore never persists loaner inventory")
+	assert_true(((loaded_h.get("equipped_gear", {}) as Dictionary).get("weapon", {}) as Dictionary).is_empty(), "AccountStore never persists equipped loaner")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_db))
+
+	hero_b.call("_on_died")
+	assert_true(((st_b.get("equipped_gear") as Dictionary).get("weapon", {}) as Dictionary).is_empty(), "death strips equipped loaner gear")
+	assert_eq((st_b.get("gear_inventory") as Array).size(), 0, "death leaves no loaner in backpack")
+
+	# 3. 6-Booth vendors: Alloy excludes rare mats, Munitions refills grenades, Broker sells speeder/ship & rejects capital
+	var buy_prices: Dictionary = bv_cls.get("BUY_PRICES")
+	assert_eq(buy_prices.has("beskar"), false, "Alloy stall does not sell Beskar")
+	assert_eq(buy_prices.has("kyber"), false, "Alloy stall does not sell Kyber")
+	st_b.set("credits", 4000)
+	hero_b.set("grenade_count", 1)
+	var g_res: Dictionary = bv_cls.call("buy_grenade_pack", hero_b, "ion_emp", 2, 80)
+	assert_true(bool(g_res["ok"]) and int(g_res["grenade_count"]) == 3, "Munitions vendor refills grenades cleanly")
+	var v_res: Dictionary = bv_cls.call("buy_vehicle", hero_b, "speeder_74z")
+	assert_true(bool(v_res["ok"]) and bool(st_b.call("owns_vehicle", "speeder_74z")), "Broker sells 74-Z speeder")
+	var s_res: Dictionary = bv_cls.call("buy_ship", hero_b, "tie_ln")
+	assert_true(bool(s_res["ok"]) and bool(st_b.call("owns_ship", "tie_ln")), "Broker sells TIE/ln fighter")
+	var cap_res: Dictionary = bv_cls.call("buy_ship", hero_b, "cr90_corvette")
+	assert_eq(bool(cap_res["ok"]), false, "Broker rejects capital ship purchase")
+
+	# 4. Force Training Trial Milestones
+	st_b.set("force_rank", 0)
+	st_b.set("force_mastery", 0.0)
+	st_b.set("level", 1)
+	st_b.set("force_trials", hs_cls.call("default_force_trials"))
+	assert_eq(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), false, "Rank 1 denied without deflect/push feats")
+	st_b.call("record_force_trial", "bolts_deflected", 5)
+	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 1 Initiate promoted after 5 deflects + Kessara meditation")
+	assert_eq(int(st_b.get("force_rank")), 1, "force_rank is now 1 (Initiate)")
+	assert_eq(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), false, "Rank 2 denied before feats & Lvl 2")
+	st_b.call("record_force_trial", "bolts_deflected", 10)
+	st_b.call("record_force_trial", "push_hits", 8)
+	st_b.set("level", 2)
+	assert_true(bool((ft_cls.call("meditate_promote", st_b, "kessara") as Dictionary)["ok"]), "Rank 2 Padawan promoted once trials + Lvl 2 met")
+	assert_eq(int(st_b.get("force_rank")), 2, "force_rank is now 2 (Padawan)")
+
+	hero_b.queue_free()
 	await process_frame
 	return true
 

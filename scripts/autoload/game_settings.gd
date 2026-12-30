@@ -42,7 +42,6 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Ship & UI","action": "galaxy_map",      "label": "Galaxy / Surface map"},
 	{"group": "Ship & UI","action": "inventory",       "label": "Inventory"},
 	{"group": "Ship & UI","action": "character_sheet", "label": "Character sheet"},
-	{"group": "Ship & UI","action": "open_studio",     "label": "Design studio"},
 	{"group": "Ship & UI","action": "build_mode",      "label": "Base build mode"},
 	{"group": "Ship & UI","action": "power_wep",       "label": "Ship power: Weapons"},
 	{"group": "Ship & UI","action": "power_eng",       "label": "Ship power: Engines"},
@@ -83,6 +82,27 @@ func _ready() -> void:
 	load_settings()
 	apply_audio()
 	apply_graphics_preset(graphics_preset, false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		release_mouse()
+
+
+func _exit_tree() -> void:
+	release_mouse()
+
+
+static func release_mouse() -> void:
+	if not DisplayServer.get_name().begins_with("headless"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+static func capture_mouse_if_focused() -> void:
+	if DisplayServer.get_name().begins_with("headless"):
+		return
+	if DisplayServer.window_is_focused():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _capture_default_bindings() -> void:

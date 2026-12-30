@@ -418,10 +418,7 @@ func set_equipped_gear(equipped_gear: Dictionary) -> void:
 		_preview_helmet.rotation_degrees = Vector3(0.0, 180.0, 0.0)
 		_preview_helmet.scale = Vector3(0.84, 0.84, 0.84)
 		hat.add_child(_preview_helmet)
-	for ch_h in _model_root.find_children("*", "Node3D", true, false):
-		var nm_h: String = ch_h.name.to_lower()
-		if nm_h.contains("hair") or nm_h.contains("horn") or nm_h.contains("lekku"):
-			(ch_h as Node3D).visible = not has_helm
+	HeroAppearance.set_helmet_hair_hidden(_model_root, has_helm, _current_app)
 	var a_rec: Dictionary = equipped_gear.get("armor", {}) if equipped_gear.get("armor", {}) is Dictionary else {}
 	if a_rec.has("modular_loadout") and a_rec["modular_loadout"] is Dictionary:
 		var aml: Dictionary = a_rec["modular_loadout"]
@@ -450,7 +447,8 @@ func set_equipped_gear(equipped_gear: Dictionary) -> void:
 func set_appearance(appearance_raw: Variant) -> void:
 	_current_app = HeroAppearance.sanitize(appearance_raw)
 	if _model_root != null:
-		HeroAppearance.apply_to_model(_model_root, _current_app, 1)
+		var has_helm: bool = (_preview_helmet != null and is_instance_valid(_preview_helmet))
+		HeroAppearance.apply_to_model(_model_root, _current_app, 1, has_helm)
 	if _saber != null:
 		var kcol: Color = AccountStore.get_kyber_color(str(_current_app["kyber_id"]))
 		_saber.blade_color = kcol

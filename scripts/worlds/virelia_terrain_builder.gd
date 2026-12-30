@@ -110,8 +110,10 @@ static func get_vehicle_terminals() -> Array[Dictionary]:
 static func get_interactive_stations() -> Array[Dictionary]:
 	return [
 		{"id": "sabacc",          "pos": Vector3(-14.0, 0.0, 2.0),    "radius": 3.4, "prompt": "Play Corellian Sabacc (Sanctuary Lodge)"},
-		{"id": "vendor",          "pos": Vector3(-8.8, 0.0, 1.5),     "radius": 3.1, "prompt": "Kyber Artisan & Herbalist Stall"},
+		{"id": "vendor",          "pos": Vector3(-8.8, 0.0, 1.5),     "radius": 3.1, "prompt": "Sanctuary Alloy & Parts Stall"},
+		{"id": "munitions_stall", "pos": Vector3(-4.2, 0.0, 5.2),     "radius": 3.1, "prompt": "Munitions & Grenade Quartermaster"},
 		{"id": "food_stall",      "pos": Vector3(-8.8, 0.0, -4.5),    "radius": 3.1, "prompt": "Sanctuary Tea & Rations Stall"},
+		{"id": "shipyard_broker", "pos": Vector3(13.2, 0.0, 10.5),    "radius": 3.2, "prompt": "Shipyard & Speeder Broker"},
 		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
 		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
 		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
@@ -342,6 +344,7 @@ static func _build_sylvan_hub(hub: Node3D, wmat: ShaderMaterial) -> void:
 	_place_glb(hub, "virelia_kyber_spire.glb", Vector3(9.5, 1.2, -26.5), -32.0, Vector3.ONE, true, false)
 	var shrine := ForceShrine.new()
 	shrine.shrine_name = "Virelia Kyber Temple"
+	shrine.planet_id = "virelia"
 	shrine.position = Vector3(0.0, 2.22, -28.0)
 	hub.add_child(shrine)
 

@@ -94,6 +94,9 @@ var _sniper_scope_active: bool = false
 var _sniper_scope_zoom: float = 1.0
 var _sniper_scope_range: float = -1.0
 var _grenade_lbl: Label
+var _interact_key_lbl: Label
+var _key_strip_caps: Array[Dictionary] = []
+var _level_up_banner: LevelUpBannerUI
 var _armor_gadgets: PackedStringArray = PackedStringArray()
 var _pulse_reveal_timer: float = 0.0
 var _surface_wp_active: bool = false
@@ -117,6 +120,7 @@ var _sheet_stats_box: VBoxContainer
 var _sheet_inv_box: VBoxContainer
 var _sheet_equipped_box: VBoxContainer
 var _sheet_bag_box: VBoxContainer
+var _sheet_inv_mats_lbl: Label
 var _sheet_active_tab: int = 0  # 0 stats, 1 inventory
 var _heat_lbl: Label
 var _bounty_lbl: Label
@@ -157,9 +161,12 @@ func _ready() -> void:
 	GameEvents.player_death_state_changed.connect(_on_player_death_state_changed)
 	GameEvents.sniper_scope_changed.connect(_on_sniper_scope_changed)
 	GameEvents.dialogue_requested.connect(_on_dialogue_requested)
+	GameEvents.hero_leveled_up.connect(_on_hero_leveled_up)
+	if GameSettings != null and not GameSettings.keybindings_changed.is_connected(_refresh_keybind_prompts):
+		GameSettings.keybindings_changed.connect(_refresh_keybind_prompts)
 
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_refresh_keybind_prompts()
+	GameSettings.capture_mouse_if_focused()
 
 
 func set_hero(hero: HeroController) -> void:
@@ -477,20 +484,20 @@ func _build_ui() -> void:
 	i_row.add_theme_constant_override("separation", 12)
 	_interact_banner.add_child(i_row)
 
-	var e_key := Label.new()
-	e_key.text = "E"
-	e_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	e_key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	e_key.custom_minimum_size = Vector2(32, 30)
-	e_key.add_theme_font_size_override("font_size", 15)
-	e_key.add_theme_color_override("font_color", FrontierTheme.COL_INK_DARK)
+	_interact_key_lbl = Label.new()
+	_interact_key_lbl.text = InputPromptHelper.key_label(&"interact", "E")
+	_interact_key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interact_key_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_interact_key_lbl.custom_minimum_size = Vector2(32, 30)
+	_interact_key_lbl.add_theme_font_size_override("font_size", 15)
+	_interact_key_lbl.add_theme_color_override("font_color", FrontierTheme.COL_INK_DARK)
 	var e_sb := StyleBoxFlat.new()
 	e_sb.bg_color = Color(1.0, 0.74, 0.16, 1.0)
 	e_sb.border_color = Color(1.0, 0.92, 0.62, 1.0)
 	e_sb.set_border_width_all(2)
 	e_sb.set_corner_radius_all(4)
-	e_key.add_theme_stylebox_override("normal", e_sb)
-	i_row.add_child(e_key)
+	_interact_key_lbl.add_theme_stylebox_override("normal", e_sb)
+	i_row.add_child(_interact_key_lbl)
 
 	_interact_lbl = Label.new()
 	_interact_lbl.text = "Interact"
@@ -590,7 +597,7 @@ func _build_ui() -> void:
 
 	_grenade_lbl = Label.new()
 	_grenade_lbl.name = "GrenadeStatusLabel"
-	_grenade_lbl.text = "· [6] Thermal x3"
+	_grenade_lbl.text = "· %s Thermal x3" % InputPromptHelper.bracket(&"throw_grenade", "4")
 	_grenade_lbl.add_theme_font_size_override("font_size", 12)
 	_grenade_lbl.add_theme_color_override("font_color", COL_ACCENT)
 	w_sub.add_child(_grenade_lbl)
@@ -600,10 +607,13 @@ func _build_ui() -> void:
 	key_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key_strip.add_theme_constant_override("separation", 6)
 	bot_right.add_child(key_strip)
-	for pair in [["U", "Wheel"], ["B", "Studio"], ["Tab", "Hero"], ["M", "Map"]]:
-		key_strip.add_child(_make_keycap(pair[0]))
+	_key_strip_caps.clear()
+	for pair in [[&"weapon_wheel", "U", "Wheel"], [&"character_sheet", "Tab", "Hero"], [&"inventory", "I", "Bag"], [&"galaxy_map", "M", "Map"]]:
+		var cap := _make_keycap(InputPromptHelper.key_label(pair[0], pair[1]))
+		key_strip.add_child(cap)
+		_key_strip_caps.append({"action": pair[0], "fallback": pair[1], "label": cap})
 		var kl := Label.new()
-		kl.text = pair[1]
+		kl.text = pair[2]
 		kl.add_theme_font_size_override("font_size", 10)
 		kl.add_theme_color_override("font_color", COL_INK_MUTED)
 		key_strip.add_child(kl)
@@ -633,14 +643,24 @@ func _build_ui() -> void:
 	# Quiet Toast Notification Banner (top center)
 	_toast_label = Label.new()
 	_toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_toast_label.offset_top = 56
-	_toast_label.offset_left = -220
-	_toast_label.offset_right = 220
+	_toast_label.offset_top = 68
+	_toast_label.offset_left = -260
+	_toast_label.offset_right = 260
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_label.add_theme_font_size_override("font_size", 14)
-	_toast_label.add_theme_color_override("font_color", COL_ACCENT)
-	_toast_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.70))
+	_toast_label.add_theme_font_size_override("font_size", 15)
+	_toast_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
+	_toast_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	_toast_label.add_theme_constant_override("shadow_offset_y", 1)
+	var toast_sb := StyleBoxFlat.new()
+	toast_sb.bg_color = Color(0.05, 0.06, 0.09, 0.82)
+	toast_sb.border_color = Color(0.92, 0.72, 0.34, 0.85)
+	toast_sb.set_border_width_all(1)
+	toast_sb.set_corner_radius_all(6)
+	toast_sb.content_margin_left = 14
+	toast_sb.content_margin_right = 14
+	toast_sb.content_margin_top = 6
+	toast_sb.content_margin_bottom = 6
+	_toast_label.add_theme_stylebox_override("normal", toast_sb)
 	_toast_label.modulate.a = 0.0
 	_toast_label.visible = false
 	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -782,8 +802,12 @@ func _build_ui() -> void:
 		if _bottom_hud_row != null:
 			_bottom_hud_row.visible = true
 		if not DisplayServer.get_name().begins_with("headless") and not _paused and not _sheet_open:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+			GameSettings.capture_mouse_if_focused())
 	_root.add_child(_dialogue_box)
+
+	_level_up_banner = LevelUpBannerUI.new()
+	_level_up_banner.name = "LevelUpBannerUI"
+	_root.add_child(_level_up_banner)
 
 	# Full-screen Death Overlay ("Defeated" + live countdown + clickable Respawn button)
 	_death_overlay = ColorRect.new()
@@ -1004,6 +1028,13 @@ func _build_character_sheet() -> void:
 	eq_head.add_theme_color_override("font_color", COL_ACCENT)
 	_sheet_inv_box.add_child(eq_head)
 
+	_sheet_inv_mats_lbl = Label.new()
+	_sheet_inv_mats_lbl.name = "InventoryMaterialsLabel"
+	_sheet_inv_mats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sheet_inv_mats_lbl.add_theme_font_size_override("font_size", 11)
+	_sheet_inv_mats_lbl.add_theme_color_override("font_color", COL_INK_MUTED)
+	_sheet_inv_box.add_child(_sheet_inv_mats_lbl)
+
 	_sheet_equipped_box = VBoxContainer.new()
 	_sheet_equipped_box.add_theme_constant_override("separation", 5)
 	_sheet_inv_box.add_child(_sheet_equipped_box)
@@ -1183,7 +1214,10 @@ func _set_sheet_open(open: bool) -> void:
 		if _sheet_close_btn != null:
 			_sheet_close_btn.grab_focus()
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+		if open:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			GameSettings.capture_mouse_if_focused()
 
 
 func _refresh_character_sheet() -> void:
@@ -1227,7 +1261,14 @@ func _refresh_inventory_panel() -> void:
 	for ch in _sheet_bag_box.get_children():
 		ch.queue_free()
 
-	for slot_def in [["weapon", "Primary"], ["weapon_2", "Blaster 2"], ["helmet", "Helmet"], ["armor", "Armor"], ["grenade", "Grenade"]]:
+	if _sheet_inv_mats_lbl != null and _hero_ref.stats != null:
+		var rm: Dictionary = _hero_ref.stats.resources
+		_sheet_inv_mats_lbl.text = "Materials:  Durasteel %d  ·  Circuits %d  ·  Tibanna %d  ·  Beskar %d  ·  Kyber %d" % [
+			int(rm.get("durasteel", 0)), int(rm.get("circuits", 0)), int(rm.get("tibanna", 0)),
+			int(rm.get("beskar", 0)), int(rm.get("kyber", 0))
+		]
+
+	for slot_def in [["weapon", "Primary"], ["weapon_2", "Blaster 2"], ["helmet", "Helmet"], ["armor", "Armor"], ["grenade", "Grenade"], ["special", "Special"]]:
 		var slot: String = str(slot_def[0])
 		var slot_title: String = str(slot_def[1])
 		var rec: Dictionary = _hero_ref.stats.equipped_gear.get(slot, {})
@@ -1246,12 +1287,14 @@ func _refresh_inventory_panel() -> void:
 		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nlbl.add_theme_font_size_override("font_size", 12)
 		if rec.is_empty():
-			nlbl.text = "Empty" if slot in ["weapon_2", "helmet", "armor"] else "Standard issue"
+			nlbl.text = "Empty" if slot in ["weapon_2", "helmet", "armor", "special"] else "Standard issue"
 			nlbl.add_theme_color_override("font_color", COL_INK_SUBTLE)
 			row.add_child(nlbl)
 		else:
-			nlbl.text = "%s (%s)" % [str(rec.get("name", "Gear")), str(rec.get("stats_summary", ""))]
-			nlbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+			var is_loaned_eq: bool = bool(rec.get("loaner", false))
+			var eq_prefix: String = "[Loaned] " if is_loaned_eq else ""
+			nlbl.text = "%s%s (%s)" % [eq_prefix, str(rec.get("name", "Gear")), str(rec.get("stats_summary", ""))]
+			nlbl.add_theme_color_override("font_color", Color(0.45, 0.86, 0.98) if is_loaned_eq else COL_INK_PRIMARY)
 			row.add_child(nlbl)
 			var slot_cap: String = slot
 			var ubtn := Button.new()
@@ -1272,7 +1315,7 @@ func _refresh_inventory_panel() -> void:
 	var inv: Array[Dictionary] = _hero_ref.stats.gear_inventory
 	if inv.is_empty():
 		var empty_l := Label.new()
-		empty_l.text = "No spare custom gear yet — build items in Studio [B] or pick up dropped gear [E]."
+		empty_l.text = "No spare custom gear yet — craft at a Fabrication Workbench %s or pick up dropped gear." % InputPromptHelper.bracket(&"interact", "E")
 		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty_l.add_theme_font_size_override("font_size", 11)
 		empty_l.add_theme_color_override("font_color", COL_INK_SUBTLE)
@@ -1290,10 +1333,12 @@ func _refresh_inventory_panel() -> void:
 			brow.add_theme_constant_override("separation", 5)
 			_sheet_bag_box.add_child(brow)
 			var ilbl := Label.new()
-			ilbl.text = "%s · %s" % [str(item.get("name", "Item")), str(item.get("stats_summary", icat.capitalize()))]
+			var is_loaned_it: bool = bool(item.get("loaner", false))
+			var it_prefix: String = "[Loaned] " if is_loaned_it else ""
+			ilbl.text = "%s%s · %s" % [it_prefix, str(item.get("name", "Item")), str(item.get("stats_summary", icat.capitalize()))]
 			ilbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ilbl.add_theme_font_size_override("font_size", 11)
-			ilbl.add_theme_color_override("font_color", COL_INK_PRIMARY)
+			ilbl.add_theme_color_override("font_color", Color(0.45, 0.86, 0.98) if is_loaned_it else COL_INK_PRIMARY)
 			brow.add_child(ilbl)
 			if is_blaster_item:
 				var eq1_btn := Button.new()
@@ -1317,7 +1362,7 @@ func _refresh_inventory_panel() -> void:
 				eq_btn.text = "Equip"
 				eq_btn.custom_minimum_size = Vector2(56, 24)
 				eq_btn.pressed.connect(func() -> void:
-					_hero_ref.equip_inventory_item_to_slot(iid, icat if icat in ["helmet", "armor", "grenade"] else "weapon")
+					_hero_ref.equip_inventory_item_to_slot(iid, icat if icat in ["helmet", "armor", "grenade", "special"] else "weapon")
 					_refresh_inventory_panel())
 				brow.add_child(eq_btn)
 			var dr_btn := Button.new()
@@ -1371,7 +1416,10 @@ func _set_paused(p: bool) -> void:
 	if p and _pause_resume_btn != null:
 		_pause_resume_btn.grab_focus()
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if p else Input.MOUSE_MODE_CAPTURED
+		if p:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			GameSettings.capture_mouse_if_focused()
 
 
 func _on_resume() -> void:
@@ -1464,9 +1512,34 @@ func _on_weapon(wname: String, ignited: bool, blocking: bool, perfect: bool) -> 
 		_crosshair_dirty = true
 	if _grenade_lbl != null and _hero_ref != null:
 		var gname: String = str(_hero_ref.equipped_grenade.get("name", "Thermal")).split(" ")[0]
-		var gtxt: String = "· [6] %s x%d" % [gname, _hero_ref.grenade_count]
+		var gtxt: String = "· %s %s x%d" % [InputPromptHelper.bracket(&"throw_grenade", "4"), gname, _hero_ref.grenade_count]
 		if _grenade_lbl.text != gtxt:
 			_grenade_lbl.text = gtxt
+
+
+func _refresh_keybind_prompts() -> void:
+	if _interact_key_lbl != null:
+		_interact_key_lbl.text = InputPromptHelper.key_label(&"interact", "E")
+	for entry in _key_strip_caps:
+		var cap := entry["label"] as Label
+		if cap != null:
+			cap.text = InputPromptHelper.key_label(entry["action"], str(entry["fallback"]))
+	if _grenade_lbl != null and _hero_ref != null:
+		var gname: String = str(_hero_ref.equipped_grenade.get("name", "Thermal")).split(" ")[0]
+		_grenade_lbl.text = "· %s %s x%d" % [InputPromptHelper.bracket(&"throw_grenade", "4"), gname, _hero_ref.grenade_count]
+	elif _grenade_lbl != null:
+		_grenade_lbl.text = "· %s Thermal x3" % InputPromptHelper.bracket(&"throw_grenade", "4")
+
+
+func _on_hero_leveled_up(new_level: int, unspent_points: int) -> void:
+	if AudioDirector != null:
+		AudioDirector.play_level_up_fanfare()
+	if _level_up_banner != null:
+		var has_force: bool = (_hero_ref != null and _hero_ref.has_force_access())
+		var eng_lvl: int = 1
+		if _hero_ref != null and _hero_ref.stats != null:
+			eng_lvl = int(_hero_ref.stats.get_derived().get("eng_level", 1))
+		_level_up_banner.show_level_up(maxi(1, new_level - 1), new_level, unspent_points, has_force, eng_lvl)
 
 
 func _on_cam_mode(is_1p: bool) -> void:
@@ -1488,7 +1561,7 @@ func _on_session_info(mode_label: String, room_code: String, peer_count: int) ->
 func _on_revive_prompt(show: bool, ally_name: String, progress: float) -> void:
 	_revive_box.visible = show
 	if show:
-		_revive_label.text = "Hold E to revive %s" % ally_name
+		_revive_label.text = "Hold %s to revive %s" % [InputPromptHelper.key_label(&"interact", "E"), ally_name]
 		_revive_bar.value = progress
 
 
@@ -1539,7 +1612,7 @@ func _close_helmet_wheel(commit_hovered: bool = true) -> void:
 	if _hero_ref != null and not _sheet_open:
 		_hero_ref.studio_open = false
 	if not DisplayServer.get_name().begins_with("headless") and not _paused and not _sheet_open:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		GameSettings.capture_mouse_if_focused()
 
 
 func _open_weapon_wheel() -> void:
@@ -1551,7 +1624,11 @@ func _open_weapon_wheel() -> void:
 	if _hero_ref.saber_3p != null:
 		kcol = _hero_ref.saber_3p.blade_color
 	var gname: String = str(_hero_ref.equipped_grenade.get("name", "Thermal"))
-	_weapon_wheel.open_wheel(_hero_ref.has_force_access(), int(_hero_ref.weapon_mode), _hero_ref._custom_weapon_name, gname, _hero_ref.grenade_count, kcol)
+	var w1_d: Dictionary = _hero_ref.stats.equipped_gear.get("weapon", {}) if _hero_ref.stats != null else {}
+	var w2_d: Dictionary = _hero_ref.stats.equipped_gear.get("weapon_2", {}) if _hero_ref.stats != null else {}
+	var b1_name: String = str(w1_d.get("name", _hero_ref._custom_weapon_name)) if not w1_d.is_empty() else ""
+	var b2_name: String = str(w2_d.get("name", "")) if not w2_d.is_empty() else ""
+	_weapon_wheel.open_wheel(_hero_ref.has_force_access(), int(_hero_ref.weapon_mode), b1_name, gname, _hero_ref.grenade_count, kcol, b2_name, _hero_ref.active_blaster_slot, not w1_d.is_empty())
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -1563,7 +1640,7 @@ func _close_weapon_wheel(commit_hovered: bool = true) -> void:
 	if _hero_ref != null and not _sheet_open and not _wheel_open:
 		_hero_ref.studio_open = false
 	if not DisplayServer.get_name().begins_with("headless") and not _paused and not _sheet_open and not _wheel_open:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		GameSettings.capture_mouse_if_focused()
 
 
 func _on_weapon_wheel_selected(action_id: String) -> void:
@@ -1573,6 +1650,14 @@ func _on_weapon_wheel_selected(action_id: String) -> void:
 		"lightsaber":
 			_hero_ref.switch_weapon(HeroController.WeaponMode.LIGHTSABER)
 		"blaster":
+			_hero_ref.switch_weapon(HeroController.WeaponMode.BLASTER)
+		"blaster_1":
+			if _hero_ref.active_blaster_slot != 0:
+				_hero_ref.swap_blaster_slot()
+			_hero_ref.switch_weapon(HeroController.WeaponMode.BLASTER)
+		"blaster_2":
+			if _hero_ref.active_blaster_slot != 1:
+				_hero_ref.swap_blaster_slot()
 			_hero_ref.switch_weapon(HeroController.WeaponMode.BLASTER)
 		"unarmed":
 			_hero_ref.switch_weapon(HeroController.WeaponMode.UNARMED)
@@ -1927,7 +2012,7 @@ func _on_player_death_state_changed(is_dead: bool, timer_sec: float, is_coop: bo
 		if is_dead:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif not _paused and not _sheet_open and not _weapon_wheel_open and not _wheel_open:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			GameSettings.capture_mouse_if_focused()
 	if is_dead and _death_sub_lbl != null:
 		var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] or Space" if is_coop else "Respawning in %.1fs · Press [R] or Space") % _death_timer
 		_last_death_text = dtxt

@@ -290,6 +290,10 @@ func _physics_process(_delta: float) -> void:
 			hc.take_damage(_swing_damage, _swing_is_heavy, hpos, "lightsaber")
 			if col is Node3D and _owner_body != null and _owner_body.is_in_group("player"):
 				GameEvents.player_damaged_target.emit(col as Node3D, int(round(_swing_damage)))
+		elif col.has_method("apply_damage"):
+			col.call("apply_damage", _swing_damage, hpos)
+			if col is Node3D and _owner_body != null and _owner_body.is_in_group("player"):
+				GameEvents.player_damaged_target.emit(col as Node3D, int(round(_swing_damage)))
 		if col.has_method("apply_combat_knockback"):
 			var kb_dir: Vector3 = (col.global_position - _owner_body.global_position).normalized()
 			kb_dir.y = 0.18

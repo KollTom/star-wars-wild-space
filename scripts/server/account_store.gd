@@ -210,11 +210,20 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"force_rank": 0,
 		"force_xp": 0,
 		"force_mastery": 0.0,
-		"credits": 250,
+		"credits": 120,
 		"resources": HeroStats.default_resources(),
-		"equipped_ship": "yt1300",
-		"selected_capital_ship": "cr90_corvette",
-		"selected_speeder": "speeder_74z",
+		"equipped_ship": "",
+		"selected_capital_ship": "",
+		"selected_speeder": "",
+		"unlocked_schematics": [],
+		"owned_ships": [],
+		"owned_vehicles": [],
+		"force_trials": HeroStats.default_force_trials(),
+		"completed_missions": [],
+		"active_missions": [],
+		"discovered_lore": [],
+		"seen_intro_cutscene": false,
+		"slicer_spikes": 0,
 		"equipped_grenade": {},
 		"grenade_count": 3,
 		"helmet_chip_toggles": {},
@@ -225,7 +234,7 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"modular_loadouts": {},
 		"modular_template_configs": {},
 		"purchased_vehicle_upgrades": {},
-		"equipped_gear": {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}},
+		"equipped_gear": {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}, "special": {}},
 		"gear_inventory": [],
 		"planet": "Kessara",
 		"inventory": starter_items,
@@ -376,7 +385,7 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 			if delta.has("unspent_points"):
 				h["unspent_points"] = maxi(0, int(delta["unspent_points"]))
 			if delta.has("force_rank"):
-				h["force_rank"] = clampi(int(delta["force_rank"]), 0, 4)
+				h["force_rank"] = clampi(int(delta["force_rank"]), 0, ForceTraining.MAX_RANK)
 			if delta.has("force_xp"):
 				h["force_xp"] = maxi(0, int(delta["force_xp"]))
 			if delta.has("force_mastery"):
@@ -435,10 +444,40 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["discovered_materials"] = (delta["discovered_materials"] as Array).duplicate(true)
 			if delta.has("seen_studio_guides") and delta["seen_studio_guides"] is Array:
 				h["seen_studio_guides"] = (delta["seen_studio_guides"] as Array).duplicate(true)
+			if delta.has("unlocked_schematics") and delta["unlocked_schematics"] is Array:
+				h["unlocked_schematics"] = (delta["unlocked_schematics"] as Array).duplicate(true)
+			if delta.has("owned_ships") and delta["owned_ships"] is Array:
+				h["owned_ships"] = (delta["owned_ships"] as Array).duplicate(true)
+			if delta.has("owned_vehicles") and delta["owned_vehicles"] is Array:
+				h["owned_vehicles"] = (delta["owned_vehicles"] as Array).duplicate(true)
+			if delta.has("force_trials") and delta["force_trials"] is Dictionary:
+				h["force_trials"] = (delta["force_trials"] as Dictionary).duplicate(true)
+			if delta.has("completed_missions") and delta["completed_missions"] is Array:
+				h["completed_missions"] = (delta["completed_missions"] as Array).duplicate(true)
+			if delta.has("active_missions") and delta["active_missions"] is Array:
+				h["active_missions"] = (delta["active_missions"] as Array).duplicate(true)
+			if delta.has("discovered_lore") and delta["discovered_lore"] is Array:
+				h["discovered_lore"] = (delta["discovered_lore"] as Array).duplicate(true)
+			if delta.has("seen_intro_cutscene"):
+				h["seen_intro_cutscene"] = bool(delta["seen_intro_cutscene"])
+			if delta.has("slicer_spikes"):
+				h["slicer_spikes"] = maxi(0, int(delta["slicer_spikes"]))
 			if delta.has("gear_inventory") and delta["gear_inventory"] is Array:
-				h["gear_inventory"] = (delta["gear_inventory"] as Array).duplicate(true)
+				var inv_filtered: Array = []
+				for gi in (delta["gear_inventory"] as Array):
+					if gi is Dictionary and bool((gi as Dictionary).get("loaner", false)):
+						continue
+					inv_filtered.append((gi as Dictionary).duplicate(true) if gi is Dictionary else gi)
+				h["gear_inventory"] = inv_filtered
 			if delta.has("equipped_gear") and delta["equipped_gear"] is Dictionary:
-				h["equipped_gear"] = (delta["equipped_gear"] as Dictionary).duplicate(true)
+				var eq_filtered: Dictionary = {}
+				for ek in (delta["equipped_gear"] as Dictionary).keys():
+					var ev: Variant = (delta["equipped_gear"] as Dictionary)[ek]
+					if ev is Dictionary and not bool((ev as Dictionary).get("loaner", false)):
+						eq_filtered[ek] = (ev as Dictionary).duplicate(true)
+					else:
+						eq_filtered[ek] = {}
+				h["equipped_gear"] = eq_filtered
 			heroes[i] = h
 			acc["heroes"] = heroes
 			save_db()

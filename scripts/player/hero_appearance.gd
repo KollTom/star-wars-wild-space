@@ -90,39 +90,44 @@ const KYBER_SWATCHES: Dictionary = {
 }
 
 const PRESET_DEFAULTS: Dictionary = {
-	"luke_skywalker": {
+	"ilan_voss": {
 		"skin_id": "fair", "hair_style": "frontier", "hair_color": "blonde",
 		"outfit_primary": "sand", "outfit_accent": "ochre", "glove_color": "dark_leather",
 		"eye_color": "cerulean", "show_poncho": true, "kyber_id": "cobalt",
 	},
-	"sabine_wren": {
+	"nia_calder": {
 		"skin_id": "warm_tan", "hair_style": "crest", "hair_color": "crimson",
 		"outfit_primary": "charcoal", "outfit_accent": "cobalt", "glove_color": "beskar_grey",
 		"eye_color": "amber", "show_poncho": false, "kyber_id": "amber",
 	},
-	"din_djarin": {
+	"salvage_ranger": {
 		"skin_id": "warm_tan", "hair_style": "frontier", "hair_color": "obsidian",
 		"outfit_primary": "imperial_slate", "outfit_accent": "ochre", "glove_color": "dark_leather",
 		"eye_color": "umber", "show_poncho": true, "kyber_id": "cobalt",
 	},
-	"boba_fett": {
+	"dax_merrin": {
 		"skin_id": "bronze", "hair_style": "hood", "hair_color": "ash",
 		"outfit_primary": "forest_olive", "outfit_accent": "crimson", "glove_color": "charcoal",
 		"eye_color": "umber", "show_poncho": true, "kyber_id": "amber",
 	},
-	"han_solo": {
+	"teo_lark": {
 		"skin_id": "fair", "hair_style": "frontier", "hair_color": "umber",
 		"outfit_primary": "ivory", "outfit_accent": "obsidian", "glove_color": "dark_leather",
 		"eye_color": "cerulean", "show_poncho": false, "kyber_id": "viridian",
+	},
+	"oren_vale": {
+		"skin_id": "fair", "hair_style": "frontier", "hair_color": "auburn",
+		"outfit_primary": "ivory", "outfit_accent": "ochre", "glove_color": "dark_leather",
+		"eye_color": "cerulean", "show_poncho": true, "kyber_id": "cobalt",
 	},
 }
 
 
 static func default_appearance(preset_id: String = "") -> Dictionary:
-	var norm: String = HeroStats.normalize_preset_id(preset_id) if preset_id != "" else "luke_skywalker"
+	var norm: String = HeroStats.normalize_preset_id(preset_id) if preset_id != "" else "ilan_voss"
 	if PRESET_DEFAULTS.has(norm):
 		return (PRESET_DEFAULTS[norm] as Dictionary).duplicate(true)
-	return (PRESET_DEFAULTS["luke_skywalker"] as Dictionary).duplicate(true)
+	return (PRESET_DEFAULTS["ilan_voss"] as Dictionary).duplicate(true)
 
 
 static func sanitize(raw: Variant, fallback_kyber: String = "") -> Dictionary:
@@ -206,7 +211,56 @@ static func _dup_tinted(src: Material, col: Color, roughness_override: float = -
 	return m
 
 
-static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_layer_mask: int = 1) -> void:
+static func _is_equipment_socket_node(node: Node, root: Node) -> bool:
+	var cur: Node = node
+	while cur != null and cur != root:
+		if cur.name == "HelmetSocket" or cur.name == "ArmorSocket" or cur.name == "WeaponSocket" or cur.name == "ModularHelmet3P" or cur.name == "ModularArmor3P":
+			return true
+		cur = cur.get_parent()
+	return false
+
+
+static func set_helmet_hair_hidden(model_root: Node3D, hide_hair: bool, appearance_raw: Variant = null) -> void:
+	if model_root == null:
+		return
+	# 1. Hide/show sculpted 3D hair, horns & lekku BoneAttachment3D / child nodes
+	for ch in model_root.find_children("*", "Node3D", true, false):
+		if _is_equipment_socket_node(ch, model_root):
+			continue
+		var nm: String = ch.name.to_lower()
+		if ch.name.begins_with("CustomHairAttachment") or ch.has_meta("_custom_hair") or nm.contains("hair") or nm.contains("horn") or nm.contains("lekku"):
+			(ch as Node3D).visible = not hide_hair
+
+	# 2. Override base mesh 'Hair' surface material so no strands poke through any hero .glb
+	var app: Dictionary = sanitize(appearance_raw) if appearance_raw != null else {}
+	var hair_style: String = str(app.get("hair_style", "frontier")) if not app.is_empty() else "frontier"
+	var hair_col: Color = get_color(HAIR_COLORS, str(app.get("hair_color", "umber"))) if not app.is_empty() else Color(0.20, 0.12, 0.08)
+
+	for mi_var in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_var as MeshInstance3D
+		if mi == null or mi.mesh == null or _is_equipment_socket_node(mi, model_root):
+			continue
+		var is_hero_main: bool = (mi.name == "HeroExileMesh")
+		for si in mi.mesh.get_surface_count():
+			var base_mat: Material = mi.mesh.surface_get_material(si)
+			var mname: String = (base_mat.resource_name.to_lower() if base_mat != null else "")
+			var is_hair_surf: bool = mname.contains("hair") or (is_hero_main and mname == "" and si == 6)
+			if not is_hair_surf:
+				continue
+			if hide_hair:
+				mi.set_surface_override_material(si, _make_hidden_material())
+			else:
+				if app.is_empty():
+					mi.set_surface_override_material(si, null)
+				elif hair_style == "lekku":
+					mi.set_surface_override_material(si, _make_hidden_material())
+				elif hair_style == "hood":
+					mi.set_surface_override_material(si, _dup_tinted(base_mat, hair_col.darkened(0.55), 0.96))
+				else:
+					mi.set_surface_override_material(si, _dup_tinted(base_mat, hair_col, 0.84))
+
+
+static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_layer_mask: int = 1, hide_hair_for_helmet: bool = false) -> void:
 	if model_root == null:
 		return
 	var app: Dictionary = sanitize(appearance_raw)
@@ -349,6 +403,8 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 				_add_part(holder, _cap(0.056, 0.22, lmat), Vector3(side * 0.095, -0.02, -0.145), Vector3(-16.0, side * 8.0, side * -6.0), visual_layer_mask)
 				_add_part(holder, _cap(0.042, 0.22, lmat), Vector3(side * 0.105, -0.18, -0.160), Vector3(-4.0, side * 4.0, side * -4.0), visual_layer_mask)
 				_add_part(holder, _cap(0.026, 0.16, lmat), Vector3(side * 0.102, -0.32, -0.145), Vector3(10.0, 0.0, side * 6.0), visual_layer_mask)
+	if hide_hair_for_helmet:
+		set_helmet_hair_hidden(model_root, true, app)
 
 
 static func _cap(rad: float, h: float, mat: Material) -> CapsuleMesh:

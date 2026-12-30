@@ -34,8 +34,7 @@ func _ready() -> void:
 	_spawn_player_ship()
 	_spawn_tie_squadron()
 	_wire_coop_ship_sync()
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 
 
 func _setup_space_env() -> void:

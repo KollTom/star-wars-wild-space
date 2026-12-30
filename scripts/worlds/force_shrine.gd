@@ -4,6 +4,7 @@ extends Node3D
 # Ancient Force Meditation Shrine with carved monoliths & rotating kyber holocron.
 
 @export var shrine_name: String = "Ancient Force Shrine"
+@export var planet_id: String = "kessara"
 @export var cooldown_sec: float = 30.0
 
 var _holocron: MeshInstance3D

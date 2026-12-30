@@ -47,6 +47,8 @@ var _music_b: AudioStreamPlayer
 var _music_active_a: bool = true
 var _current_music_key: String = ""
 var _music_fade_tw: Tween
+var _music_duck_tw: Tween
+var _level_up_wav: AudioStreamWAV
 
 
 func _ready() -> void:
@@ -176,6 +178,72 @@ func stop_music(fade_sec: float = 0.8) -> void:
 
 func get_current_music_key() -> String:
 	return _current_music_key
+
+
+func _build_level_up_fanfare_wav() -> AudioStreamWAV:
+	if _level_up_wav != null:
+		return _level_up_wav
+	var sample_rate: int = 22050
+	var dur: float = 1.65
+	var count: int = int(sample_rate * dur)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	# Warm celebratory brass/chime chord progression (C4 -> E4 -> G4 -> C5 -> E5)
+	var notes := [
+		[0.00, 0.42, 261.63, 0.24],
+		[0.14, 0.48, 329.63, 0.24],
+		[0.28, 0.56, 392.00, 0.26],
+		[0.44, 1.15, 523.25, 0.30],
+		[0.48, 1.12, 659.25, 0.16],
+		[0.54, 1.05, 783.99, 0.12],
+	]
+	for i in count:
+		var t: float = float(i) / float(sample_rate)
+		var s: float = 0.0
+		for n in notes:
+			var t0: float = float(n[0])
+			var len_s: float = float(n[1])
+			if t < t0 or t > t0 + len_s:
+				continue
+			var lt: float = t - t0
+			var env: float = minf(1.0, lt / 0.025) * exp(-lt * (2.6 / maxf(0.2, len_s)))
+			var freq: float = float(n[2])
+			var amp: float = float(n[3])
+			var wave: float = sin(TAU * freq * lt) * 0.72 + sin(TAU * freq * 2.0 * lt) * 0.20 + sin(TAU * freq * 3.0 * lt) * 0.08
+			s += wave * env * amp
+		s = clampf(s, -0.95, 0.95)
+		var pcm: int = int(s * 32767.0)
+		data.encode_s16(i * 2, pcm)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	wav.data = data
+	_level_up_wav = wav
+	return wav
+
+
+func play_level_up_fanfare() -> void:
+	if DisplayServer.get_name().begins_with("headless"):
+		return
+	# Light music ducking while fanfare plays
+	var active_music: AudioStreamPlayer = _music_a if _music_active_a else _music_b
+	if active_music != null and active_music.playing:
+		var base_db: float = active_music.volume_db
+		if _music_duck_tw != null and _music_duck_tw.is_valid():
+			_music_duck_tw.kill()
+		_music_duck_tw = create_tween()
+		_music_duck_tw.tween_property(active_music, "volume_db", base_db - 7.0, 0.20)
+		_music_duck_tw.tween_interval(1.8)
+		_music_duck_tw.tween_property(active_music, "volume_db", base_db, 0.90)
+	if not _pool_2d.is_empty():
+		var p: AudioStreamPlayer = _pool_2d[_pool_idx]
+		_pool_idx = (_pool_idx + 1) % _pool_2d.size()
+		p.stream = _build_level_up_fanfare_wav()
+		p.bus = &"SFX"
+		p.volume_db = -3.0
+		p.pitch_scale = 1.0
+		p.play()
 
 
 func set_bus_volume_linear(bus_name: StringName, value_0_to_1: float) -> void:

@@ -2,7 +2,7 @@ class_name BlueprintStudio
 extends CanvasLayer
 
 # /unslop 2D Layer-by-Layer Custom Sculptor & Fabrication Studio.
-# Press B anywhere to design on Datapad, or E at the Mos Vespera Workbench to fabricate & equip!
+# Press E at any Fabrication Workbench to open the Studio and craft custom gear & ships.
 # Features:
 #   - 6 categories (Weapon, Helmet, Armor, Device, Machine, Ship) + 6 Starter Templates
 #   - 6 geometric stamps, 10 Clone Wars material swatches, category-filtered Functional Cores
@@ -724,7 +724,7 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_action_pressed("pause_menu") or event.is_action_pressed("open_studio"):
+	if event.is_action_pressed("pause_menu"):
 		if _guide_backdrop != null and _guide_backdrop.visible:
 			_on_smith_guide_closed(PackedStringArray())
 		else:

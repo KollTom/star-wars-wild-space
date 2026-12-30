@@ -26,7 +26,7 @@ const TIPS: PackedStringArray = [
 	"Hold right-click with a scoped rifle and scroll the mouse wheel for variable zoom.",
 	"Press F to enter or exit starships, turrets, and speeder bikes across every town.",
 	"Hold 4 to lift props and light ships with Force Telekinesis as your mastery grows.",
-	"Press B to open the Blueprint Studio and craft custom weapons, helmets, and ships.",
+	"Visit a Fabrication Workbench and press E to open the Studio and craft custom gear.",
 ]
 
 static var pending_target_scene: String = DEFAULT_TARGET_SCENE

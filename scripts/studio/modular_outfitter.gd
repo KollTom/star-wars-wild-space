@@ -17,7 +17,7 @@ const COL_ACCENT := FrontierTheme.COL_BRASS
 var active_category: String = "weapon"
 var active_template_id: String = "dl44_pistol"
 var equipped_parts: Dictionary = {}
-var sandbox_mode: bool = true
+var sandbox_mode: bool = false
 var _hero_ref: HeroController
 
 var _cat_btns: Dictionary = {}
@@ -82,6 +82,38 @@ func _is_unlocked(req_level: int) -> bool:
 	if GameSettings != null and GameSettings.dev_mode and GameSettings.dev_unlock_all:
 		return true
 	return _effective_eng_level() >= req_level
+
+
+func _owns_template(cat: String, tid: String) -> bool:
+	if sandbox_mode:
+		return true
+	if GameSettings != null and GameSettings.is_dev_unlock_active():
+		return true
+	if _hero_ref == null or _hero_ref.stats == null:
+		return true
+	return _hero_ref.stats.owns_studio_template(cat, tid)
+
+
+func can_apply_current() -> Dictionary:
+	if not _owns_template(active_category, active_template_id):
+		if active_category == "ship":
+			return {"ok": false, "reason": "Not owned — purchase this starship at the Shipyard Broker or earn via missions."}
+		if active_category == "vehicle":
+			return {"ok": false, "reason": "Not owned — purchase this speeder at the Shipyard Broker or earn via missions."}
+		return {"ok": false, "reason": "Schematic locked — earn this Fabrication Schematic from missions, vendors, or exploration."}
+	var tpl: Dictionary = ModularCatalog.get_template(active_category, active_template_id)
+	var max_req: int = int(tpl.get("req_level", 1))
+	for hp in (tpl.get("hardpoints", []) as Array):
+		var cid: String = str(equipped_parts.get(str(hp["slot"]), ""))
+		if cid == "":
+			continue
+		for opt in (hp["options"] as Array):
+			if str(opt["id"]) == cid:
+				max_req = maxi(max_req, int(opt.get("req_level", 1)))
+				break
+	if not _is_unlocked(max_req):
+		return {"ok": false, "reason": "Preview only — requires Eng Lvl %d (or Dev Mode unlock)." % max_req}
+	return {"ok": true, "reason": ""}
 
 
 func _make_style(bg: Color, border: Color = COL_HAIRLINE, rad: int = 6, pad_x: int = 8, pad_y: int = 6) -> StyleBoxTexture:
@@ -206,16 +238,21 @@ func _build_ui() -> void:
 	stl.add_theme_color_override("font_color", COL_MUTED)
 	right_outer.add_child(stl)
 
-	var desc_frame := PanelContainer.new()
-	desc_frame.add_theme_stylebox_override("panel", _make_style(COL_RAISED, COL_HAIRLINE, 5, 8, 6))
-	right_outer.add_child(desc_frame)
-	_hover_desc_lbl = Label.new()
-	_hover_desc_lbl.name = "ModifierHoverDescLabel"
-	_hover_desc_lbl.text = "Hover any modifier above to see what it does."
-	_hover_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hover_desc_lbl.add_theme_font_size_override("font_size", 10)
-	_hover_desc_lbl.add_theme_color_override("font_color", COL_INK)
-	desc_frame.add_child(_hover_desc_lbl)
+	# Style the hover tooltip popup to match Final specs box, with higher transparency
+	var t_panel := StyleBoxFlat.new()
+	t_panel.bg_color = Color(0.06, 0.08, 0.12, 0.72)
+	t_panel.border_color = COL_HAIRLINE
+	t_panel.set_border_width_all(1)
+	t_panel.set_corner_radius_all(5)
+	t_panel.content_margin_left = 10
+	t_panel.content_margin_right = 10
+	t_panel.content_margin_top = 7
+	t_panel.content_margin_bottom = 7
+	if theme == null:
+		theme = Theme.new()
+	theme.set_stylebox("panel", "TooltipPanel", t_panel)
+	theme.set_color("font_color", "TooltipLabel", COL_INK)
+	theme.set_font_size("font_size", "TooltipLabel", 11)
 
 	_stats_lbl = Label.new()
 	_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -465,7 +502,10 @@ func select_template(template_id: String) -> void:
 	_apply_saved_parts_to_preview()
 	_refresh_all()
 	var req: int = int(tpl.get("req_level", 1))
-	if not _is_unlocked(req):
+	if not _owns_template(active_category, active_template_id):
+		var tag_s: String = "not owned yet" if (active_category in ["ship", "vehicle"]) else "schematic not unlocked"
+		GameEvents.toast_message.emit("Previewing %s — %s" % [str(tpl.get("name", "item")), tag_s])
+	elif not _is_unlocked(req):
 		GameEvents.toast_message.emit("Previewing %s — unlocks at Eng Lvl %d" % [str(tpl.get("name", "item")), req])
 
 
@@ -609,12 +649,17 @@ func _refresh_all() -> void:
 	for t in ModularCatalog.get_templates(active_category):
 		var tid: String = str(t["id"])
 		var req: int = int(t.get("req_level", 1))
-		var ok: bool = _is_unlocked(req)
+		var owned_t: bool = _owns_template(active_category, tid)
+		var ok: bool = owned_t and _is_unlocked(req)
 		var b := Button.new()
-		b.text = str(t["name"]) if ok else "%s [L%d]" % [str(t["name"]), req]
+		if not owned_t:
+			var unowned_tag: String = "[Unowned]" if (active_category in ["ship", "vehicle"]) else "[No Schematic]"
+			b.text = "%s %s" % [str(t["name"]), unowned_tag]
+		else:
+			b.text = str(t["name"]) if ok else "%s [L%d]" % [str(t["name"]), req]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 11)
-		b.modulate.a = 1.0 if ok else 0.55
+		b.modulate.a = 1.0 if ok else (0.50 if not owned_t else 0.55)
 		var active_t: bool = (tid == active_template_id)
 		FrontierTheme.apply_button(b, active_t, 14, 5)
 		b.pressed.connect(func() -> void: select_template(tid))
@@ -654,20 +699,15 @@ func _refresh_slots_and_stats() -> void:
 			b.modulate.a = 1.0 if ok else 0.55
 			var sel: bool = (oid == cur_id)
 			FrontierTheme.apply_button(b, sel, 14, 4)
-			var hover_txt: String = "%s — %s" % [str(opt["label"]), b.tooltip_text.replace("\n", " · ")]
-			b.mouse_entered.connect(func() -> void:
-				if _hover_desc_lbl != null:
-					_hover_desc_lbl.text = hover_txt)
-			b.focus_entered.connect(func() -> void:
-				if _hover_desc_lbl != null:
-					_hover_desc_lbl.text = hover_txt)
 			b.pressed.connect(func() -> void: attach_part(slot, oid, true))
 			_slots_box.add_child(b)
 
 	var int_val: int = _hero_ref.stats.get_attr("int") if (_hero_ref != null and _hero_ref.stats != null) else 3
 	var stats: Dictionary = ModularCatalog.compute_loadout_stats(active_category, active_template_id, equipped_parts, int_val)
 	var lines: PackedStringArray = [str(stats["name"])]
-	if active_category == "grenade":
+	if active_category == "special":
+		lines.append("Reach: %.0fm · Cooldown: %.0f%%" % [float(stats.get("grapple_reach", 32.0)), float(stats.get("cooldown_mult", 1.0)) * 100.0])
+	elif active_category == "grenade":
 		lines.append("Blast: %.0f dmg · %.1fm radius · %s" % [float(stats["dps"]), float(stats.get("blast_radius", 8.0)), "Impact" if bool(stats.get("impact_fuse", false)) else ("%.1fs fuse" % float(stats.get("fuse", 1.8)))])
 	elif float(stats["dps"]) > 0.0:
 		lines.append("DPS: %.0f  ·  Crit: +%d%%" % [float(stats["dps"]), int(round(float(stats["crit_bonus"]) * 100.0))])
@@ -716,17 +756,27 @@ func _refresh_slots_and_stats() -> void:
 			if str(opt["id"]) == cid:
 				max_req = maxi(max_req, int(opt.get("req_level", 1)))
 				break
-	var can_apply: bool = _is_unlocked(max_req)
+	var owned_cur: bool = _owns_template(active_category, active_template_id)
+	var apply_chk: Dictionary = can_apply_current()
+	var can_apply: bool = bool(apply_chk["ok"])
 	if _lock_lbl != null:
 		_lock_lbl.visible = not can_apply
-		_lock_lbl.text = "Preview only — requires Eng Lvl %d (or Dev Mode unlock)." % max_req
+		_lock_lbl.text = str(apply_chk["reason"])
 	if _apply_btn != null:
 		_apply_btn.disabled = not can_apply
-		var action_lbl: String = "Save" if (active_category in ["ship", "vehicle"]) else "Build & Equip"
-		_apply_btn.text = action_lbl if can_apply else "Locked [Eng Lvl %d]" % max_req
+		if not owned_cur:
+			_apply_btn.text = "Not Owned" if (active_category in ["ship", "vehicle"]) else "Schematic Locked"
+		elif not can_apply:
+			_apply_btn.text = "Locked [Eng Lvl %d]" % max_req
+		else:
+			_apply_btn.text = "Save" if (active_category in ["ship", "vehicle"]) else "Build & Equip"
 
 
 func _on_apply_pressed() -> void:
+	var apply_chk: Dictionary = can_apply_current()
+	if not bool(apply_chk["ok"]):
+		GameEvents.toast_message.emit(str(apply_chk["reason"]))
+		return
 	var int_val: int = _hero_ref.stats.get_attr("int") if (_hero_ref != null and _hero_ref.stats != null) else 3
 	var stats: Dictionary = ModularCatalog.compute_loadout_stats(active_category, active_template_id, equipped_parts, int_val)
 	var is_veh: bool = (active_category in ["ship", "vehicle"])

@@ -78,6 +78,9 @@ func _ready() -> void:
 	layer = 6
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui()
+	_refresh_keybind_prompts()
+	if GameSettings != null and not GameSettings.keybindings_changed.is_connected(_refresh_keybind_prompts):
+		GameSettings.keybindings_changed.connect(_refresh_keybind_prompts)
 	GameEvents.toast_message.connect(_show_toast)
 
 
@@ -120,12 +123,34 @@ func set_seat_mode(is_turret: bool, seat_label: String = "") -> void:
 func _refresh_hint_label() -> void:
 	if _hint_lbl == null:
 		return
+	var k_exit: String = InputPromptHelper.key_label(&"force_push", "F")
+	var k_gear: String = InputPromptHelper.key_label(&"grapple", "G")
+	var k_cam: String = InputPromptHelper.key_label(&"camera_toggle", "V")
+	var k_map: String = InputPromptHelper.key_label(&"galaxy_map", "M")
+	var k_fwd: String = InputPromptHelper.key_label(&"move_forward", "W")
+	var k_back: String = InputPromptHelper.key_label(&"move_back", "S")
+	var k_left: String = InputPromptHelper.key_label(&"move_left", "A")
+	var k_right: String = InputPromptHelper.key_label(&"move_right", "D")
+	var k_boost: String = InputPromptHelper.key_label(&"sprint", "Shift")
+	var k_fire: String = InputPromptHelper.key_label(&"attack_primary", "LMB")
+	var k_zoom: String = InputPromptHelper.key_label(&"block_deflect", "RMB")
 	if _is_turret_mode:
-		_hint_lbl.text = "Mouse Aim · RMB Hold Zoom (Scroll) · LMB Fire · F Exit Turret · Esc Menu"
+		_hint_lbl.text = "Mouse Aim · %s Hold Zoom (Scroll) · %s Fire · %s Exit Turret · Esc Menu" % [k_zoom, k_fire, k_exit]
 	elif _is_landed_state:
-		_hint_lbl.text = "Hold W Accelerate & Lift Off · G Gear · V 1P/3P · F Exit · M Map · Esc Menu"
+		_hint_lbl.text = "Hold %s Accelerate & Lift Off · %s Gear · %s 1P/3P · %s Exit · %s Map · Esc Menu" % [k_fwd, k_gear, k_cam, k_exit, k_map]
 	else:
-		_hint_lbl.text = "Hold W Gas · S Brake · Mouse Roll/Pitch · A/D Yaw · Shift Boost · P Autopilot · G Gear · F Exit · M Map"
+		_hint_lbl.text = "Hold %s Gas · %s Brake · Mouse Roll/Pitch · %s/%s Yaw · %s Boost · P Autopilot · %s Gear · %s Exit · %s Map" % [k_fwd, k_back, k_left, k_right, k_boost, k_gear, k_exit, k_map]
+
+
+func _refresh_keybind_prompts() -> void:
+	_refresh_hint_label()
+	if _power_lbl != null:
+		var k_w: String = InputPromptHelper.key_label(&"power_wep", "F1")
+		var k_e: String = InputPromptHelper.key_label(&"power_eng", "F2")
+		var k_s: String = InputPromptHelper.key_label(&"power_shd", "F3")
+		var k_b: String = InputPromptHelper.key_label(&"power_bal", "F4")
+		var cur_prefix: String = _power_lbl.text.split("·")[0].strip_edges() if _power_lbl.text.contains("·") else "PWR: BAL"
+		_power_lbl.text = "%s · %s WEP %s ENG %s SHD %s BAL" % [cur_prefix, k_w, k_e, k_s, k_b]
 
 
 func set_planet_label(planet_name: String, planet_id: String = "") -> void:
@@ -674,7 +699,10 @@ func _set_paused(p: bool) -> void:
 	if p and _pause_resume_btn != null:
 		_pause_resume_btn.grab_focus()
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (p or _map_open) else Input.MOUSE_MODE_CAPTURED
+		if p or _map_open:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			GameSettings.capture_mouse_if_focused()
 
 
 func _set_map_open(open: bool) -> void:
@@ -686,7 +714,10 @@ func _set_map_open(open: bool) -> void:
 	if _ship_ref != null:
 		_ship_ref.controls_locked = open or _paused or _is_turret_mode
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if (open or _paused) else Input.MOUSE_MODE_CAPTURED
+		if open or _paused:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		else:
+			GameSettings.capture_mouse_if_focused()
 
 
 func set_atmo_veil_color(col: Color) -> void:
@@ -844,7 +875,7 @@ func _draw_vectors() -> void:
 		_vector_layer.draw_line(rc + Vector2(0, -18), rc + Vector2(0, -11), rcol, 1.6)
 		_vector_layer.draw_circle(rc, 2.2, rcol)
 
-		# Full ±90° pitch ladder with bold 0° HORIZON bar so SPACE vs PLANET is always clear
+		# Full ±90° pitch ladder with bold 0° bar (no HORIZON text)
 		var pitch_deg: float = float(_telemetry.get("pitch_deg", 0.0))
 		for step_deg in [-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90]:
 			var dy: float = (pitch_deg - float(step_deg)) * 3.1
@@ -855,8 +886,8 @@ func _draw_vectors() -> void:
 			var lcol: Color = Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.58) if is_zero else (Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.36) if step_deg > 0 else Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.32))
 			_vector_layer.draw_line(ctr + Vector2(-w - 30, dy), ctr + Vector2(-30, dy), lcol, 1.8 if is_zero else 1.1)
 			_vector_layer.draw_line(ctr + Vector2(30, dy), ctr + Vector2(w + 30, dy), lcol, 1.8 if is_zero else 1.1)
-			if font_hud != null and (is_zero or abs(step_deg) == 45 or abs(step_deg) == 90):
-				var plbl: String = "HORIZON" if is_zero else ("%+d°" % step_deg)
+			if font_hud != null and (abs(step_deg) == 45 or abs(step_deg) == 90):
+				var plbl: String = "%+d°" % step_deg
 				_vector_layer.draw_string(font_hud, ctr + Vector2(w + 36, dy + 4), plbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, lcol.lightened(0.25))
 
 		# Clear Atmosphere ↔ Orbit orientation banner & zenith/nadir cues

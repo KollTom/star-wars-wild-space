@@ -19,12 +19,15 @@ const ACCENT_AMBER := FrontierTheme.COL_BRASS
 
 var _selected_id: String = "speeder_74z"
 var _current_id: String = "speeder_74z"
+var _owned_vehicles: PackedStringArray = PackedStringArray()
+var _enforce_ownership: bool = false
 var _row_buttons: Dictionary = {}
 var _list_vbox: VBoxContainer
 var _preview: ModelPreviewViewport
 var _title_lbl: Label
 var _class_lbl: Label
 var _stats_vbox: VBoxContainer
+var _note_lbl: Label
 var _deploy_btn: Button
 var _header_sub_lbl: Label
 
@@ -131,6 +134,13 @@ func _build_ui() -> void:
 	_stats_vbox.add_theme_constant_override("separation", 6)
 	dv.add_child(_stats_vbox)
 
+	_note_lbl = Label.new()
+	_note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note_lbl.add_theme_font_size_override("font_size", 11)
+	_note_lbl.add_theme_color_override("font_color", TEXT_SECONDARY)
+	_note_lbl.visible = false
+	dv.add_child(_note_lbl)
+
 	_deploy_btn = Button.new()
 	_deploy_btn.text = "Deploy speeder"
 	_deploy_btn.custom_minimum_size = Vector2(0, 34)
@@ -154,8 +164,18 @@ func _style_secondary_btn(btn: Button) -> void:
 	btn.add_theme_stylebox_override("hover", _make_box(Color(0.20, 0.21, 0.23, 1.0), BORDER_STRONG, 8, 12, 1))
 
 
-func open_terminal(current_vehicle_id: String, bay_label: String = "Mos Vespera") -> void:
+func _is_vehicle_owned(vid: String) -> bool:
+	if not _enforce_ownership:
+		return true
+	if GameSettings != null and GameSettings.is_dev_unlock_active():
+		return true
+	return _owned_vehicles.has(vid)
+
+
+func open_terminal(current_vehicle_id: String, bay_label: String = "Mos Vespera", owned_vehicles: PackedStringArray = PackedStringArray(), enforce_ownership: bool = false) -> void:
 	_current_id = current_vehicle_id
+	_owned_vehicles = owned_vehicles
+	_enforce_ownership = enforce_ownership
 	_selected_id = current_vehicle_id if VehicleCatalog.VEHICLES.has(current_vehicle_id) else "speeder_74z"
 	if _header_sub_lbl != null:
 		_header_sub_lbl.text = "Deploy a ground repulsor craft to %s" % bay_label
@@ -165,12 +185,14 @@ func open_terminal(current_vehicle_id: String, bay_label: String = "Mos Vespera"
 	for vid in VehicleCatalog.ORDER:
 		var id_s: String = str(vid)
 		var spec: Dictionary = VehicleCatalog.get_spec(id_s)
+		var owned_v: bool = _is_vehicle_owned(id_s)
 		var btn := Button.new()
-		btn.text = "%s\n%s · %.0f m/s" % [str(spec["name"]), str(spec["class_label"]), float(spec["max_speed"])]
+		btn.text = "%s%s\n%s · %.0f m/s" % [str(spec["name"]), "" if owned_v else " [Locked]", str(spec["class_label"]), float(spec["max_speed"])]
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.custom_minimum_size = Vector2(0, 48)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 12)
+		btn.modulate.a = 1.0 if owned_v else 0.62
 		btn.pressed.connect(func() -> void: _select_vehicle(id_s))
 		_list_vbox.add_child(btn)
 		_row_buttons[id_s] = btn
@@ -210,4 +232,12 @@ func _select_vehicle(vid: String) -> void:
 		v_lbl.add_theme_color_override("font_color", TEXT_PRIMARY)
 		r.add_child(v_lbl)
 		_stats_vbox.add_child(r)
-	_deploy_btn.text = "Recall / Redeploy vehicle" if vid == _current_id else "Deploy %s" % str(spec["name"])
+	var owned_v: bool = _is_vehicle_owned(vid)
+	if _note_lbl != null:
+		_note_lbl.visible = not owned_v
+		_note_lbl.text = "Purchase at the Shipyard & Speeder Broker or earn via missions."
+	_deploy_btn.disabled = not owned_v
+	if not owned_v:
+		_deploy_btn.text = "Not Owned"
+	else:
+		_deploy_btn.text = "Recall / Redeploy vehicle" if vid == _current_id else "Deploy %s" % str(spec["name"])

@@ -25,7 +25,26 @@ func _generate_code() -> String:
 	return "WLD-%d" % (_rng.randi_range(1000, 9999))
 
 
+func is_hero_active_in_any_room(hero_id: String, exclude_peer_id: int = -1) -> bool:
+	if hero_id == "":
+		return false
+	for room_var in _rooms.values():
+		var room: Dictionary = room_var
+		var peers: Dictionary = room.get("peers", {})
+		for pid in peers.keys():
+			if int(pid) == exclude_peer_id:
+				continue
+			var entry: Dictionary = peers[pid]
+			var h: Dictionary = entry.get("hero", {})
+			if str(h.get("hero_id", "")) == hero_id:
+				return true
+	return false
+
+
 func create_room(host_peer_id: int, host_username: String, hero_data: Dictionary) -> Dictionary:
+	var hid: String = str(hero_data.get("hero_id", ""))
+	if hid != "" and is_hero_active_in_any_room(hid, host_peer_id):
+		return {"ok": false, "error": "This hero is already active in another Co-op session."}
 	if _peer_to_room.has(host_peer_id):
 		leave_room(host_peer_id)
 	var code: String = _generate_code()
@@ -62,6 +81,9 @@ func join_room(code_raw: String, peer_id: int, username: String, hero_data: Dict
 	var peers: Dictionary = room["peers"]
 	if peers.size() >= MAX_PLAYERS_PER_ROOM:
 		return {"ok": false, "error": "Galaxy room '%s' is full (%d/%d)" % [code, peers.size(), MAX_PLAYERS_PER_ROOM]}
+	var hid: String = str(hero_data.get("hero_id", ""))
+	if hid != "" and is_hero_active_in_any_room(hid, peer_id):
+		return {"ok": false, "error": "This hero is already active in another Co-op session."}
 	if _peer_to_room.has(peer_id):
 		leave_room(peer_id)
 	peers[peer_id] = {

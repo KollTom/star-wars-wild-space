@@ -57,7 +57,8 @@ func setup(p_pickup_id: String, p_item_data: Dictionary, world_pos: Vector3) -> 
 	_crate_mesh.add_child(ring)
 
 	_label = Label3D.new()
-	_label.text = "%s [E]" % item_name
+	var loan_prefix: String = "[Loaned] " if bool(item_data.get("loaner", false)) else ""
+	_label.text = "%s%s [E]" % [loan_prefix, item_name]
 	_label.position = Vector3(0.0, 0.58, 0.0)
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.font_size = 26

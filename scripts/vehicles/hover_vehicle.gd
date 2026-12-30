@@ -283,8 +283,7 @@ func enter_vehicle() -> void:
 	_aim_pitch = 0.0
 	collision_layer = 1 << 1
 	sync_camera_preference()
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 	GameEvents.toast_message.emit("%s online — W/S gas & brake · A/D steer · Shift boost · F exit" % str(vehicle_spec.get("name", "Speeder")))
 
 
@@ -328,7 +327,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		_mouse_dx += mm.screen_relative.x
 		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
-		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.invert_y) else 1.0
+		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
 		_aim_pitch = clampf(_aim_pitch - mm.screen_relative.y * 0.0026 * g_sens * inv_y, deg_to_rad(-38.0), deg_to_rad(52.0))
 	elif event.is_action_pressed("camera_toggle"):
 		toggle_camera()

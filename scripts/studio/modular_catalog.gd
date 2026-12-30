@@ -6,7 +6,7 @@ extends RefCounted
 # Each unlockable base template exposes 3D hardpoints with socket positions,
 # snap approach normals, and upgradeable 3D part options with live stat & ability diffs.
 
-const CATEGORY_ORDER: PackedStringArray = ["weapon", "grenade", "ship", "vehicle", "armor", "helmet"]
+const CATEGORY_ORDER: PackedStringArray = ["weapon", "grenade", "ship", "vehicle", "armor", "helmet", "special"]
 const CATEGORY_LABELS: Dictionary = {
 	"weapon": "Weapon",
 	"grenade": "Grenade",
@@ -14,6 +14,7 @@ const CATEGORY_LABELS: Dictionary = {
 	"vehicle": "Vehicle",
 	"armor": "Armor",
 	"helmet": "Helmet",
+	"special": "Special",
 }
 
 const TEMPLATES: Dictionary = {
@@ -113,6 +114,28 @@ const TEMPLATES: Dictionary = {
 				{"slot": "core", "label": "Kyber matrix", "pos": Vector3(0.0, 0.028, 0.032), "normal": Vector3(0, 0, 1), "options": [
 					{"id": "std", "label": "Balanced kyber", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0},
 					{"id": "overcharge", "label": "Unstable crystal", "req_level": 8, "style": "core_amber", "cost": {"kyber": 1}, "dps": 18.0, "mod": "overcharge"},
+				]},
+			],
+		},
+	],
+	"special": [
+		{
+			"id": "grappling_hook",
+			"name": "Grappling Hook",
+			"req_level": 1,
+			"kind": "grapple",
+			"base_reach": 32.0,
+			"base_cost": {"durasteel": 3, "circuits": 2},
+			"hardpoints": [
+				{"slot": "winch", "label": "Cable winch", "pos": Vector3(0.0, 0.04, -0.14), "normal": Vector3(0, 0, -1), "options": [
+					{"id": "std", "label": "Standard cable", "req_level": 1, "style": "none", "cost": {}, "reach_bonus": 0.0, "desc": "Standard 32m grappling cable"},
+					{"id": "high_tensile", "label": "High-tensile spool", "req_level": 2, "style": "barrel_ext", "cost": {"durasteel": 2, "circuits": 1}, "reach_bonus": 14.0, "desc": "Longer reinforced cable for higher ledges"},
+					{"id": "mag_harpoon", "label": "Magnetic harpoon", "req_level": 4, "style": "plasma_tip", "cost": {"beskar": 1, "circuits": 2}, "reach_bonus": 28.0, "desc": "Heavy mag-tipped hook with extended reach"},
+				]},
+				{"slot": "reel", "label": "Reel drive", "pos": Vector3(0.05, 0.0, 0.02), "normal": Vector3(1, 0, 0), "options": [
+					{"id": "std", "label": "Manual reel", "req_level": 1, "style": "none", "cost": {}, "cooldown_mult": 1.0, "desc": "Standard reel recovery speed"},
+					{"id": "quick_reel", "label": "Quick-release reel", "req_level": 3, "style": "core_blue", "cost": {"circuits": 2}, "cooldown_mult": 0.65, "desc": "Faster cooldown between grapple launches"},
+					{"id": "turbo_winch", "label": "Turbo winch", "req_level": 5, "style": "core_amber", "cost": {"circuits": 2, "tibanna": 1}, "cooldown_mult": 0.45, "desc": "Rapid motorized rewind for fast traversal"},
 				]},
 			],
 		},
@@ -531,6 +554,11 @@ static func get_option_description(opt: Dictionary) -> String:
 	var rad: float = float(opt.get("radius_bonus", 0.0))
 	if rad != 0.0:
 		bonus.append("%+.1fm blast radius" % rad)
+	var rch: float = float(opt.get("reach_bonus", 0.0))
+	if rch != 0.0:
+		bonus.append("%+.0fm grapple reach" % rch)
+	if opt.has("cooldown_mult") and float(opt["cooldown_mult"]) < 0.99:
+		bonus.append("%.0f%% shorter cooldown" % ((1.0 - float(opt["cooldown_mult"])) * 100.0))
 	if opt.has("impact_fuse"):
 		bonus.append("Explodes on impact" if bool(opt["impact_fuse"]) else "Short timed fuse before detonation")
 	var hull: float = float(opt.get("hull_bonus", 0.0))
@@ -616,6 +644,8 @@ static func compute_loadout_stats(category: String, template_id: String, equippe
 	var spd_b: float = float(tpl.get("base_speed", 0.0))
 	var hp_b: float = float(tpl.get("base_hp_bonus", 0.0))
 	var scan_b: float = float(tpl.get("base_scan", 0.0))
+	var reach_b: float = float(tpl.get("base_reach", 0.0))
+	var cd_mult: float = 1.0
 	var chips := PackedStringArray()
 	var gadgets := PackedStringArray()
 	var wmods := PackedStringArray()
@@ -638,6 +668,9 @@ static func compute_loadout_stats(category: String, template_id: String, equippe
 				spd_b += float(opt.get("speed_bonus", 0.0))
 				hp_b += float(opt.get("hp_bonus", 0.0))
 				scan_b += float(opt.get("scan_bonus", 0.0))
+				reach_b += float(opt.get("reach_bonus", 0.0))
+				if opt.has("cooldown_mult"):
+					cd_mult *= float(opt["cooldown_mult"])
 				if bool(opt.get("has_turret", false)):
 					has_turret = true
 				var ch: String = str(opt.get("chip", ""))
@@ -671,6 +704,9 @@ static func compute_loadout_stats(category: String, template_id: String, equippe
 		"speed": snappedf(spd_b, 1.0),
 		"armor_hp_bonus": snappedf(hp_b * q_mult, 1.0),
 		"scan_range": snappedf(scan_b, 1.0),
+		"reach_bonus": snappedf(reach_b - float(tpl.get("base_reach", 0.0)), 1.0),
+		"grapple_reach": snappedf(reach_b, 1.0),
+		"cooldown_mult": snappedf(cd_mult, 0.05),
 		"hud_chips": chips,
 		"armor_gadgets": gadgets,
 		"weapon_mods": wmods,
@@ -732,6 +768,27 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 						b_inst.scale = Vector3(1.06, 1.06, 1.88)
 					root.add_child(b_inst)
 					return root
+	elif category == "special":
+		var body := MeshInstance3D.new()
+		var bcyl := CylinderMesh.new()
+		bcyl.top_radius = 0.045; bcyl.bottom_radius = 0.055; bcyl.height = 0.24; bcyl.radial_segments = 14
+		body.mesh = bcyl; body.rotation_degrees = Vector3(90, 0, 0); body.material_override = dark
+		root.add_child(body)
+		var spool := MeshInstance3D.new()
+		var scyl := CylinderMesh.new()
+		scyl.top_radius = 0.068; scyl.bottom_radius = 0.068; scyl.height = 0.08; scyl.radial_segments = 16
+		spool.mesh = scyl; spool.rotation_degrees = Vector3(0, 0, 90); spool.position = Vector3(0.03, 0.0, 0.02); spool.material_override = metal
+		root.add_child(spool)
+		for ang_d in [0.0, 120.0, 240.0]:
+			var prong := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.018, 0.022, 0.14)
+			prong.mesh = pm; prong.material_override = metal
+			var ar: float = deg_to_rad(ang_d)
+			prong.position = Vector3(cos(ar) * 0.052, sin(ar) * 0.052, -0.15)
+			prong.rotation_degrees = Vector3(sin(ar) * 18.0, cos(ar) * -18.0, 0.0)
+			root.add_child(prong)
+		return root
 	elif category == "grenade":
 		var sm := SphereMesh.new()
 		sm.radius = 0.14; sm.height = 0.28; sm.radial_segments = 18; sm.rings = 10

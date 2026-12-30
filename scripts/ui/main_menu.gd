@@ -127,6 +127,8 @@ var _codex_vista_tex: TextureRect
 var _codex_map_tex: TextureRect
 var _settings_overlay: ColorRect
 var _settings_panel: SettingsPanel
+var _lock_warn_overlay: ColorRect
+var _lock_warn_lbl: Label
 
 
 func _ready() -> void:
@@ -134,6 +136,8 @@ func _ready() -> void:
 	theme = FrontierTheme.build_global_theme()
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if HolonetNet != null:
+		HolonetNet.release_hero_lock()
 	if AudioDirector != null:
 		AudioDirector.play_music("music_main_menu", 1.1, -6.5)
 	_load_offline_heroes()
@@ -298,6 +302,7 @@ func _build_ui() -> void:
 	_center_hub = CenterContainer.new()
 	_center_hub.name = "CenteredMainMenuHub"
 	_center_hub.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_center_hub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_center_hub)
 
 	var hub_vb := VBoxContainer.new()
@@ -1047,6 +1052,10 @@ func _on_play_solo_now() -> void:
 	var hero: Dictionary = _get_selected_hero()
 	if hero.is_empty():
 		return
+	var lock_res: Dictionary = HolonetNet.acquire_hero_lock(str(hero.get("hero_id", "")))
+	if not bool(lock_res.get("ok", false)):
+		_show_lock_warning(str(lock_res.get("error", "This hero is already active in another window.")))
+		return
 	HolonetNet.start_offline_solo(hero)
 	LoadingScreen.load_scene(get_tree(), "res://scenes/worlds/kessara/mos_vespera.tscn")
 
@@ -1311,6 +1320,10 @@ func _on_create_room() -> void:
 	if hero.is_empty():
 		return
 	_set_error("")
+	var lock_res: Dictionary = HolonetNet.acquire_hero_lock(str(hero.get("hero_id", "")))
+	if not bool(lock_res.get("ok", false)):
+		_show_lock_warning(str(lock_res.get("error", "This hero is already active in another window.")))
+		return
 	HolonetNet.request_create_room(str(hero["hero_id"]))
 
 
@@ -1323,6 +1336,10 @@ func _on_join_room() -> void:
 		_set_error("Enter a valid invite code")
 		return
 	_set_error("")
+	var lock_res: Dictionary = HolonetNet.acquire_hero_lock(str(hero.get("hero_id", "")))
+	if not bool(lock_res.get("ok", false)):
+		_show_lock_warning(str(lock_res.get("error", "This hero is already active in another window.")))
+		return
 	HolonetNet.request_join_room(code, str(hero["hero_id"]))
 
 
@@ -1331,7 +1348,53 @@ func _on_room_entered(_room_info: Dictionary) -> void:
 
 
 func _on_room_error(msg: String) -> void:
+	if HolonetNet != null:
+		HolonetNet.release_hero_lock()
 	_set_error(msg)
+	if msg.to_lower().contains("already active"):
+		_show_lock_warning(msg)
+
+
+func _show_lock_warning(msg: String) -> void:
+	if _lock_warn_overlay == null:
+		_lock_warn_overlay = ColorRect.new()
+		_lock_warn_overlay.name = "SessionLockWarningOverlay"
+		_lock_warn_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_lock_warn_overlay.color = Color(0.02, 0.03, 0.05, 0.72)
+		_lock_warn_overlay.z_index = 40
+		add_child(_lock_warn_overlay)
+		var cc := CenterContainer.new()
+		cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_lock_warn_overlay.add_child(cc)
+		var panel := PanelContainer.new()
+		panel.custom_minimum_size = Vector2(420, 0)
+		FrontierTheme.apply_panel(panel, true, 24, 20)
+		cc.add_child(panel)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 12)
+		panel.add_child(v)
+		var hdr := Label.new()
+		hdr.text = "Hero Already In World"
+		hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hdr.add_theme_font_override("font", FrontierTheme.make_title_font())
+		hdr.add_theme_font_size_override("font_size", 18)
+		hdr.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
+		v.add_child(hdr)
+		_lock_warn_lbl = Label.new()
+		_lock_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_lock_warn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_lock_warn_lbl.add_theme_font_size_override("font_size", 13)
+		_lock_warn_lbl.add_theme_color_override("font_color", FrontierTheme.COL_INK)
+		v.add_child(_lock_warn_lbl)
+		var ok_btn := Button.new()
+		ok_btn.text = "OK"
+		ok_btn.custom_minimum_size = Vector2(120, 34)
+		ok_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		FrontierTheme.apply_button(ok_btn, true, 14, 6)
+		ok_btn.pressed.connect(func() -> void: _lock_warn_overlay.visible = false)
+		v.add_child(ok_btn)
+	_lock_warn_lbl.text = msg
+	_lock_warn_overlay.visible = true
 
 
 func _on_back_to_hub() -> void:

@@ -6,9 +6,9 @@ extends StaticBody3D
 
 @export var crate_label: String = "Salvage crate"
 @export var interact_radius: float = 3.0
-@export var respawn_delay: float = 240.0
-@export var loot_credits: int = 20
-@export var loot_xp: int = 35
+@export var respawn_delay: float = 420.0
+@export var loot_credits: int = 15
+@export var loot_xp: int = 22
 @export var loot_tier: int = 0  # 0 common alloys, 1 rare (beskar/kyber chance)
 @export var managed_by_world: bool = false
 
@@ -112,14 +112,14 @@ func loot() -> Dictionary:
 	GameEvents.interact_prompt_changed.emit(false, "")
 
 	var drop: Dictionary = {
-		"durasteel": randi_range(2, 4),
-		"circuits": randi_range(1, 2),
+		"durasteel": randi_range(1, 2),
+		"circuits": 1,
 	}
-	if randf() < 0.65:
+	if randf() < 0.45:
 		drop["tibanna"] = 1
-	if loot_tier > 0 or randf() < 0.25:
+	if (loot_tier > 0 and randf() < 0.35) or randf() < 0.10:
 		drop["beskar"] = 1
-	if loot_tier > 0 and randf() < 0.35:
+	if loot_tier > 0 and randf() < 0.20:
 		drop["kyber"] = 1
 
 	var parts: PackedStringArray = ["+%d XP" % loot_xp, "+%d cr" % loot_credits]

@@ -599,6 +599,7 @@ func _build_cockpit_frame(style: String, is_hollow_yt: bool) -> void:
 	_cockpit_frame = cps.instantiate() as Node3D
 	_cockpit_frame.name = "Cockpit1PFrame"
 	_cockpit_frame.set_meta("no_curve", true)
+	_cockpit_frame.visible = pilot_active and is_cockpit_cam
 	_cockpit_cam.add_child(_cockpit_frame)
 
 	for node in _cockpit_frame.find_children("*", "GeometryInstance3D", true, false):
@@ -911,8 +912,7 @@ func enter_pilot_seat() -> void:
 	sync_camera_preference()
 	if _engine_audio != null and _engine_audio.stream != null and not _engine_audio.playing and not DisplayServer.get_name().begins_with("headless"):
 		_engine_audio.play()
-	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameSettings.capture_mouse_if_focused()
 	if is_landed:
 		GameEvents.toast_message.emit("Systems ready — hold W to accelerate and lift off")
 
@@ -1051,7 +1051,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			GameSettings.capture_mouse_if_focused()
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
 		var mm := event as InputEventMouseMotion
 		_mouse_dx += mm.screen_relative.x

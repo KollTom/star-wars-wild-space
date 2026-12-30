@@ -21,44 +21,50 @@ const TOTAL_CREATE_SUM: int = BASE_ATTR * 5 + CUSTOM_POOL  # 23
 const DEFAULT_MODEL_PATH: String = "res://assets/models/characters/hero_exile.glb"
 
 const LEGACY_PRESET_ALIASES: Dictionary = {
-	"kaelen_voss": "luke_skywalker",
-	"bex_daro": "sabine_wren",
-	"tala_wren": "din_djarin",
-	"dax_kor": "boba_fett",
-	"nira_sol": "han_solo",
+	"kaelen_voss": "ilan_voss",
+	"luke_skywalker": "ilan_voss",
+	"bex_daro": "nia_calder",
+	"sabine_wren": "nia_calder",
+	"tala_wren": "salvage_ranger",
+	"din_djarin": "salvage_ranger",
+	"dax_kor": "dax_merrin",
+	"boba_fett": "dax_merrin",
+	"nira_sol": "teo_lark",
+	"han_solo": "teo_lark",
+	"obi_wan_kenobi": "oren_vale",
 }
 
 const PRESETS: Array[Dictionary] = [
 	{
-		"id": "luke_skywalker",
-		"name": "Luke Skywalker",
+		"id": "ilan_voss",
+		"name": "Ilan Voss",
 		"archetype": "Force Exile",
 		"kyber_id": "cobalt",
 		"model_path": "res://assets/models/characters/hero_luke_skywalker.glb",
-		"summary": "Balanced Jedi duelist with strong Force attunement",
+		"summary": "Balanced duelist with strong Force attunement",
 		"attributes": {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 8},
 	},
 	{
-		"id": "sabine_wren",
-		"name": "Sabine Wren",
+		"id": "nia_calder",
+		"name": "Nia Calder",
 		"archetype": "Slicer / Engineer",
 		"kyber_id": "amber",
 		"model_path": "res://assets/models/characters/hero_sabine_wren.glb",
-		"summary": "Mandalorian engineer — unlocks Studio schematics early",
+		"summary": "Frontier engineer — unlocks Studio schematics early",
 		"attributes": {"str": 2, "agi": 5, "int": 9, "vit": 5, "for": 2},
 	},
 	{
-		"id": "din_djarin",
-		"name": "Din Djarin",
+		"id": "salvage_ranger",
+		"name": "Salvage Ranger",
 		"archetype": "Frontier Hunter",
 		"kyber_id": "cobalt",
 		"model_path": "res://assets/models/characters/hero_din_djarin.glb",
-		"summary": "Disciplined bounty hunter with high crit and steady grit",
+		"summary": "Disciplined hunter with high crit and steady grit",
 		"attributes": {"str": 5, "agi": 7, "int": 4, "vit": 5, "for": 2},
 	},
 	{
-		"id": "boba_fett",
-		"name": "Boba Fett",
+		"id": "dax_merrin",
+		"name": "Dax Merrin",
 		"archetype": "Frontier Hunter",
 		"kyber_id": "amber",
 		"model_path": "res://assets/models/characters/hero_boba_fett.glb",
@@ -66,18 +72,28 @@ const PRESETS: Array[Dictionary] = [
 		"attributes": {"str": 7, "agi": 3, "int": 5, "vit": 6, "for": 2},
 	},
 	{
-		"id": "han_solo",
-		"name": "Han Solo",
+		"id": "teo_lark",
+		"name": "Teo Lark",
 		"archetype": "Ace Drifter",
 		"kyber_id": "viridian",
 		"model_path": "res://assets/models/characters/hero_han_solo.glb",
-		"summary": "Fast-reflex Corellian pilot with sharp instincts and luck",
+		"summary": "Fast-reflex frontier pilot with sharp instincts and luck",
 		"attributes": {"str": 3, "agi": 7, "int": 5, "vit": 4, "for": 4},
+	},
+	{
+		"id": "oren_vale",
+		"name": "Oren Vale",
+		"archetype": "Force Exile",
+		"kyber_id": "cobalt",
+		"model_path": "res://assets/models/characters/hero_obi_wan_kenobi.glb",
+		"summary": "Defensive guardian with calm precision and strong Force focus",
+		"attributes": {"str": 4, "agi": 4, "int": 4, "vit": 4, "for": 7},
 	},
 ]
 
 const RESOURCE_KEYS: PackedStringArray = ["durasteel", "beskar", "kyber", "circuits", "tibanna"]
 
+var hero_id: String = ""
 var attributes: Dictionary = {"str": 4, "agi": 4, "int": 3, "vit": 4, "for": 8}
 var level: int = 1
 var xp: int = 0
@@ -85,7 +101,7 @@ var unspent_points: int = 0
 var force_rank: int = 0
 var force_xp: int = 0
 var force_mastery: float = 0.0
-var credits: int = 250
+var credits: int = 120
 var active_bounty: Dictionary = {}
 var placed_structures: Dictionary = {}
 var has_companion_droid: bool = false
@@ -94,27 +110,36 @@ var companion_droid_template: String = "bd7_unit"
 var equipped_grenade: Dictionary = {}
 var grenade_count: int = 3
 var helmet_chip_toggles: Dictionary = {}
-var selected_capital_ship: String = "cr90_corvette"
-var selected_speeder: String = "speeder_74z"
+var selected_capital_ship: String = ""
+var selected_speeder: String = ""
 var saved_weapon_mode: int = -1
 var active_blaster_slot: int = 0
 var modular_loadouts: Dictionary = {}
 var modular_template_configs: Dictionary = {}
 var purchased_vehicle_upgrades: Dictionary = {}
+var unlocked_schematics: PackedStringArray = PackedStringArray()
+var owned_ships: PackedStringArray = PackedStringArray()
+var owned_vehicles: PackedStringArray = PackedStringArray()
+var force_trials: Dictionary = default_force_trials()
+var completed_missions: PackedStringArray = PackedStringArray()
+var active_missions: Array[Dictionary] = []
+var discovered_lore: PackedStringArray = PackedStringArray()
+var seen_intro_cutscene: bool = false
+var slicer_spikes: int = 0
 var resources: Dictionary = {
-	"durasteel": 16,
+	"durasteel": 4,
 	"beskar": 0,
 	"kyber": 0,
-	"circuits": 6,
-	"tibanna": 3,
+	"circuits": 2,
+	"tibanna": 0,
 }
-var discovered_materials: PackedStringArray = PackedStringArray(["durasteel", "circuits", "tibanna"])
+var discovered_materials: PackedStringArray = PackedStringArray(["durasteel", "circuits"])
 var seen_studio_guides: PackedStringArray = PackedStringArray()
 var gear_inventory: Array[Dictionary] = []
-var equipped_gear: Dictionary = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}}
+var equipped_gear: Dictionary = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}, "special": {}}
 var kyber_id: String = "cobalt"
 var archetype: String = "Force Exile"
-var preset_id: String = "luke_skywalker"
+var preset_id: String = "ilan_voss"
 var model_path: String = "res://assets/models/characters/hero_luke_skywalker.glb"
 var appearance: Dictionary = HeroAppearance.default_appearance()
 
@@ -128,12 +153,98 @@ static func default_attributes() -> Dictionary:
 
 static func default_resources() -> Dictionary:
 	return {
-		"durasteel": 16,
+		"durasteel": 4,
 		"beskar": 0,
 		"kyber": 0,
-		"circuits": 6,
-		"tibanna": 3,
+		"circuits": 2,
+		"tibanna": 0,
 	}
+
+
+static func default_force_trials() -> Dictionary:
+	return {
+		"bolts_deflected": 0,
+		"push_hits": 0,
+		"push_eliminations": 0,
+		"shrines_visited": [],
+		"meditated_shrines": [],
+		"fighters_destroyed": 0,
+		"bosses_defeated": 0,
+	}
+
+
+func owns_schematic(template_id: String) -> bool:
+	return template_id != "" and unlocked_schematics.has(template_id)
+
+
+func unlock_schematic(template_id: String) -> bool:
+	if template_id == "" or unlocked_schematics.has(template_id):
+		return false
+	unlocked_schematics.append(template_id)
+	return true
+
+
+func owns_ship(ship_id: String) -> bool:
+	if ship_id == "":
+		return false
+	if ship_id.begins_with("custom:"):
+		return true
+	return owned_ships.has(ship_id)
+
+
+func unlock_ship(ship_id: String) -> bool:
+	if ship_id == "" or owned_ships.has(ship_id):
+		return false
+	owned_ships.append(ship_id)
+	return true
+
+
+func owns_vehicle(vehicle_id: String) -> bool:
+	return vehicle_id != "" and owned_vehicles.has(vehicle_id)
+
+
+func unlock_vehicle(vehicle_id: String) -> bool:
+	if vehicle_id == "" or owned_vehicles.has(vehicle_id):
+		return false
+	owned_vehicles.append(vehicle_id)
+	return true
+
+
+func owns_studio_template(category: String, template_id: String) -> bool:
+	if category == "ship":
+		return owns_ship(template_id)
+	if category == "vehicle":
+		return owns_vehicle(template_id)
+	return owns_schematic(template_id)
+
+
+func record_force_trial(key: String, value: Variant = 1) -> void:
+	if force_trials.is_empty():
+		force_trials = default_force_trials()
+	if key == "shrines_visited" or key == "meditated_shrines":
+		var pid: String = str(value).strip_edges().to_lower()
+		if pid == "":
+			return
+		var arr: Array = force_trials.get(key, [])
+		if not (arr is Array):
+			arr = []
+		if not arr.has(pid):
+			arr.append(pid)
+			force_trials[key] = arr
+		return
+	var cur: int = int(force_trials.get(key, 0))
+	force_trials[key] = maxi(0, cur + int(value))
+
+
+func has_visited_shrine(planet_id: String) -> bool:
+	var pid: String = planet_id.strip_edges().to_lower()
+	if pid == "":
+		return false
+	var visited: Variant = force_trials.get("shrines_visited", [])
+	if visited is Array and (visited as Array).has(pid):
+		return true
+	var med: Variant = force_trials.get("meditated_shrines", [])
+	return med is Array and (med as Array).has(pid)
 
 
 static func validate_attributes(attrs: Dictionary) -> Dictionary:
@@ -161,13 +272,13 @@ static func normalize_preset_id(raw_preset_id: String) -> String:
 static func default_preset_for_archetype(arch: String) -> String:
 	match arch:
 		"Slicer / Engineer":
-			return "sabine_wren"
+			return "nia_calder"
 		"Frontier Hunter":
-			return "din_djarin"
+			return "salvage_ranger"
 		"Ace Drifter":
-			return "han_solo"
+			return "teo_lark"
 		_:
-			return "luke_skywalker"
+			return "ilan_voss"
 
 
 static func get_preset(raw_preset_id: String) -> Dictionary:
@@ -214,7 +325,7 @@ static func _has_preset(pid: String) -> bool:
 
 static func xp_to_next(lvl: int) -> int:
 	var n: int = maxi(1, lvl) - 1
-	return 120 + n * 95 + n * n * 28
+	return 220 + n * 165 + n * n * 55
 
 
 static func mitigate_damage(raw: float, defense: float) -> float:
@@ -261,16 +372,17 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 			_:
 				attributes = (PRESETS[0]["attributes"] as Dictionary).duplicate(true)
 
+	hero_id = str(hero_data.get("hero_id", ""))
 	level = clampi(int(hero_data.get("level", 1)), 1, MAX_LEVEL)
 	xp = maxi(0, int(hero_data.get("xp", 0)))
 	unspent_points = maxi(0, int(hero_data.get("unspent_points", 0)))
-	force_rank = clampi(int(hero_data.get("force_rank", 0)), 0, 4)
+	force_rank = clampi(int(hero_data.get("force_rank", 0)), 0, ForceTraining.MAX_RANK)
 	force_xp = maxi(0, int(hero_data.get("force_xp", 0)))
 	if hero_data.has("force_mastery"):
 		force_mastery = clampf(float(hero_data.get("force_mastery", 0.0)), 0.0, ForceTraining.MAX_MASTERY)
 	else:
 		force_mastery = ForceTraining.rank_to_mastery(force_rank)
-	credits = maxi(0, int(hero_data.get("credits", 250)))
+	credits = maxi(0, int(hero_data.get("credits", 120)))
 	var raw_bounty: Variant = hero_data.get("active_bounty", {})
 	active_bounty = (raw_bounty as Dictionary).duplicate(true) if raw_bounty is Dictionary else {}
 	var raw_structs: Variant = hero_data.get("placed_structures", {})
@@ -284,8 +396,8 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	grenade_count = clampi(int(hero_data.get("grenade_count", 3)), 0, 99)
 	var raw_hct: Variant = hero_data.get("helmet_chip_toggles", {})
 	helmet_chip_toggles = (raw_hct as Dictionary).duplicate(true) if raw_hct is Dictionary else {}
-	selected_capital_ship = str(hero_data.get("selected_capital_ship", "cr90_corvette"))
-	selected_speeder = str(hero_data.get("selected_speeder", "speeder_74z"))
+	selected_capital_ship = str(hero_data.get("selected_capital_ship", ""))
+	selected_speeder = str(hero_data.get("selected_speeder", ""))
 	saved_weapon_mode = clampi(int(hero_data.get("weapon_mode", -1)), -1, 3)
 	active_blaster_slot = clampi(int(hero_data.get("active_blaster_slot", 0)), 0, 1)
 	var raw_ml: Variant = hero_data.get("modular_loadouts", {})
@@ -294,6 +406,36 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	modular_template_configs = (raw_mtc as Dictionary).duplicate(true) if raw_mtc is Dictionary else {}
 	var raw_pvu: Variant = hero_data.get("purchased_vehicle_upgrades", {})
 	purchased_vehicle_upgrades = (raw_pvu as Dictionary).duplicate(true) if raw_pvu is Dictionary else {}
+
+	unlocked_schematics = _to_packed_strings(hero_data.get("unlocked_schematics", []))
+	owned_ships = _to_packed_strings(hero_data.get("owned_ships", []))
+	owned_vehicles = _to_packed_strings(hero_data.get("owned_vehicles", []))
+	completed_missions = _to_packed_strings(hero_data.get("completed_missions", []))
+	discovered_lore = _to_packed_strings(hero_data.get("discovered_lore", []))
+	active_missions.clear()
+	var raw_am: Variant = hero_data.get("active_missions", [])
+	if raw_am is Array:
+		for m in (raw_am as Array):
+			if m is Dictionary:
+				active_missions.append((m as Dictionary).duplicate(true))
+	seen_intro_cutscene = bool(hero_data.get("seen_intro_cutscene", false))
+	slicer_spikes = maxi(0, int(hero_data.get("slicer_spikes", 0)))
+
+	force_trials = default_force_trials()
+	var raw_ft: Variant = hero_data.get("force_trials", {})
+	if raw_ft is Dictionary:
+		var ftd: Dictionary = raw_ft
+		for fk in ["bolts_deflected", "push_hits", "push_eliminations", "fighters_destroyed", "bosses_defeated"]:
+			if ftd.has(fk):
+				force_trials[fk] = maxi(0, int(ftd[fk]))
+		for sk in ["shrines_visited", "meditated_shrines"]:
+			if ftd.has(sk) and ftd[sk] is Array:
+				var sarr: Array = []
+				for sv in (ftd[sk] as Array):
+					var norm_s: String = str(sv).strip_edges().to_lower()
+					if norm_s != "" and not sarr.has(norm_s):
+						sarr.append(norm_s)
+				force_trials[sk] = sarr
 
 	var raw_res: Variant = hero_data.get("resources", {})
 	var next_res: Dictionary = default_resources()
@@ -329,10 +471,10 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 			if item is Dictionary:
 				gear_inventory.append((item as Dictionary).duplicate(true))
 
-	equipped_gear = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}}
+	equipped_gear = {"weapon": {}, "weapon_2": {}, "helmet": {}, "armor": {}, "grenade": {}, "special": {}}
 	var raw_eq: Variant = hero_data.get("equipped_gear", {})
 	if raw_eq is Dictionary:
-		for slot in ["weapon", "weapon_2", "helmet", "armor", "grenade"]:
+		for slot in ["weapon", "weapon_2", "helmet", "armor", "grenade", "special"]:
 			var sd: Variant = (raw_eq as Dictionary).get(slot, {})
 			if sd is Dictionary:
 				equipped_gear[slot] = (sd as Dictionary).duplicate(true)
@@ -347,16 +489,46 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	kyber_id = str(appearance["kyber_id"])
 
 
+func _to_packed_strings(raw: Variant) -> PackedStringArray:
+	var out := PackedStringArray()
+	if raw is PackedStringArray:
+		for s in (raw as PackedStringArray):
+			var cs: String = str(s)
+			if cs != "" and not out.has(cs):
+				out.append(cs)
+	elif raw is Array:
+		for v in (raw as Array):
+			var cs: String = str(v)
+			if cs != "" and not out.has(cs):
+				out.append(cs)
+	return out
+
+
+func _packed_to_array(psa: PackedStringArray) -> Array[String]:
+	var out: Array[String] = []
+	for s in psa:
+		out.append(str(s))
+	return out
+
+
 func to_progress_dict() -> Dictionary:
-	var disc_arr: Array[String] = []
-	for m in discovered_materials:
-		disc_arr.append(str(m))
-	var guides_arr: Array[String] = []
-	for g in seen_studio_guides:
-		guides_arr.append(str(g))
+	var disc_arr: Array[String] = _packed_to_array(discovered_materials)
+	var guides_arr: Array[String] = _packed_to_array(seen_studio_guides)
 	var inv_arr: Array = []
 	for it in gear_inventory:
+		if bool(it.get("loaner", false)):
+			continue
 		inv_arr.append(it.duplicate(true))
+	var eq_clean: Dictionary = {}
+	for slot in equipped_gear.keys():
+		var sd: Variant = equipped_gear[slot]
+		if sd is Dictionary and not bool((sd as Dictionary).get("loaner", false)):
+			eq_clean[slot] = (sd as Dictionary).duplicate(true)
+		else:
+			eq_clean[slot] = {}
+	var am_arr: Array = []
+	for m in active_missions:
+		am_arr.append(m.duplicate(true))
 	return {
 		"attributes": attributes.duplicate(true),
 		"level": level,
@@ -381,11 +553,20 @@ func to_progress_dict() -> Dictionary:
 		"modular_loadouts": modular_loadouts.duplicate(true),
 		"modular_template_configs": modular_template_configs.duplicate(true),
 		"purchased_vehicle_upgrades": purchased_vehicle_upgrades.duplicate(true),
+		"unlocked_schematics": _packed_to_array(unlocked_schematics),
+		"owned_ships": _packed_to_array(owned_ships),
+		"owned_vehicles": _packed_to_array(owned_vehicles),
+		"force_trials": force_trials.duplicate(true),
+		"completed_missions": _packed_to_array(completed_missions),
+		"active_missions": am_arr,
+		"discovered_lore": _packed_to_array(discovered_lore),
+		"seen_intro_cutscene": seen_intro_cutscene,
+		"slicer_spikes": slicer_spikes,
 		"resources": resources.duplicate(true),
 		"discovered_materials": disc_arr,
 		"seen_studio_guides": guides_arr,
 		"gear_inventory": inv_arr,
-		"equipped_gear": equipped_gear.duplicate(true),
+		"equipped_gear": eq_clean,
 		"kyber_id": kyber_id,
 		"preset_id": preset_id,
 		"model_path": model_path,

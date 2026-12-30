@@ -107,7 +107,7 @@ func _spawn_hero_and_ui() -> void:
 		if _hero != null:
 			_hero.studio_open = false
 		if not DisplayServer.get_name().begins_with("headless"):
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+			GameSettings.capture_mouse_if_focused())
 	add_child(_studio)
 	_studio.set_hero(_hero)
 	GameEvents.toast_message.emit("Boarded ship — E at pilot seat to launch")
@@ -139,10 +139,6 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("open_studio") and _studio != null and not _studio.visible:
-		_hero.studio_open = true
-		_studio.open_mode(false)
-		return
 	if _active_station != "" and event.is_action_pressed("interact"):
 		get_viewport().set_input_as_handled()
 		match _active_station:
