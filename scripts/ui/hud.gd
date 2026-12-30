@@ -37,6 +37,8 @@ var _cam_label: Label
 var _fps_label: Label
 var _room_label: Label
 var _toast_label: Label
+var _requirement_label: Label
+var _requirement_tween: Tween
 var _toast_timer: float = 0.0
 var _crosshair: Control
 var _crosshair_color: Color = Color(0.93, 0.90, 0.85, 0.78)
@@ -149,6 +151,7 @@ func _ready() -> void:
 	GameEvents.damage_dealt.connect(_on_damage_dealt)
 	GameEvents.hit_confirmed.connect(_on_hit_confirmed)
 	GameEvents.toast_message.connect(_show_toast)
+	GameEvents.mission_requirement_met.connect(_show_requirement_met)
 	GameEvents.revive_prompt_changed.connect(_on_revive_prompt)
 	GameEvents.session_info_changed.connect(_on_session_info)
 	GameEvents.helmet_hud_chips_changed.connect(_on_hud_chips_changed)
@@ -629,7 +632,7 @@ func _build_ui() -> void:
 	key_strip.add_theme_constant_override("separation", 6)
 	bot_right.add_child(key_strip)
 	_key_strip_caps.clear()
-	for pair in [[&"weapon_wheel", "U", "Wheel"], [&"character_sheet", "Tab", "Hero"], [&"inventory", "I", "Bag"], [&"galaxy_map", "M", "Map"]]:
+	for pair in [[&"weapon_wheel", "B", "Wheel"], [&"character_sheet", "Tab", "Hero"], [&"inventory", "I", "Bag"], [&"galaxy_map", "M", "Map"]]:
 		var cap := _make_keycap(InputPromptHelper.key_label(pair[0], pair[1]))
 		key_strip.add_child(cap)
 		_key_strip_caps.append({"action": pair[0], "fallback": pair[1], "label": cap})
@@ -686,6 +689,12 @@ func _build_ui() -> void:
 	_toast_label.visible = false
 	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_toast_label)
+
+	# Own line under the toast, so a loot or kill toast in the same moment can't replace it
+	_requirement_label = _toast_label.duplicate()
+	_requirement_label.offset_top = 106
+	_requirement_label.add_theme_color_override("font_color", FrontierTheme.COL_OK)
+	_root.add_child(_requirement_label)
 
 	# Escape Pause Overlay (bigger, darker blurred backdrop, NO Quit button, full-screen Settings!)
 	_pause_backdrop = FrontierTheme.make_blur_backdrop(Color(0.015, 0.024, 0.044, 0.84), 3.4)
@@ -2018,6 +2027,18 @@ func _draw_radar() -> void:
 
 	# Player chevron at center pointing forward (-Z = up on radar)
 	_radar.draw_colored_polygon(PackedVector2Array([ctr + Vector2(0, -6), ctr + Vector2(4, 4), ctr + Vector2(-4, 4)]), COL_ACCENT)
+
+
+func _show_requirement_met(label: String) -> void:
+	_requirement_label.text = "Requirement met: %s" % label
+	_requirement_label.modulate.a = 1.0
+	_requirement_label.visible = true
+	if _requirement_tween != null:
+		_requirement_tween.kill()
+	_requirement_tween = create_tween()
+	_requirement_tween.tween_interval(4.0)
+	_requirement_tween.tween_property(_requirement_label, "modulate:a", 0.0, 0.5)
+	_requirement_tween.tween_callback(_requirement_label.hide)
 
 
 func _show_toast(text: String) -> void:

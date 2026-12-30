@@ -45,7 +45,7 @@ Every gate must exit `0` (`0` broken scripts, `0` shader errors, `0` failed test
   - NPCs replaced from `new_heroes/`: `npc_frontier.glb`, `npc_raider.glb`, `npc_scout.glb`. Droids (`droid_astromech.glb`, `droid_gonk.glb`) kept unchanged.
   - Legacy aliases retained in `HeroStats.LEGACY_PRESET_ALIASES`.
 - **Combat, Slots & Studio (Batch 11 + Follow-up Fixes):**
-  - Dual blasters (`weapon` + `weapon_2`), Weapon Wheel (`Hold U` / `Q`) dynamically hides lightsaber for non-Force heroes and locks empty blaster slots.
+  - Dual blasters (`weapon` + `weapon_2`), Weapon Wheel (`Hold B` / `Q`) dynamically hides lightsaber for non-Force heroes and locks empty blaster slots.
   - Keybinds: `[1]` Lightsaber (or Primary Blaster for non-Force), `[2]` Primary Blaster, `[3]` Secondary Blaster (empty-hand keybind removed — pressing active slot holsters), `[4]` Aimed Grenade, `[6]` Telekinesis, `[7]` Droid Command.
   - Studio (`ModularOutfitter`): 7 categories (`weapon`, `grenade`, `ship`, `vehicle`, `armor`, `helmet`, `special` with Grappling Hook reach/cooldown upgrades), pay-once ship/vehicle upgrades, `"Build & Equip"` auto-stash for gear, `"Save"` for ships/vehicles, translucent native hover tooltips (`TooltipPanel` / `TooltipLabel`).
   - Real spinning wall-stopping Saber Throw (hides hand saber while thrown).

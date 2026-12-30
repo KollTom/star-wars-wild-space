@@ -128,6 +128,7 @@ func run_all() -> void:
 		"test_m74_unified_space_slicing_and_encounters",
 		"test_space_rewards_survive_commit_and_hud_shows_spawn_weapon",
 		"test_speeder_respawn_steering_and_boost_bar",
+		"test_map_mission_panel_galaxy_button_and_wheel_key",
 		"test_playtest_polish_pass",
 	]:
 		var res: Variant = await call(t)
@@ -4976,5 +4977,71 @@ func test_speeder_respawn_steering_and_boost_bar() -> bool:
 
 	hud.queue_free()
 	hv.queue_free()
+	await process_frame
+	return true
+
+
+func test_map_mission_panel_galaxy_button_and_wheel_key() -> bool:
+	var mv := (load("res://scenes/worlds/kessara/mos_vespera.tscn") as PackedScene).instantiate() as Node3D
+	root.add_child(mv)
+	await process_frame
+	await process_frame
+	var hero := mv.get("_hero") as CharacterBody3D
+	var smap := mv.get("_surface_map") as Control
+	var fhud: Node = mv.get("_flight_hud")
+	var ge := root.get_node("GameEvents")
+
+	# Mission panel: requirements with met / unmet marks, updated live, nothing to claim
+	var st: RefCounted = hero.get("stats")
+	st.set("active_missions", [{"mission_id": "t_map", "title": "Test Run", "track": "B", "steps": [
+		{"kind": "open_workbench", "label": "Open a workbench", "target": 1, "progress": 0},
+		{"kind": "npc_talk", "label": "Talk to locals", "target": 2, "progress": 1}]}] as Array[Dictionary])
+	mv.call("_open_surface_map")
+	var panel := smap.find_child("MissionProgressPanel", true, false)
+	var panel_text := func() -> String:
+		return "\n".join(panel.find_children("*", "Label", true, false).map(func(l: Node) -> String: return (l as Label).text))
+	assert_true(panel_text.call().contains("[  ] Open a workbench (0/1)"), "Map lists an unmet requirement")
+	assert_true(panel.find_children("*", "Button", true, false).is_empty(), "Map has no claim button")
+	var met: Array = []
+	var on_met := func(label: String) -> void: met.append(label)
+	ge.connect("mission_requirement_met", on_met)
+	var mgr: RefCounted = (load("res://scripts/rpg/mission_manager.gd") as GDScript).new()
+	mgr.call("record_event", st, "open_workbench", {}, null, false)
+	ge.disconnect("mission_requirement_met", on_met)
+	assert_eq(met, ["Open a workbench"], "Meeting a requirement sends one notification")
+	assert_true(panel_text.call().contains("[x] Open a workbench (1/1)"), "Open map updates the met requirement")
+	assert_true(not str(smap.get("_hover_lbl").text).contains("seamless"), "Wrap hint is gone")
+
+	# Galaxy button on foot and on a speeder: the map stays open and closes cleanly afterwards
+	for mode in ["foot", "vehicle"]:
+		if mode == "vehicle":
+			mv.call("_enter_speeder_mode")
+			mv.call("_open_surface_map")
+		smap.emit_signal("switch_to_galaxy_requested")
+		assert_true(smap.visible, "Surface map stays open after the galaxy button (%s)" % mode)
+		assert_true(not bool(fhud.get("_map_open")), "No hidden galaxy map opens (%s)" % mode)
+		mv.call("_close_surface_map")
+		assert_true(not bool(hero.get("studio_open")), "Map can be reopened afterwards (%s)" % mode)
+	mv.call("_exit_speeder_mode")
+	mv.queue_free()
+
+	# Weapon wheel: B by default, untouched old U saves move over, a real rebind is kept
+	var gs := root.get_node("GameSettings")
+	gs.call("reset_keybindings", false)
+	assert_eq(str(gs.call("get_action_binding_label", &"weapon_wheel")), "B", "Weapon wheel defaults to B")
+	var tmp: String = "user://test_wheel_key.cfg"
+	var cfg := ConfigFile.new()
+	cfg.set_value("keybindings", "weapon_wheel", {"type": "key", "code": KEY_U})
+	cfg.save(tmp)
+	gs.call("load_settings", tmp)
+	assert_eq(str(gs.call("get_action_binding_label", &"weapon_wheel")), "B", "Old U default migrates to B")
+	var ev_u := InputEventKey.new()
+	ev_u.physical_keycode = KEY_U
+	gs.call("rebind_action", &"weapon_wheel", ev_u, false)
+	gs.call("save_settings", tmp)
+	gs.call("load_settings", tmp)
+	assert_eq(str(gs.call("get_action_binding_label", &"weapon_wheel")), "U", "Choosing U on purpose is kept")
+	gs.call("reset_defaults")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
 	await process_frame
 	return true

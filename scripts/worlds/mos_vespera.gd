@@ -1891,11 +1891,12 @@ func _spawn_player_and_hud() -> void:
 	_surface_map.visible = false
 	_surface_map.closed.connect(_close_surface_map)
 	_surface_map.switch_to_galaxy_requested.connect(func() -> void:
-		_close_surface_map()
-		if _player_mode != "foot" and _flight_hud != null:
+		# The galaxy map lives on the flight HUD, which is hidden on foot and on a speeder
+		if _player_mode in ["pilot", "turret"] and _flight_hud != null:
+			_close_surface_map()
 			_flight_hud._set_map_open(true)
 		else:
-			GameEvents.toast_message.emit("Board your ship to plot hyperspace jumps"))
+			_surface_map.show_hint("Board your ship and take the pilot seat to plot hyperspace jumps"))
 	_surface_map.waypoint_changed.connect(_on_surface_waypoint_changed)
 	_surface_map_layer.add_child(_surface_map)
 
@@ -2419,11 +2420,14 @@ func _open_surface_map() -> void:
 		_gather_teammate_map_markers()
 	)
 	_surface_map.set_mission_markers(_gather_mission_map_markers())
+	_surface_map.set_missions(_hero.stats.active_missions if _hero != null and _hero.stats != null else [])
 	_surface_map.visible = true
 	if _hero != null:
 		_hero.studio_open = true
 	if _active_ship != null:
 		_active_ship.controls_locked = true
+	if _active_speeder != null:
+		_active_speeder.controls_locked = true
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -2432,10 +2436,11 @@ func _close_surface_map() -> void:
 	if _surface_map == null:
 		return
 	_surface_map.visible = false
-	if _player_mode == "foot":
-		if _hero != null:
-			_hero.studio_open = false
-	elif _active_ship != null:
+	if _hero != null and _player_mode in ["foot", "vehicle"]:
+		_hero.studio_open = false
+	if _active_speeder != null:
+		_active_speeder.controls_locked = false
+	if _player_mode != "foot" and _active_ship != null:
 		_active_ship.controls_locked = false
 	GameSettings.capture_mouse_if_focused()
 

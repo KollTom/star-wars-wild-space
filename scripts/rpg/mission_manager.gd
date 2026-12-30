@@ -226,6 +226,7 @@ func record_event(st: HeroStats, event_kind: String, payload: Dictionary = {}, h
 
 	var any_changed: bool = false
 	var newly_ready: PackedStringArray = PackedStringArray()
+	var met_labels: PackedStringArray = PackedStringArray()
 
 	for m_idx in st.active_missions.size():
 		var m: Dictionary = st.active_missions[m_idx]
@@ -251,6 +252,7 @@ func record_event(st: HeroStats, event_kind: String, payload: Dictionary = {}, h
 				# On-step grants (optional bonus items mid-quest)
 				if prog >= tgt:
 					_apply_step_grants(st, m, si)
+					met_labels.append(str(s.get("label", "Objective")))
 				if sync_net and HolonetNet != null and HolonetNet.is_online_coop():
 					HolonetNet.broadcast_mission_progress(str(m["mission_id"]), si, prog)
 			if prog < tgt:
@@ -266,6 +268,8 @@ func record_event(st: HeroStats, event_kind: String, payload: Dictionary = {}, h
 		if m_changed:
 			st.active_missions[m_idx] = m
 
+	if not met_labels.is_empty():
+		GameEvents.mission_requirement_met.emit(" · ".join(met_labels))
 	for rtitle in newly_ready:
 		GameEvents.toast_message.emit("Objectives complete: %s — return to Mission Table to collect!" % rtitle)
 
@@ -453,7 +457,11 @@ func apply_remote_sync(st: HeroStats, action: String, payload: Dictionary, hero_
 				var steps: Array = am.get("steps", [])
 				if si >= 0 and si < steps.size():
 					var sd: Dictionary = steps[si]
-					sd["progress"] = maxi(int(sd.get("progress", 0)), clampi(pr, 0, int(sd.get("target", 1))))
+					var s_tgt: int = int(sd.get("target", 1))
+					var was_met: bool = int(sd.get("progress", 0)) >= s_tgt
+					sd["progress"] = maxi(int(sd.get("progress", 0)), clampi(pr, 0, s_tgt))
+					if not was_met and int(sd["progress"]) >= s_tgt:
+						GameEvents.mission_requirement_met.emit(str(sd.get("label", "Objective")))
 					steps[si] = sd
 					am["steps"] = steps
 					st.active_missions[mi] = am
