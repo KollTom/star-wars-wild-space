@@ -174,16 +174,14 @@ func refresh() -> void:
 			rl.add_theme_color_override("font_color", Color(0.44, 0.88, 0.56) if r_ok else COL_MUTED)
 			_trial_box.add_child(rl)
 
+	# Always clickable: missions ask for a meditation even when no promotion is due
 	if st.force_rank >= ForceTraining.MAX_RANK:
-		_meditate_btn.disabled = true
-		_meditate_btn.text = "Grand Master Achieved"
+		_meditate_btn.text = "Meditate (Grand Master)"
 	elif not st.has_force_access() and int(st.resources.get("kyber", 0)) <= 0:
-		_meditate_btn.disabled = false
 		_meditate_btn.text = "Attune & Inspect Shrine"
 		_msg_lbl.text = "Non-Force hero: inspect the shrine to complete your mission step."
 	else:
-		_meditate_btn.disabled = not bool(ev["ok"])
-		_meditate_btn.text = ("Meditate & Promote to %s" % str(ev["title"])) if bool(ev["ok"]) else "Complete Trial Requirements"
+		_meditate_btn.text = ("Meditate & Promote to %s" % str(ev["title"])) if bool(ev["ok"]) else "Meditate"
 		if not bool(ev["ok"]):
 			_msg_lbl.text = str(ev["reason"])
 

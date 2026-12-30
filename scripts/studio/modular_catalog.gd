@@ -100,7 +100,7 @@ const TEMPLATES: Dictionary = {
 		{
 			"id": "exile_saber",
 			"name": "Exile Lightsaber Hilt",
-			"req_level": 8,
+			"req_level": 1, # gated by its schematic (lightsaber mission or holocron), not by level
 			"kind": "lightsaber",
 			"base_dps": 44.0,
 			"base_crit": 0.12,

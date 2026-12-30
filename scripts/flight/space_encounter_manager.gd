@@ -203,9 +203,6 @@ func _on_escort_destroyed(enc_id: String) -> void:
 	for enc in _active_encounters:
 		if str(enc.get("id", "")) != enc_id or bool(enc.get("resolved", false)):
 			continue
-		var root_n := enc.get("root", null) as Node3D
-		var evt_pos: Vector3 = root_n.global_position if (root_n != null and is_instance_valid(root_n)) else Vector3.ZERO
-		GameEvents.enemy_defeated.emit("tie_fighter", "space", evt_pos)
 		enc["remaining_escorts"] = maxi(0, int(enc.get("remaining_escorts", 1)) - 1)
 		if int(enc["remaining_escorts"]) <= 0:
 			enc["resolved"] = true

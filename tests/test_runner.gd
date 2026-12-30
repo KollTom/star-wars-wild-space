@@ -134,6 +134,7 @@ func run_all() -> void:
 		"test_drydock_ramp_relay_console_and_kessara_dialogue",
 		"test_force_push_lands_with_the_pose",
 		"test_playtest_polish_pass",
+		"test_m7_missions_have_no_dead_ends",
 	]:
 		var res: Variant = await call(t)
 		if res != true:
@@ -1494,8 +1495,8 @@ func test_dev_mode_reset_and_studio_preview_switch() -> bool:
 	outfitter.call("set_sandbox", false)
 	await process_frame
 	# Locked template still updates the 3D preview!
-	outfitter.call("select_template", "exile_saber")
-	assert_eq(str(outfitter.get("active_template_id")), "exile_saber", "locked template still switches 3D preview at Workbench")
+	outfitter.call("select_template", "e11s_carbine")
+	assert_eq(str(outfitter.get("active_template_id")), "e11s_carbine", "locked template still switches 3D preview at Workbench")
 	var lock_lbl := outfitter.find_child("OutfitterLockBanner", true, false) as Label
 	assert_true(lock_lbl != null and lock_lbl.visible, "inline lock banner shown inside Studio when previewing locked item")
 	outfitter.queue_free()
@@ -5352,5 +5353,75 @@ func test_force_push_lands_with_the_pose() -> bool:
 	assert_true(float(hp.get("hp")) < before, "The push lands right after")
 	target.queue_free()
 	hero.queue_free()
+	await process_frame
+	return true
+
+
+func test_m7_missions_have_no_dead_ends() -> bool:
+	var net := root.get_node("HolonetNet")
+	var prev_hero: Dictionary = net.get("active_hero")
+	net.set("active_hero", {})
+	var hero := (load("res://scenes/player/hero.tscn") as PackedScene).instantiate()
+	root.add_child(hero)
+	await process_frame
+	hero.call("apply_hero_profile", {"hero_id": "h_dead_ends", "archetype": "Exile Wanderer", "credits": 0, "level": 3, "xp": 0,
+		"attributes": {"str": 3, "agi": 3, "int": 3, "vit": 3, "for": 6, "cha": 3}})
+	var st: RefCounted = hero.get("stats")
+
+	# Shrine: a hero who can't be promoted can still meditate for a mission
+	var shrine_ui := (load("res://scripts/ui/force_shrine_ui.gd") as GDScript).new() as Control
+	root.add_child(shrine_ui)
+	await process_frame
+	var meditations: Array = []
+	shrine_ui.connect("shrine_meditated", func(_pid: String, promoted: bool) -> void: meditations.append(promoted))
+	var btn := shrine_ui.get("_meditate_btn") as Button
+	for rank in [1, 5]:
+		st.set("force_rank", rank)
+		shrine_ui.call("open_shrine", hero, null)
+		assert_eq(btn.disabled, false, "Meditate stays clickable at Force rank %d" % rank)
+		btn.pressed.emit()
+	assert_eq(meditations, [false, false], "Meditating without a promotion still counts as a meditation")
+	shrine_ui.queue_free()
+
+	# Any destroyed TIE is reported exactly once, escorts included
+	var events := root.get_node("GameEvents")
+	var kills: Array = []
+	var on_kill := func(role: String, _planet: String, _pos: Vector3) -> void: kills.append(role)
+	events.connect("enemy_defeated", on_kill)
+	var tie := (load("res://scripts/flight/ai_starfighter.gd") as GDScript).new() as Node3D
+	root.add_child(tie)
+	tie.call("apply_damage", 99999.0)
+	assert_eq(kills, ["tie_fighter"], "A destroyed patrol TIE counts once")
+	kills.clear()
+	var sem := (load("res://scripts/flight/space_encounter_manager.gd") as GDScript).new() as Node3D
+	root.add_child(sem)
+	var enc: Dictionary = sem.call("try_spawn_encounter", hero, "imperial_corvette")
+	(enc["escorts"][0] as Node).call("apply_damage", 99999.0)
+	assert_eq(kills, ["tie_fighter"], "A destroyed escort TIE counts once")
+	events.disconnect("enemy_defeated", on_kill)
+	sem.call("clear_all")
+	sem.queue_free()
+	tie.queue_free()
+
+	var bs: RefCounted = (load("res://scripts/rpg/bounty_system.gd") as GDScript).new()
+	bs.call("accept_contract", "orbit_ties")
+	assert_true(bool(bs.call("record_kill", "tie_fighter", "space")["progressed"]), "First TIE progresses the orbit bounty")
+	assert_true(bool(bs.call("record_kill", "tie_fighter", "space")["completed"]), "Second TIE completes the orbit bounty")
+
+	# First lightsaber: the schematic is the gate, not the level
+	var outfitter := (load("res://scripts/studio/modular_outfitter.gd") as GDScript).new() as Control
+	root.add_child(outfitter)
+	outfitter.call("set_sandbox", false)
+	await process_frame
+	outfitter.call("set_hero", hero)
+	outfitter.call("select_category", "weapon")
+	outfitter.call("select_template", "exile_saber")
+	assert_eq(bool(outfitter.call("can_apply_current")["ok"]), false, "No lightsaber without the schematic")
+	st.call("unlock_schematic", "exile_saber")
+	assert_eq(bool(outfitter.call("can_apply_current")["ok"]), true, "Level 3 hero builds the lightsaber once the schematic is known")
+	outfitter.queue_free()
+
+	hero.queue_free()
+	net.set("active_hero", prev_hero)
 	await process_frame
 	return true
