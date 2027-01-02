@@ -47,10 +47,11 @@ Source: "..\..\build\windows\StarWarsWildSpace.pck"; DestDir: "{app}"; Flags: ig
 Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+; No colon in these names, Windows cannot have it in a file name
+Name: "{group}\Star Wars Wild Space"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Read Me"; Filename: "{app}\README.txt"
-Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\{cm:UninstallProgram,Star Wars Wild Space}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Star Wars Wild Space"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

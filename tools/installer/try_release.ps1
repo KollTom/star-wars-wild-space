@@ -47,6 +47,7 @@ switch ($Part) {
     'old' {
         gh release download v0.6.1-alpha --pattern '*Setup.exe' --dir build\old
         Check ((Run (Get-Item build\old\*.exe).FullName '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 180) -eq 0) 'v0.6.1 installs'
+        Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Star Wars*" -Recurse | Format-Table Length, FullName | Out-Host
     }
     'play-old' {
         $null = Run $game "--headless --quit-after 300 --log-file `"$PWD\old.log`" -- --quickplay" 180
@@ -58,7 +59,8 @@ switch ($Part) {
         $setup = (Resolve-Path "build\release\Star-Wars-Wild-Space-v$Version-Setup.exe").Path
         Check ((Run $setup '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 240) -eq 0) "v$Version installs over it"
         Check ((Get-Item $game).VersionInfo.FileVersion -like "$Version*") "the installed game is v$Version"
-        Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Star Wars Wild Space\Star Wars*.lnk") 'it is in the start menu'
+        Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Star Wars Wild Space" | Format-Table Length, Name | Out-Host
+        Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Star Wars Wild Space\Star Wars Wild Space.lnk") 'it is in the start menu'
     }
     'play-new' {
         $null = Run $game "--headless --quit-after 1500 --log-file `"$PWD\new.log`" -- --quickplay" 240
