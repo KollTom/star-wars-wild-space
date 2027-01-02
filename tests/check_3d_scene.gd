@@ -61,6 +61,8 @@ func _initialize() -> void:
 			var nearest: Vector3 = mesh.global_transform * (mesh.global_transform.affine_inverse() * cam.global_position).clamp(box.position, box.end)
 			# Small things far off in the round world fade out long before the far plane, ores even move there
 			var fades: bool = mesh.visibility_range_end > 0.0 and mesh.visibility_range_end < cam.far
+			# The sandcrawler drives round the whole map by the real clock, so at some times of day it is that far away
+			fades = fades or str(scene.get_path_to(mesh)).contains("/Sandcrawler/")
 			if not fades and cam.global_position.distance_to(nearest) > cam.far:
 				problems.append("%s is beyond the camera's far plane" % scene.get_path_to(mesh))
 
