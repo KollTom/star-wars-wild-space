@@ -1,6 +1,6 @@
-# try_release.ps1 -Version 0.7.5: tries build\release on a throwaway Windows machine (GitHub's), NOT on your own PC:
+# try_release.ps1 -Version 0.7.5 -Part old|play-old|update|play-new|server|uninstall, in this order: tries build\release on a throwaway Windows machine (GitHub's), NOT on your own PC:
 # it installs, updates and uninstalls the game and writes into its save folder.
-param([string]$Version)
+param([string]$Version, [string]$Part)
 $ErrorActionPreference = 'Stop'
 if (-not $env:CI) { throw 'Only for the build machine: this touches the installed game and its saves.' }
 
@@ -38,39 +38,53 @@ function Log([string]$file, [string]$what) {
     return $text
 }
 
+function Save { return Get-ChildItem $data -Recurse -Filter offline_save.json }
+
+function Hero { return [regex]::Match((Get-Content (Save).FullName -Raw), '"hero_id"\s*:\s*"([^"]+)"').Groups[1].Value }
+
 # The last release is installed and played first, so that this is an update with a real save
-gh release download v0.6.1-alpha --pattern '*Setup.exe' --dir build\old
-Check ((Run (Get-Item build\old\*.exe).FullName '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 180) -eq 0) 'v0.6.1 installs'
-$null = Run $game '--headless --quit-after 300 --log-file old.log -- --quickplay' 180
-$save = Get-ChildItem $data -Recurse -Filter offline_save.json
-Check (@($save).Count -eq 1) "v0.6.1 wrote a save"
-$hero = [regex]::Match((Get-Content $save.FullName -Raw), '"hero_id"\s*:\s*"([^"]+)"').Groups[1].Value
-Check ($hero -ne '') "the save has a hero ($hero)"
-
-$setup = (Resolve-Path "build\release\Star-Wars-Wild-Space-v$Version-Setup.exe").Path
-Check ((Run $setup '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 240) -eq 0) "v$Version installs over it"
-Check ((Get-Item $game).VersionInfo.FileVersion -like "$Version*") "the installed game is v$Version"
-Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Star Wars Wild Space\Star Wars*.lnk") 'it is in the start menu'
-
-$null = Run $game "--headless --quit-after 1500 --log-file `"$PWD\new.log`" -- --quickplay" 300
-$null = Log new.log 'the game'
-Check (@(Get-ChildItem $data -Recurse -Filter offline_save.json).Count -eq 1) 'the update uses the same save folder'
-Check ((Get-Content $save.FullName -Raw).Contains($hero)) 'the hero from v0.6.1 is still there'
-
-# No --headless: the server is a window, as for players
-$server = Launch (Resolve-Path "build\release\Star-Wars-Wild-Space-v$Version-Server.exe").Path "--log-file `"$PWD\server.log`""
-Start-Sleep 15
-Check (-not $server.HasExited) 'the server program runs'
-Check ($null -ne (Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue)) 'the server listens on port 7777'
-$code = Run $game "--headless --log-file `"$PWD\client.log`" -- --join 127.0.0.1 --smoke-test" 60
-Get-Content client.log
-Check ($code -eq 0 -and (Log client.log 'the client').Contains('smoke_test_complete')) 'the installed game signs in and opens a room'
-Stop-Process -Id $server.Id
-Start-Sleep 2
-Get-Content server.log
-$null = Log server.log 'the server'
-
-Check ((Run "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' 120) -eq 0) 'it uninstalls'
-Start-Sleep 5
-Check (-not (Test-Path $game)) 'the game is gone'
-Check (Test-Path $save.FullName) 'the save stays'
+switch ($Part) {
+    'old' {
+        gh release download v0.6.1-alpha --pattern '*Setup.exe' --dir build\old
+        Check ((Run (Get-Item build\old\*.exe).FullName '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 180) -eq 0) 'v0.6.1 installs'
+    }
+    'play-old' {
+        $null = Run $game "--headless --quit-after 300 --log-file `"$PWD\old.log`" -- --quickplay" 180
+        Check (@(Save).Count -eq 1) 'v0.6.1 wrote a save'
+        Check ((Hero) -ne '') "the save has a hero ($(Hero))"
+        Hero | Set-Content hero.txt
+    }
+    'update' {
+        $setup = (Resolve-Path "build\release\Star-Wars-Wild-Space-v$Version-Setup.exe").Path
+        Check ((Run $setup '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 240) -eq 0) "v$Version installs over it"
+        Check ((Get-Item $game).VersionInfo.FileVersion -like "$Version*") "the installed game is v$Version"
+        Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Star Wars Wild Space\Star Wars*.lnk") 'it is in the start menu'
+    }
+    'play-new' {
+        $null = Run $game "--headless --quit-after 1500 --log-file `"$PWD\new.log`" -- --quickplay" 240
+        $null = Log new.log 'the game'
+        Check (@(Save).Count -eq 1) 'the update uses the same save folder'
+        Check ((Hero) -eq (Get-Content hero.txt)) 'the hero from v0.6.1 is still there'
+    }
+    'server' {
+        # No --headless: the server is a window, as for players
+        $server = Launch (Resolve-Path "build\release\Star-Wars-Wild-Space-v$Version-Server.exe").Path "--log-file `"$PWD\server.log`""
+        Start-Sleep 15
+        Check (-not $server.HasExited) 'the server program runs'
+        Check ($null -ne (Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue)) 'the server listens on port 7777'
+        $code = Run $game "--headless --log-file `"$PWD\client.log`" -- --join 127.0.0.1 --smoke-test" 60
+        Get-Content client.log
+        Check ($code -eq 0 -and (Log client.log 'the client').Contains('smoke_test_complete')) 'the installed game signs in and opens a room'
+        Stop-Process -Id $server.Id
+        Start-Sleep 2
+        Get-Content server.log
+        $null = Log server.log 'the server'
+    }
+    'uninstall' {
+        Check ((Run "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' 120) -eq 0) 'it uninstalls'
+        Start-Sleep 5
+        Check (-not (Test-Path $game)) 'the game is gone'
+        Check (@(Save).Count -eq 1) 'the save stays'
+    }
+    default { throw "unknown part: $Part" }
+}

@@ -107,10 +107,36 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Get-FileHash build\release\* | Format-List Path, Hash
 
-      - name: Try the installer and the server
-        timeout-minutes: 20
+      # One step each: if a program freezes the machine, its log is lost and only the step names tell where
+      - name: Install v0.6.1
+        timeout-minutes: 6
         shell: pwsh
-        run: tools\installer\try_release.ps1 -Version $env:VERSION
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part old
+
+      - name: Play v0.6.1 for a moment, to have a save
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part play-old
+
+      - name: Update to the new version
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part update
+
+      - name: Play the new version with the old save
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part play-new
+
+      - name: Start the server and connect to it
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part server
+
+      - name: Uninstall
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part uninstall
 
       - name: Put the files into a draft release
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
