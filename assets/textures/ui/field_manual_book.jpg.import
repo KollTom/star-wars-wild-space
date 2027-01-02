@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bgqtggg5pio4d"
-path="res://.godot/imported/field_manual_book.jpg-7514c86f0fdfd331b8767a859d3e6bcb.ctex"
+path.bptc="res://.godot/imported/field_manual_book.jpg-7514c86f0fdfd331b8767a859d3e6bcb.bptc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/ui/field_manual_book.jpg"
-dest_files=["res://.godot/imported/field_manual_book.jpg-7514c86f0fdfd331b8767a859d3e6bcb.ctex"]
+dest_files=["res://.godot/imported/field_manual_book.jpg-7514c86f0fdfd331b8767a859d3e6bcb.bptc.ctex"]
 
 [params]
 

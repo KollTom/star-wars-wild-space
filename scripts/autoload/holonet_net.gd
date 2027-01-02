@@ -13,11 +13,13 @@ signal room_entered(room_info: Dictionary)
 signal room_error(message: String)
 signal peer_joined_room(peer_id: int, hero_data: Dictionary)
 signal peer_left_room(peer_id: int)
-signal peer_state_received(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float)
+signal peer_state_received(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float, place: String, lean: float)
 signal peer_combat_received(peer_id: int, action_name: StringName, origin: Vector3, dir: Vector3)
 signal local_revived()
 signal blueprints_updated(blueprints: Array, err: String)
-signal voice_packet_received(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3)
+const VOICE_PACKET_BYTES: int = 336  # 50 ms, see CommsVoice; anything else is not passed on
+
+signal voice_packet_received(peer_id: int, packet: PackedByteArray)
 signal connection_status_changed(status_text: String, is_connected: bool)
 signal ship_crew_updated(crew: Dictionary)
 signal ship_state_received(pos: Vector3, rot: Quaternion, vel: Vector3, throttle: float, sfoils: bool)
@@ -30,7 +32,7 @@ signal remote_structure_removed(planet_id: String, piece_id: String)
 signal object_transform_received(peer_id: int, object_id: String, pos: Vector3, rot: Quaternion, lin_vel: Vector3)
 signal peer_appearance_received(peer_id: int, appearance: Dictionary, kyber_id: String)
 signal slicing_target_disabled(target_id: String, ship_id: String, subsystem: String, slicer_peer_id: int)
-signal mission_synced(action: String, payload: Dictionary, sender_peer_id: int)
+signal world_received(peer_id: int, kind: StringName, data: Variant)
 
 var is_server_mode: bool = false
 var is_offline_solo: bool = true
@@ -42,7 +44,6 @@ var current_room_peers: Dictionary[int, Dictionary] = {}
 var current_ship_crew: Dictionary = {"ship_id": "", "pilot_peer_id": -1, "turrets": {}}
 var current_moved_objects: Dictionary = {}
 var sliced_targets: Dictionary = {}
-var shared_missions: Array = []
 var pending_orbit_seat_kind: String = "pilot"
 var pending_orbit_turret_idx: int = -1
 
@@ -153,7 +154,6 @@ func start_offline_solo(hero_data: Dictionary) -> void:
 	current_room_code = ""
 	current_room_peers.clear()
 	sliced_targets.clear()
-	shared_missions.clear()
 	GameEvents.session_info_changed.emit("Offline", "", 1)
 
 
@@ -163,7 +163,6 @@ func disconnect_session() -> void:
 	current_room_code = ""
 	current_room_peers.clear()
 	sliced_targets.clear()
-	shared_missions.clear()
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -211,10 +210,10 @@ func grant_hero_reward(xp: int, credits: int, resource_delta: Dictionary = {}, t
 	if active_hero.is_empty():
 		return {}
 	var live: Node = get_tree().get_first_node_in_group("player")
-	if live is HeroController:
+	if live != null and live.has_method("grant_reward"):  # not by class: that pulls the whole game into the small server program
 		if force_trial != "":
-			(live as HeroController).stats.record_force_trial(force_trial, 1)
-		return (live as HeroController).grant_reward(xp, credits, resource_delta, tag)
+			live.stats.record_force_trial(force_trial, 1)
+		return live.grant_reward(xp, credits, resource_delta, tag)
 	var st := HeroStats.new()
 	st.load_from_hero_dict(active_hero)
 	if force_trial != "":
@@ -243,10 +242,21 @@ func request_join_room(invite_code: String, hero_id: String) -> void:
 	rpc_join_room.rpc_id(1, invite_code, hero_id)
 
 
-func send_state_snapshot(pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float) -> void:
+# place: a planet id, "space", or "ship:<slot>" with pos and yaw relative to that ship (see CoopSync)
+func send_state_snapshot(pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float, place: String = "kessara", lean: float = 0.0) -> void:
 	if not is_online_coop():
 		return
-	rpc_sync_state.rpc_id(1, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp)
+	rpc_sync_state.rpc_id(1, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp, place, lean)
+
+
+# Everything else the worlds of the players tell each other (ships, animals). The server only passes it on.
+func send_world(kind: StringName, data: Variant, reliable: bool = false, to_peer: int = 0) -> void:
+	if not is_online_coop():
+		return
+	if reliable:
+		rpc_world_reliable.rpc_id(1, kind, data, to_peer)
+	else:
+		rpc_world.rpc_id(1, kind, data, to_peer)
 
 
 func send_combat_event(action_name: StringName, origin: Vector3, dir: Vector3) -> void:
@@ -261,10 +271,10 @@ func request_revive_peer(target_peer_id: int) -> void:
 	rpc_revive_peer.rpc_id(1, target_peer_id)
 
 
-func send_voice_packet(pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3) -> void:
+func send_voice_packet(packet: PackedByteArray) -> void:
 	if not is_online_coop():
 		return
-	rpc_voice_packet.rpc_id(1, pcm_bytes, spatial_mode, world_pos)
+	rpc_voice_packet.rpc_id(1, packet)
 
 
 func save_blueprint(bp_dict: Dictionary) -> void:
@@ -366,6 +376,9 @@ func send_object_transform(object_id: String, pos: Vector3, rot: Quaternion, lin
 # Connection Signals
 # =========================================================================
 func _on_peer_connected(id: int) -> void:
+	# A computer that loads a planet says nothing for a while. ENet would hang up after 5 to 30 seconds of that.
+	if is_server_mode or id == 1:
+		(multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(id).set_timeout(0, 60000, 90000)
 	if is_server_mode:
 		print("[HolonetServer] peer_connected id=%d" % id)
 
@@ -544,7 +557,6 @@ func rpc_room_entered(room_info: Dictionary) -> void:
 	current_room_peers.clear()
 	current_moved_objects = (room_info.get("moved_objects", {}) as Dictionary).duplicate(true)
 	sliced_targets = (room_info.get("sliced_targets", {}) as Dictionary).duplicate(true)
-	shared_missions = (room_info.get("shared_missions", []) as Array).duplicate(true)
 	var my_id: int = multiplayer.get_unique_id()
 	for entry in (room_info.get("peers", []) as Array):
 		var pid: int = int(entry["peer_id"])
@@ -577,18 +589,51 @@ func rpc_peer_despawned(peer_id: int) -> void:
 
 
 @rpc("any_peer", "unreliable_ordered")
-func rpc_sync_state(pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float) -> void:
+func rpc_sync_state(pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float, place: String, lean: float) -> void:
 	if is_server_mode and multiplayer.is_server():
 		var sender: int = multiplayer.get_remote_sender_id()
 		for pid in _room_mgr.get_room_peers(sender, true):
-			rpc_relay_state.rpc_id(pid, sender, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp)
+			rpc_relay_state.rpc_id(pid, sender, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp, place, lean)
 
 
 @rpc("any_peer", "unreliable_ordered")
-func rpc_relay_state(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float) -> void:
+func rpc_relay_state(peer_id: int, pos: Vector3, yaw: float, pitch: float, loco: StringName, weap: int, ignited: bool, blocking: bool, downed: bool, hp: float, place: String, lean: float) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
-	peer_state_received.emit(peer_id, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp)
+	peer_state_received.emit(peer_id, pos, yaw, pitch, loco, weap, ignited, blocking, downed, hp, place, lean)
+
+
+func _world_targets(to_peer: int) -> PackedInt32Array:
+	if not is_server_mode or not multiplayer.is_server():
+		return PackedInt32Array()
+	var peers: PackedInt32Array = _room_mgr.get_room_peers(multiplayer.get_remote_sender_id(), true)
+	if to_peer == 0:
+		return peers
+	return PackedInt32Array([to_peer]) if peers.has(to_peer) else PackedInt32Array()
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_world(kind: StringName, data: Variant, to_peer: int) -> void:
+	for pid in _world_targets(to_peer):
+		rpc_relay_world.rpc_id(pid, multiplayer.get_remote_sender_id(), kind, data)
+
+
+@rpc("any_peer", "reliable")
+func rpc_world_reliable(kind: StringName, data: Variant, to_peer: int) -> void:
+	for pid in _world_targets(to_peer):
+		rpc_relay_world_reliable.rpc_id(pid, multiplayer.get_remote_sender_id(), kind, data)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func rpc_relay_world(peer_id: int, kind: StringName, data: Variant) -> void:
+	if multiplayer.get_remote_sender_id() == 1:
+		world_received.emit(peer_id, kind, data)
+
+
+@rpc("any_peer", "reliable")
+func rpc_relay_world_reliable(peer_id: int, kind: StringName, data: Variant) -> void:
+	if multiplayer.get_remote_sender_id() == 1:
+		world_received.emit(peer_id, kind, data)
 
 
 @rpc("any_peer", "reliable")
@@ -623,18 +668,18 @@ func rpc_peer_revived() -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable", 1)
-func rpc_voice_packet(pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3) -> void:
-	if is_server_mode and multiplayer.is_server():
+func rpc_voice_packet(packet: PackedByteArray) -> void:
+	if is_server_mode and multiplayer.is_server() and packet.size() == VOICE_PACKET_BYTES:
 		var sender: int = multiplayer.get_remote_sender_id()
 		for pid in _room_mgr.get_room_peers(sender, true):
-			rpc_relay_voice.rpc_id(pid, sender, pcm_bytes, spatial_mode, world_pos)
+			rpc_relay_voice.rpc_id(pid, sender, packet)
 
 
 @rpc("any_peer", "call_remote", "unreliable", 1)
-func rpc_relay_voice(peer_id: int, pcm_bytes: PackedByteArray, spatial_mode: bool, world_pos: Vector3) -> void:
+func rpc_relay_voice(peer_id: int, packet: PackedByteArray) -> void:
 	if multiplayer.get_remote_sender_id() != 1:
 		return
-	voice_packet_received.emit(peer_id, pcm_bytes, spatial_mode, world_pos)
+	voice_packet_received.emit(peer_id, packet)
 
 
 @rpc("any_peer", "reliable")
@@ -914,109 +959,3 @@ func rpc_relay_slice_target_success(slicer_peer_id: int, target_id: String, ship
 	}
 	slicing_target_disabled.emit(target_id, ship_id, subsystem, slicer_peer_id)
 	GameEvents.slicing_target_disabled.emit(target_id, ship_id, subsystem)
-
-
-func broadcast_mission_accept(mission_dict: Dictionary) -> void:
-	if mission_dict.is_empty():
-		return
-	var mid: String = str(mission_dict.get("mission_id", ""))
-	if mid != "":
-		var exists := false
-		for em in shared_missions:
-			if em is Dictionary and str((em as Dictionary).get("mission_id", "")) == mid:
-				exists = true
-				break
-		if not exists:
-			shared_missions.append(mission_dict.duplicate(true))
-	if is_online_coop():
-		rpc_mission_accept.rpc_id(1, mission_dict)
-
-
-func broadcast_mission_progress(mission_id: String, step_idx: int, progress: int) -> void:
-	if mission_id == "":
-		return
-	for i in shared_missions.size():
-		var m: Dictionary = shared_missions[i]
-		if str(m.get("mission_id", "")) != mission_id:
-			continue
-		var steps: Array = m.get("steps", [])
-		if step_idx >= 0 and step_idx < steps.size():
-			var sd: Dictionary = steps[step_idx]
-			sd["progress"] = maxi(int(sd.get("progress", 0)), clampi(progress, 0, int(sd.get("target", 1))))
-			steps[step_idx] = sd
-			m["steps"] = steps
-			shared_missions[i] = m
-		break
-	if is_online_coop():
-		rpc_mission_progress.rpc_id(1, mission_id, step_idx, progress)
-
-
-func broadcast_mission_complete(mission_id: String) -> void:
-	if mission_id == "":
-		return
-	for i in range(shared_missions.size() - 1, -1, -1):
-		if str((shared_missions[i] as Dictionary).get("mission_id", "")) == mission_id:
-			shared_missions.remove_at(i)
-	if is_online_coop():
-		rpc_mission_complete.rpc_id(1, mission_id)
-
-
-@rpc("any_peer", "reliable")
-func rpc_mission_accept(mission_dict: Dictionary) -> void:
-	if not is_server_mode or not multiplayer.is_server():
-		return
-	var sender: int = multiplayer.get_remote_sender_id()
-	var res: Dictionary = _room_mgr.record_shared_mission_accept(sender, mission_dict)
-	if not bool(res.get("ok", false)):
-		return
-	for pid in _room_mgr.get_room_peers(sender, true):
-		rpc_relay_mission_accept.rpc_id(pid, sender, res["mission"])
-
-
-@rpc("any_peer", "reliable")
-func rpc_relay_mission_accept(sender_peer_id: int, mission_dict: Dictionary) -> void:
-	if multiplayer.get_remote_sender_id() != 1:
-		return
-	shared_missions.append(mission_dict.duplicate(true))
-	mission_synced.emit("accept", {"mission": mission_dict}, sender_peer_id)
-
-
-@rpc("any_peer", "reliable")
-func rpc_mission_progress(mission_id: String, step_idx: int, progress: int) -> void:
-	if not is_server_mode or not multiplayer.is_server():
-		return
-	var sender: int = multiplayer.get_remote_sender_id()
-	var res: Dictionary = _room_mgr.record_shared_mission_progress(sender, mission_id, step_idx, progress)
-	if not bool(res.get("ok", false)):
-		return
-	for pid in _room_mgr.get_room_peers(sender, true):
-		rpc_relay_mission_progress.rpc_id(pid, sender, mission_id, step_idx, int(res["progress"]))
-
-
-@rpc("any_peer", "reliable")
-func rpc_relay_mission_progress(sender_peer_id: int, mission_id: String, step_idx: int, progress: int) -> void:
-	if multiplayer.get_remote_sender_id() != 1:
-		return
-	mission_synced.emit("progress", {"mission_id": mission_id, "step_idx": step_idx, "progress": progress}, sender_peer_id)
-
-
-@rpc("any_peer", "reliable")
-func rpc_mission_complete(mission_id: String) -> void:
-	if not is_server_mode or not multiplayer.is_server():
-		return
-	var sender: int = multiplayer.get_remote_sender_id()
-	var res: Dictionary = _room_mgr.record_shared_mission_complete(sender, mission_id)
-	if not bool(res.get("ok", false)):
-		return
-	for pid in _room_mgr.get_room_peers(sender, true):
-		rpc_relay_mission_complete.rpc_id(pid, sender, mission_id)
-
-
-@rpc("any_peer", "reliable")
-func rpc_relay_mission_complete(sender_peer_id: int, mission_id: String) -> void:
-	if multiplayer.get_remote_sender_id() != 1:
-		return
-	for i in range(shared_missions.size() - 1, -1, -1):
-		if str((shared_missions[i] as Dictionary).get("mission_id", "")) == mission_id:
-			shared_missions.remove_at(i)
-	mission_synced.emit("complete", {"mission_id": mission_id}, sender_peer_id)

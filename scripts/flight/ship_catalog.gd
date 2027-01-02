@@ -26,6 +26,7 @@ const CAPITAL_INTERIOR_STATIONS: Array[Dictionary] = [
 const SHIPS: Dictionary = {
 	"tie_ln": {
 		"id": "tie_ln",
+		"no_hyperdrive": true,
 		"name": "TIE/ln Fighter",
 		"class_label": "Interceptor",
 		"model_path": "res://assets/models/ships/ship_tie_ln.glb",
@@ -48,6 +49,7 @@ const SHIPS: Dictionary = {
 	},
 	"tie_in": {
 		"id": "tie_in",
+		"no_hyperdrive": true,
 		"name": "TIE/IN Interceptor",
 		"class_label": "Interceptor",
 		"model_path": "res://assets/models/ships/ship_tie_in.glb",
@@ -70,6 +72,7 @@ const SHIPS: Dictionary = {
 	},
 	"xwing": {
 		"id": "xwing",
+		"droid_socket": Vector3(0.0, 1.9, 1.72),
 		"name": "T-65 X-Wing",
 		"class_label": "Starfighter",
 		"model_path": "res://assets/models/ships/ship_xwing.glb",
@@ -92,6 +95,7 @@ const SHIPS: Dictionary = {
 	},
 	"delta7": {
 		"id": "delta7",
+		"droid_socket": Vector3(-0.79, 0.82, -0.43),
 		"name": "Delta-7 Aethersprite",
 		"class_label": "Jedi Starfighter",
 		"model_path": "res://assets/models/ships/ship_delta7.glb",
@@ -110,7 +114,7 @@ const SHIPS: Dictionary = {
 		"price": 16000,
 		"chase_dist": 13.0,
 		"chase_height": 3.2,
-		"cockpit_pos": Vector3(0.0, 0.85, 0.90),
+		"cockpit_pos": Vector3(0.0, 1.04, 1.15),
 	},
 	"firespray": {
 		"id": "firespray",
@@ -146,8 +150,8 @@ const SHIPS: Dictionary = {
 		"torpedoes": 8,
 		"mass_kg": 14500.0,
 		"price": 25000,
-		"chase_dist": 24.0,
-		"chase_height": 8.4,
+		"chase_dist": 29.0,
+		"chase_height": 10.0,
 		"cockpit_pos": Vector3(0.0, 5.45, -3.25),
 	},
 	"yt1300": {
@@ -188,8 +192,8 @@ const SHIPS: Dictionary = {
 		"torpedoes": 8,
 		"mass_kg": 18500.0,
 		"price": 32000,
-		"chase_dist": 21.0,
-		"chase_height": 6.4,
+		"chase_dist": 27.0,
+		"chase_height": 8.0,
 		"cockpit_pos": Vector3(0.0, 1.55, -4.45),
 	},
 	"uwing": {
@@ -225,8 +229,8 @@ const SHIPS: Dictionary = {
 		"torpedoes": 6,
 		"mass_kg": 12800.0,
 		"price": 20000,
-		"chase_dist": 24.0,
-		"chase_height": 6.4,
+		"chase_dist": 29.0,
+		"chase_height": 8.0,
 		"cockpit_pos": Vector3(0.0, 1.88, -6.2),
 	},
 	"wildspace_custom": {
@@ -263,8 +267,8 @@ const SHIPS: Dictionary = {
 		"torpedoes": 6,
 		"mass_kg": 13600.0,
 		"price": 10500,
-		"chase_dist": 22.0,
-		"chase_height": 6.2,
+		"chase_dist": 28.0,
+		"chase_height": 8.0,
 		"cockpit_pos": Vector3(0.0, 2.95, -4.1),
 	},
 	"cr90_corvette": {
@@ -280,6 +284,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"mass_kg": 420000.0,
+		"hangar_door": Vector3(9.2, 9.7, 27.45),  # half width and top of the opening, where its frame begins
 		"hangar_bay": {
 			"pad_local": Vector3(0.0, 0.38, 14.0),
 			"bounds_min": Vector3(-11.4, 0.35, 1.0),
@@ -287,16 +292,22 @@ const SHIPS: Dictionary = {
 			"portal_exit_dir": Vector3(0.0, 0.0, 1.0),
 		},
 		"capital_compounds": [
-			{"size": Vector3(25.2, 0.50, 30.0), "pos": Vector3(0.0, 0.10, 14.0)},                                # Hangar bay floor
-			{"size": Vector3(6.0, 0.45, 11.2),  "pos": Vector3(0.0, 2.30, -5.0), "rot_deg": Vector3(23.0, 0, 0)}, # Grand central ramp
-			{"size": Vector3(23.0, 0.60, 31.0), "pos": Vector3(0.0, 4.30, -25.0)},                               # Upper ops & bridge floor
-			{"size": Vector3(1.6, 11.5, 28.0),  "pos": Vector3(-12.6, 5.75, 14.0)},                              # Port hangar wall
-			{"size": Vector3(1.6, 11.5, 28.0),  "pos": Vector3(12.6, 5.75, 14.0)},                               # Starboard hangar wall
-			{"size": Vector3(25.2, 1.0, 29.0),  "pos": Vector3(0.0, 11.9, 14.0)},                                # Hangar ceiling
-			{"size": Vector3(23.0, 0.8, 31.0),  "pos": Vector3(0.0, 11.4, -25.0)},                               # Upper bridge roof
-			{"size": Vector3(1.0, 6.6, 30.0),   "pos": Vector3(-11.4, 7.8, -25.0)},                              # Port bridge wall
-			{"size": Vector3(1.0, 6.6, 30.0),   "pos": Vector3(11.4, 7.8, -25.0)},                               # Starboard bridge wall
-			{"size": Vector3(24.0, 7.6, 11.0),  "pos": Vector3(0.0, 8.2, -46.2)},                                # Hammerhead prow
+			{"size": Vector3(25.2, 0.50, 30.0), "pos": Vector3(0.0, 0.10, 14.0)}, # Hangar bay floor
+			{"size": Vector3(6.4, 0.45, 11.2), "pos": Vector3(0.0, 2.52, -5.0), "rot_deg": Vector3(25.4, 0, 0)}, # Grand central ramp
+			{"size": Vector3(23.0, 0.60, 31.0), "pos": Vector3(0.0, 4.80, -25.0)}, # Upper ops & bridge floor
+			{"size": Vector3(2.4, 11.5, 28.0), "pos": Vector3(-13.3, 5.75, 14.0)}, # Port hangar wall
+			{"size": Vector3(2.4, 11.5, 28.0), "pos": Vector3(13.3, 5.75, 14.0)}, # Starboard hangar wall
+			{"size": Vector3(25.2, 1.6, 29.0), "pos": Vector3(0.0, 12.4, 14.0)}, # Hangar ceiling
+			{"size": Vector3(23.0, 1.2, 31.0), "pos": Vector3(0.0, 11.7, -25.0)}, # Upper bridge roof
+			{"size": Vector3(2.6, 7.6, 41.0), "pos": Vector3(-12.6, 7.4, -20.5)}, # Port bridge wall
+			{"size": Vector3(2.6, 7.6, 41.0), "pos": Vector3(12.6, 7.4, -20.5)}, # Starboard bridge wall
+			{"size": Vector3(41.0, 5.6, 9.0), "pos": Vector3(0.0, 3.3, -46.0)}, # Hammerhead jaw below the bridge window
+			{"size": Vector3(36.0, 2.8, 20.0), "pos": Vector3(0.0, 12.0, -32.0)}, # Hammerhead roof
+			{"size": Vector3(7.0, 10.0, 17.0), "pos": Vector3(-17.4, 6.4, -34.0)}, # Port hammerhead
+			{"size": Vector3(7.0, 10.0, 17.0), "pos": Vector3(17.4, 6.4, -34.0)}, # Starboard hammerhead
+			{"size": Vector3(11.0, 13.0, 22.0), "pos": Vector3(-15.6, 6.6, 36.0)}, # Port drive block
+			{"size": Vector3(11.0, 13.0, 22.0), "pos": Vector3(15.6, 6.6, 36.0)}, # Starboard drive block
+			{"size": Vector3(30.0, 7.0, 22.0), "pos": Vector3(0.0, 16.5, 36.0)}, # Upper drive block
 		],
 		"cabin_bounds": {
 			"min": Vector3(-11.4, 0.35, -39.2),
@@ -320,9 +331,9 @@ const SHIPS: Dictionary = {
 		"torpedoes": 16,
 		"price": 65000,
 		"mission_only": true,
-		"chase_dist": 76.0,
-		"chase_height": 24.0,
-		"cockpit_pos": Vector3(0.0, 13.4, -41.5),
+		"chase_dist": 118.0,
+		"chase_height": 36.0,
+		"cockpit_pos": Vector3(0.0, 14.8, -43.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},
 	"arquitens_cruiser": {
@@ -338,6 +349,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"mass_kg": 1850000.0,
+		"hangar_door": Vector3(10.2, 10.2, 31.45),  # half width and top of the opening, where its frame begins
 		"hangar_bay": {
 			"pad_local": Vector3(0.0, 0.38, 16.0),
 			"bounds_min": Vector3(-12.4, 0.35, 1.0),
@@ -345,15 +357,22 @@ const SHIPS: Dictionary = {
 			"portal_exit_dir": Vector3(0.0, 0.0, 1.0),
 		},
 		"capital_compounds": [
-			{"size": Vector3(27.2, 0.50, 34.0), "pos": Vector3(0.0, 0.10, 16.0)},                                # Hangar bay floor
-			{"size": Vector3(6.0, 0.45, 11.2),  "pos": Vector3(0.0, 2.30, -5.0), "rot_deg": Vector3(23.0, 0, 0)}, # Grand central ramp
-			{"size": Vector3(23.0, 0.60, 31.0), "pos": Vector3(0.0, 4.30, -25.0)},                               # Upper ops & bridge floor
-			{"size": Vector3(27.2, 1.0, 33.0),  "pos": Vector3(0.0, 12.4, 16.0)},                                # Hangar ceiling
-			{"size": Vector3(23.0, 0.8, 31.0),  "pos": Vector3(0.0, 11.4, -25.0)},                               # Upper bridge roof
-			{"size": Vector3(12.0, 7.2, 34.0),  "pos": Vector3(-16.0, 6.4, -56.0)},                              # Port bow fork
-			{"size": Vector3(12.0, 7.2, 34.0),  "pos": Vector3(16.0, 6.4, -56.0)},                               # Starboard bow fork
-			{"size": Vector3(12.0, 6.2, 32.0),  "pos": Vector3(-22.0, 8.2, -18.0)},                              # Port sponson
-			{"size": Vector3(12.0, 6.2, 32.0),  "pos": Vector3(22.0, 8.2, -18.0)},                               # Starboard sponson
+			{"size": Vector3(27.2, 0.50, 34.0), "pos": Vector3(0.0, 0.10, 16.0)}, # Hangar bay floor
+			{"size": Vector3(6.4, 0.45, 11.2), "pos": Vector3(0.0, 2.52, -5.0), "rot_deg": Vector3(25.4, 0, 0)}, # Grand central ramp
+			{"size": Vector3(23.0, 0.60, 31.0), "pos": Vector3(0.0, 4.80, -25.0)}, # Upper ops & bridge floor
+			{"size": Vector3(2.4, 12.0, 32.0), "pos": Vector3(-14.3, 6.00, 16.0)}, # Port hangar wall
+			{"size": Vector3(2.4, 12.0, 32.0), "pos": Vector3(14.3, 6.00, 16.0)}, # Starboard hangar wall
+			{"size": Vector3(27.2, 1.6, 33.0), "pos": Vector3(0.0, 12.9, 16.0)}, # Hangar ceiling
+			{"size": Vector3(23.0, 1.2, 31.0), "pos": Vector3(0.0, 11.7, -25.0)}, # Upper bridge roof
+			{"size": Vector3(2.6, 7.6, 41.0), "pos": Vector3(-12.6, 7.4, -20.5)}, # Port bridge wall
+			{"size": Vector3(2.6, 7.6, 41.0), "pos": Vector3(12.6, 7.4, -20.5)}, # Starboard bridge wall
+			{"size": Vector3(15.0, 11.5, 82.0), "pos": Vector3(-22.5, 6.4, -2.0)}, # Port flank
+			{"size": Vector3(15.0, 11.5, 82.0), "pos": Vector3(22.5, 6.4, -2.0)}, # Starboard flank
+			{"size": Vector3(9.0, 6.4, 32.0), "pos": Vector3(-18.2, 5.2, -59.0)}, # Port bow fork
+			{"size": Vector3(9.0, 6.4, 32.0), "pos": Vector3(18.2, 5.2, -59.0)}, # Starboard bow fork
+			{"size": Vector3(26.0, 5.2, 14.0), "pos": Vector3(0.0, 3.2, -49.0)}, # Chin below the bridge window
+			{"size": Vector3(20.0, 3.0, 60.0), "pos": Vector3(0.0, 15.2, 2.0)}, # Dorsal deck
+			{"size": Vector3(16.0, 6.4, 19.0), "pos": Vector3(0.0, 19.6, -10.5)}, # Command tower
 		],
 		"cabin_bounds": {
 			"min": Vector3(-12.2, 0.35, -39.2),
@@ -364,9 +383,9 @@ const SHIPS: Dictionary = {
 		},
 		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
-			{"label": "Port Forward Battery", "pos": Vector3(-21.0, 23.45, -12.0), "dir": 1},
-			{"label": "Starboard Forward Battery", "pos": Vector3(21.0, 23.45, -12.0), "dir": 1},
-			{"label": "Dorsal Spine Turbolaser", "pos": Vector3(0.0, 23.60, 8.0), "dir": 1},
+			{"label": "Port Forward Battery", "pos": Vector3(-21.0, 15.40, -12.0), "dir": 1},
+			{"label": "Starboard Forward Battery", "pos": Vector3(21.0, 15.40, -12.0), "dir": 1},
+			{"label": "Dorsal Spine Turbolaser", "pos": Vector3(0.0, 24.60, -11.0), "dir": 1},
 		],
 		"hull": 2600.0,
 		"shields": 1900.0,
@@ -377,8 +396,8 @@ const SHIPS: Dictionary = {
 		"torpedoes": 24,
 		"price": 140000,
 		"mission_only": true,
-		"chase_dist": 112.0,
-		"chase_height": 34.0,
+		"chase_dist": 168.0,
+		"chase_height": 50.0,
 		"cockpit_pos": Vector3(0.0, 21.8, -23.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},
@@ -395,6 +414,7 @@ const SHIPS: Dictionary = {
 		"walkable": true,
 		"has_sfoils": false,
 		"mass_kg": 12000000.0,
+		"hangar_door": Vector3(13.2, 11.2, 37.45),  # half width and top of the opening, where its frame begins
 		"hangar_bay": {
 			"pad_local": Vector3(0.0, 0.38, 19.0),
 			"bounds_min": Vector3(-15.2, 0.35, 1.0),
@@ -402,15 +422,23 @@ const SHIPS: Dictionary = {
 			"portal_exit_dir": Vector3(0.0, 0.0, 1.0),
 		},
 		"capital_compounds": [
-			{"size": Vector3(33.2, 0.50, 40.0), "pos": Vector3(0.0, 0.10, 19.0)},                                # Hangar bay floor
-			{"size": Vector3(6.0, 0.45, 11.2),  "pos": Vector3(0.0, 2.30, -5.0), "rot_deg": Vector3(23.0, 0, 0)}, # Grand central ramp
-			{"size": Vector3(23.0, 0.60, 31.0), "pos": Vector3(0.0, 4.30, -25.0)},                               # Upper ops & bridge floor
-			{"size": Vector3(33.2, 1.0, 39.0),  "pos": Vector3(0.0, 13.4, 19.0)},                                # Hangar ceiling
-			{"size": Vector3(23.0, 0.8, 31.0),  "pos": Vector3(0.0, 11.4, -25.0)},                               # Upper bridge roof
-			{"size": Vector3(24.0, 14.0, 138.0),"pos": Vector3(-30.0, 7.6, -22.0)},                              # Port dagger wing
-			{"size": Vector3(24.0, 14.0, 138.0),"pos": Vector3(30.0, 7.6, -22.0)},                               # Starboard dagger wing
-			{"size": Vector3(14.0, 16.0, 12.0), "pos": Vector3(-16.5, 22.0, 24.0)},                              # Port bridge tower
-			{"size": Vector3(14.0, 16.0, 12.0), "pos": Vector3(16.5, 22.0, 24.0)},                               # Starboard bridge tower
+			{"size": Vector3(33.2, 0.50, 40.0), "pos": Vector3(0.0, 0.10, 19.0)}, # Hangar bay floor
+			{"size": Vector3(6.4, 0.45, 11.2), "pos": Vector3(0.0, 2.52, -5.0), "rot_deg": Vector3(25.4, 0, 0)}, # Grand central ramp
+			{"size": Vector3(23.0, 0.60, 31.0), "pos": Vector3(0.0, 4.80, -25.0)}, # Upper ops & bridge floor
+			{"size": Vector3(2.4, 13.0, 38.0), "pos": Vector3(-17.3, 6.50, 19.0)}, # Port hangar wall
+			{"size": Vector3(2.4, 13.0, 38.0), "pos": Vector3(17.3, 6.50, 19.0)}, # Starboard hangar wall
+			{"size": Vector3(33.2, 1.6, 39.0), "pos": Vector3(0.0, 13.9, 19.0)}, # Hangar ceiling
+			{"size": Vector3(23.0, 1.2, 31.0), "pos": Vector3(0.0, 11.7, -25.0)}, # Upper bridge roof
+			{"size": Vector3(2.6, 7.6, 41.0), "pos": Vector3(-12.6, 7.4, -20.5)}, # Port bridge wall
+			{"size": Vector3(2.6, 7.6, 41.0), "pos": Vector3(12.6, 7.4, -20.5)}, # Starboard bridge wall
+			{"size": Vector3(26.0, 8.0, 76.0), "pos": Vector3(-30.0, 4.2, 6.0)}, # Port dagger wing
+			{"size": Vector3(26.0, 8.0, 76.0), "pos": Vector3(30.0, 4.2, 6.0)}, # Starboard dagger wing
+			{"size": Vector3(40.0, 6.0, 24.0), "pos": Vector3(0.0, 3.0, -53.0)}, # Bow deck, aft part
+			{"size": Vector3(20.0, 4.6, 38.0), "pos": Vector3(0.0, 2.8, -83.0)}, # Bow
+			{"size": Vector3(52.0, 6.0, 40.0), "pos": Vector3(0.0, 16.6, 22.0)}, # Upper terrace
+			{"size": Vector3(28.0, 4.0, 24.0), "pos": Vector3(0.0, 20.8, 28.0)}, # Command block
+			{"size": Vector3(10.0, 12.4, 16.0), "pos": Vector3(-10.5, 28.2, 28.0)}, # Port bridge tower
+			{"size": Vector3(10.0, 12.4, 16.0), "pos": Vector3(10.5, 28.2, 28.0)}, # Starboard bridge tower
 		],
 		"cabin_bounds": {
 			"min": Vector3(-15.0, 0.35, -39.2),
@@ -421,9 +449,9 @@ const SHIPS: Dictionary = {
 		},
 		"interior_stations": CAPITAL_INTERIOR_STATIONS,
 		"turret_seats": [
-			{"label": "Port Deck Turbolaser I", "pos": Vector3(-26.0, 35.40, 10.0), "dir": 1},
-			{"label": "Starboard Deck Turbolaser I", "pos": Vector3(26.0, 35.40, 10.0), "dir": 1},
-			{"label": "Dorsal Heavy Battery", "pos": Vector3(0.0, 35.60, -16.0), "dir": 1},
+			{"label": "Port Deck Turbolaser I", "pos": Vector3(-16.0, 18.20, 0.0), "dir": 1},
+			{"label": "Starboard Deck Turbolaser I", "pos": Vector3(16.0, 18.20, 0.0), "dir": 1},
+			{"label": "Dorsal Heavy Battery", "pos": Vector3(0.0, 17.90, -16.0), "dir": 1},
 		],
 		"hull": 5600.0,
 		"shields": 4400.0,
@@ -434,8 +462,8 @@ const SHIPS: Dictionary = {
 		"torpedoes": 36,
 		"price": 320000,
 		"mission_only": true,
-		"chase_dist": 175.0,
-		"chase_height": 56.0,
+		"chase_dist": 255.0,
+		"chase_height": 80.0,
 		"cockpit_pos": Vector3(0.0, 32.8, 18.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},

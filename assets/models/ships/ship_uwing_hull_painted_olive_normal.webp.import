@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bo7cdasr1prfl"
-path="res://.godot/imported/ship_uwing_hull_painted_olive_normal.webp-4cb2f19fb6832642670c32fb6c3b0e4b.ctex"
+path.s3tc="res://.godot/imported/ship_uwing_hull_painted_olive_normal.webp-4cb2f19fb6832642670c32fb6c3b0e4b.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2726483856f9a2fbc4eae2f76aa4797d"
@@ -14,17 +15,17 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/ships/ship_uwing_hull_painted_olive_normal.webp"
-dest_files=["res://.godot/imported/ship_uwing_hull_painted_olive_normal.webp-4cb2f19fb6832642670c32fb6c3b0e4b.ctex"]
+dest_files=["res://.godot/imported/ship_uwing_hull_painted_olive_normal.webp-4cb2f19fb6832642670c32fb6c3b0e4b.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

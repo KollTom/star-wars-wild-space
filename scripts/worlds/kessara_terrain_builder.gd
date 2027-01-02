@@ -17,13 +17,13 @@ const NPC_SCENE := preload("res://scenes/npcs/frontier_npc.tscn")
 # Exact world coordinates aligned 1-to-1 with kessara_surface_map.png!
 const REGIONS: Dictionary = {
 	"mos_vespera": {"name": "Mos Vespera Spaceport", "pos": Vector2(0.0, 0.0),      "kind": "city",      "target_y": 0.0,   "flat_r": 46.0, "blend_r": 92.0,  "desc": "Terraced canyon hub with Cantina, Bazaar, Shipyard & Speeder Bay."},
-	"crimson_mesa":{"name": "Crimson Mesa Homestead","pos": Vector2(-260.0, -280.0),"kind": "outpost",   "target_y": 11.0,  "flat_r": 30.0, "blend_r": 85.0,  "desc": "Red-rock plateau, landing pad, moisture farm & enterable dome house."},
-	"dune_oasis":  {"name": "Twin-Spire Dune Oasis", "pos": Vector2(260.0, -260.0), "kind": "oasis",     "target_y": 0.2,   "flat_r": 36.0, "blend_r": 88.0,  "desc": "Turquoise desert basin ringed by palms, landing pad & waystation."},
-	"shrine_north":{"name": "Whispering Sanctuary",  "pos": Vector2(-40.0, -480.0), "kind": "shrine",    "target_y": 3.5,   "flat_r": 28.0, "blend_r": 84.0,  "desc": "Ancient red-rock slot canyon housing the Kessara Force Shrine."},
-	"great_gorge": {"name": "Great Sunken Gorge",    "pos": Vector2(420.0, 40.0),   "kind": "wreckage",  "target_y": -11.5, "flat_r": 38.0, "blend_r": 95.0,  "desc": "Deep eastern canyon littered with crashed starship wrecks & salvage."},
-	"imp_bunker":  {"name": "Imperial Ridge Outpost","pos": Vector2(320.0, 380.0),  "kind": "imperial",  "target_y": 10.5,  "flat_r": 28.0, "blend_r": 82.0,  "desc": "Basalt ridge garrison with enterable relay bunker & heat scrubber."},
+	"crimson_mesa":{"name": "Crimson Mesa Homestead","pos": Vector2(-390.0, -410.0) if KessaraPlaces.USE_NEW else Vector2(-260.0, -280.0),"kind": "outpost",   "target_y": 11.0,  "flat_r": 30.0, "blend_r": 85.0,  "desc": "Red-rock plateau, landing pad, moisture farm & enterable dome house."},
+	"dune_oasis":  {"name": "Twin-Spire Dune Oasis", "pos": Vector2(370.0, -330.0) if KessaraPlaces.USE_NEW else Vector2(260.0, -260.0), "kind": "oasis",     "target_y": 0.2,   "flat_r": 36.0, "blend_r": 88.0,  "desc": "Turquoise desert basin ringed by palms, landing pad & waystation."},
+	"shrine_north":{"name": "Whispering Sanctuary",  "pos": Vector2(90.0, -530.0) if KessaraPlaces.USE_NEW else Vector2(-40.0, -480.0), "kind": "shrine",    "target_y": 3.5,   "flat_r": 28.0, "blend_r": 84.0,  "desc": "Ancient red-rock slot canyon housing the Kessara Force Shrine."},
+	"great_gorge": {"name": "Great Sunken Gorge",    "pos": Vector2(550.0, 250.0) if KessaraPlaces.USE_NEW else Vector2(420.0, 40.0),   "kind": "wreckage",  "target_y": -11.5, "flat_r": 38.0, "blend_r": 95.0,  "desc": "Deep eastern canyon littered with crashed starship wrecks & salvage."},
+	"imp_bunker":  {"name": "Imperial Ridge Outpost","pos": Vector2(310.0, 470.0) if KessaraPlaces.USE_NEW else Vector2(320.0, 380.0),  "kind": "imperial",  "target_y": 10.5,  "flat_r": 28.0, "blend_r": 82.0,  "desc": "Basalt ridge garrison with enterable relay bunker & heat scrubber."},
 	"bone_dunes":  {"name": "Bone Dunes Hideout",    "pos": Vector2(-360.0, 340.0), "kind": "hideout",   "target_y": 2.4,   "flat_r": 30.0, "blend_r": 82.0,  "desc": "Rolling golden dunes framed by giant ribcage arches & safehouse."},
-	"watchtower":  {"name": "Windsteppes Watchtower","pos": Vector2(-480.0, -40.0), "kind": "tower",     "target_y": 7.5,   "flat_r": 26.0, "blend_r": 80.0,  "desc": "Elevated stone arches & frontier ranger watchtower overlooking west."},
+	"watchtower":  {"name": "Windsteppes Watchtower","pos": Vector2(-420.0, 75.0) if KessaraPlaces.USE_NEW else Vector2(-480.0, -40.0), "kind": "tower",     "target_y": 7.5,   "flat_r": 26.0, "blend_r": 80.0,  "desc": "Elevated stone arches & frontier ranger watchtower overlooking west."},
 	"capital_drydock": {"name": "Capital Drydock",   "pos": Vector2(-190.0, 220.0), "kind": "drydock",   "target_y": 2.0,   "flat_r": 76.0, "blend_r": 135.0, "desc": "Open-desert capital fleet drydock apron for CR90, Arquitens & Venator hulls."},
 }
 
@@ -33,7 +33,41 @@ static func _qstep(edge0: float, edge1: float, x: float) -> float:
 	return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
 
+const HEIGHT_N := 480  # kessara_height.exr: 3 m per pixel, row 0 = north edge
+static var _height := PackedFloat32Array()
+
+
 static func sample_height(x: float, z: float) -> float:
+	if KessaraPlaces.USE_NEW:
+		return _sample_map(x, z)
+	return _old_height(x, z)
+
+
+static func _sample_map(x: float, z: float) -> float:
+	if _height.is_empty():
+		_height = read_height_map("res://assets/models/worlds/kessara/kessara_height.exr")
+	return height_at(_height, x, z)
+
+
+static func read_height_map(path: String) -> PackedFloat32Array:
+	var img := load(path) as Image
+	img.convert(Image.FORMAT_RF)
+	return img.get_data().to_float32_array()
+
+
+# Same bilinear read as sample() in tools/blender_scripts/kessara/land.py
+static func height_at(map: PackedFloat32Array, x: float, z: float) -> float:
+	var u: float = fposmod(x + WRAP_HALF, WORLD_SIZE) / 3.0
+	var v: float = fposmod(z + WRAP_HALF, WORLD_SIZE) / 3.0
+	var i: int = int(u) % HEIGHT_N
+	var j: int = int(v) % HEIGHT_N
+	var i1: int = (i + 1) % HEIGHT_N
+	var j1: int = (j + 1) % HEIGHT_N
+	var a: float = u - floorf(u)
+	return lerpf(lerpf(map[j * HEIGHT_N + i], map[j * HEIGHT_N + i1], a), lerpf(map[j1 * HEIGHT_N + i], map[j1 * HEIGHT_N + i1], a), v - floorf(v))
+
+
+static func _old_height(x: float, z: float) -> float:
 	# Pure periodic harmonics over WORLD_SIZE (1440m) -> seamless wrap-around at ±720m!
 	var k: float = TAU / WORLD_SIZE
 	var px: float = x * k
@@ -121,6 +155,15 @@ static func build_kessara_world(parent: Node3D, _stylized_shader: Shader, pbr_bu
 	parent.add_child(terrain_root)
 
 	var wrap_entries: Array[Dictionary] = []
+	if KessaraPlaces.USE_NEW:
+		_build_land(terrain_root, wrap_entries)
+		_build_outer_regions(terrain_root, pbr_builder, wrap_entries)
+		_build_plants(terrain_root, wrap_entries)
+		var ores := KessaraOres.new()
+		ores.name = "Ores"
+		terrain_root.add_child(ores)
+		ores.setup(wrap_entries)
+		return {"regions": REGIONS, "wrap_entries": wrap_entries, "terrain_root": terrain_root}
 
 	# Lightweight terrain spatial shader matching curved_world_pbr & stylized_pbr EXACTLY!
 	var terrain_sh := Shader.new()
@@ -291,6 +334,88 @@ void fragment() {
 	return {"regions": REGIONS, "wrap_entries": wrap_entries, "terrain_root": terrain_root}
 
 
+# Modelled land: 16 cells of ground and cliffs, each solid and wrapping on its own.
+static func _build_land(parent: Node3D, wrap_entries: Array[Dictionary]) -> void:
+	var land := (load("res://assets/models/worlds/kessara/kessara_land.glb") as PackedScene).instantiate()
+	var ground := KessaraLook.ground()
+	var cell: float = WORLD_SIZE / float(CHUNKS_PER_AXIS)
+	for cz in CHUNKS_PER_AXIS:
+		for cx in CHUNKS_PER_AXIS:
+			var mid := Vector2((cx + 0.5) * cell - WRAP_HALF, (cz + 0.5) * cell - WRAP_HALF)
+			var chunk := _make_region_node(parent, "ChunkNode_%d_%d" % [cx, cz], mid, wrap_entries)
+			var body := StaticBody3D.new()
+			body.name = "ChunkBody_%d_%d" % [cx, cz]
+			body.collision_mask = 0
+			for kind in ["Ground", "Cliff"]:
+				var mi := land.get_node_or_null("%s_%d_%d" % [kind, cx, cz]) as MeshInstance3D
+				if mi == null:
+					continue
+				land.remove_child(mi)
+				mi.owner = null
+				mi.material_override = ground if kind == "Ground" else KessaraLook.material("rock")
+				if kind == "Ground":
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				chunk.add_child(mi)
+				var shape := mi.mesh.create_trimesh_shape()
+				shape.backface_collision = true
+				var cs := CollisionShape3D.new()
+				cs.shape = shape
+				body.add_child(cs)
+			chunk.add_child(body)
+			CanyonGas.add_to(chunk, cell)
+	land.free()
+
+
+# Palms, scrub and road cairns at the spots chosen by tools/blender_scripts/kessara/build_scatter.py
+static func _build_plants(parent: Node3D, wrap_entries: Array[Dictionary]) -> void:
+	var plants: Dictionary = (load("res://assets/models/worlds/kessara/kessara_plants.json") as JSON).data
+	var cells: Dictionary = {}
+	var cell_sz: float = WORLD_SIZE / float(NATURE_CELLS_PER_AXIS)
+	for gz in NATURE_CELLS_PER_AXIS:
+		for gx in NATURE_CELLS_PER_AXIS:
+			var body := StaticBody3D.new()
+			body.name = "NatureCell_%d_%d" % [gx, gz]
+			body.collision_layer = 1 << 0
+			body.collision_mask = 0
+			body.position = Vector3((float(gx) + 0.5) * cell_sz - WRAP_HALF, 0.0, (float(gz) + 0.5) * cell_sz - WRAP_HALF)
+			parent.add_child(body)
+			wrap_entries.append({"node": body, "base_xz": Vector2(body.position.x, body.position.z)})
+			cells[Vector2i(gx, gz)] = body
+	for kind: String in plants:
+		var spots: Array = plants[kind]
+		var xforms: Dictionary = {}
+		for i in range(0, spots.size(), 4):
+			var x: float = spots[i]
+			var z: float = spots[i + 1]
+			var size: float = spots[i + 3]
+			var cell: Vector2i = _nature_cell_index(x, z)
+			var at := Vector3(x, sample_height(x, z) - 0.12, z) - (cells[cell] as Node3D).position
+			if not xforms.has(cell):
+				xforms[cell] = [] as Array[Transform3D]
+			(xforms[cell] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP, float(spots[i + 2])).scaled(Vector3.ONE * size), at))
+			if kind.begins_with("palm") or kind == "cairn":
+				var trunk := CylinderShape3D.new()
+				trunk.radius = (0.6 if kind == "cairn" else 0.3) * size
+				trunk.height = (1.6 if kind == "cairn" else 6.0) * size
+				var cs := CollisionShape3D.new()
+				cs.shape = trunk
+				cs.position = at + Vector3.UP * trunk.height * 0.5
+				(cells[cell] as Node3D).add_child(cs)
+		for cell: Vector2i in xforms:
+			for p: Array in KessaraScenery.parts(kind):
+				_add_mm(cells[cell], "%s__%s" % [kind, p[1]], p[0], xforms[cell])
+				var mm := (cells[cell] as Node3D).get_child(-1) as MultiMeshInstance3D
+				mm.material_override = KessaraLook.material(p[1])
+				if kind.begins_with("palm"):
+					mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+# Point in a region: offset from its centre, standing on the ground there. The old land is level around each centre.
+static func _spot(centre: Vector2, dx: float, dy: float, dz: float) -> Vector3:
+	var at := Vector2(dx, dz) if KessaraPlaces.USE_NEW else Vector2.ZERO
+	return Vector3(dx, sample_height(centre.x + at.x, centre.y + at.y) + dy, dz)
+
+
 static func _make_region_node(parent: Node3D, node_name: String, base_xz: Vector2, wrap_entries: Array[Dictionary]) -> Node3D:
 	var reg := Node3D.new()
 	reg.name = node_name
@@ -309,23 +434,21 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	var nw_xz: Vector2 = REGIONS["crimson_mesa"]["pos"]
 	var nw_reg := _make_region_node(parent, "Region_crimson_mesa", nw_xz, wrap_entries)
 	region_nodes.append(nw_reg)
-	var nw_y: float = sample_height(nw_xz.x, nw_xz.y)
-	var nw_loc := Vector3(0.0, nw_y, 0.0)
-	_pad_with_beacon(nw_reg, nw_loc + Vector3(12.0, 0.15, 8.0), Color(0.95, 0.66, 0.24), pad_mat)
-	EnterableHouseBuilder.build_house(nw_reg, "dome_homestead", nw_loc + Vector3(-8.0, 0.0, -6.0), 32.0, "Homestead Supply Locker", "locker", pbr_builder)
-	_spawn_crate(nw_reg, nw_loc + Vector3(-2.0, 0.0, 4.0), "mesa cache", 1)
-	_spawn_resource(nw_reg, nw_loc + Vector3(-16.0, 0.0, 10.0), "durasteel")
-	_spawn_npc(nw_reg, nw_loc + Vector3(4.0, 0.1, -8.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Moisture Farmer")
-	_spawn_npc(nw_reg, nw_loc + Vector3(-3.0, 0.1, 7.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Mesa Mechanic", false, 150.0)
+	_pad_with_beacon(nw_reg, _spot(nw_xz, 12.0, 0.15, 8.0), Color(0.95, 0.66, 0.24), pad_mat)
+	KessaraScenery.house(nw_reg, "dome_homestead", _spot(nw_xz, -8.0, 0.0, -6.0), 32.0, "Homestead Supply Locker", "locker", pbr_builder)
+	_spawn_crate(nw_reg, _spot(nw_xz, -2.0, 0.0, 4.0), "mesa cache", 1)
+	_spawn_resource(nw_reg, _spot(nw_xz, -16.0, 0.0, 10.0), "durasteel")
+	_spawn_npc(nw_reg, _spot(nw_xz, 4.0, 0.1, -8.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Moisture Farmer")
+	_spawn_npc(nw_reg, _spot(nw_xz, -3.0, 0.1, 7.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Mesa Mechanic", false, 150.0)
+	if KessaraPlaces.USE_NEW:
+		DailyLife.start("crimson_mesa", nw_reg)
 
 	# 2. NE — Twin-Spire Dune Oasis (turquoise water basin + palm grove + waystation!)
 	var ne_xz: Vector2 = REGIONS["dune_oasis"]["pos"]
 	var ne_reg := _make_region_node(parent, "Region_dune_oasis", ne_xz, wrap_entries)
 	region_nodes.append(ne_reg)
-	var ne_y: float = sample_height(ne_xz.x, ne_xz.y)
-	var ne_loc := Vector3(0.0, ne_y, 0.0)
-	_pad_with_beacon(ne_reg, ne_loc + Vector3(-10.0, 0.15, 12.0), Color(0.28, 0.88, 1.0), pad_mat)
-	EnterableHouseBuilder.build_house(ne_reg, "oasis_waystation", ne_loc + Vector3(-12.0, 0.0, -6.0), 145.0, "Oasis Waystation Chest", "locker", pbr_builder)
+	_pad_with_beacon(ne_reg, _spot(ne_xz, -10.0, 0.15, 12.0), Color(0.28, 0.88, 1.0), pad_mat)
+	KessaraScenery.house(ne_reg, "oasis_waystation", _spot(ne_xz, -12.0, 0.0, -6.0), 145.0, "Oasis Waystation Chest", "locker", pbr_builder)
 	# Turquoise oasis water surface
 	var water := MeshInstance3D.new()
 	water.name = "OasisWater"
@@ -338,13 +461,16 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 	wmat.metallic = 0.08
 	w_cyl.material = wmat
 	water.mesh = w_cyl
-	water.position = Vector3(282.0 - ne_xz.x, -0.75, -278.0 - ne_xz.y)
+	water.position = Vector3(22.0, -0.75, -18.0)
+	if KessaraPlaces.USE_NEW:
+		water.position.y = -0.05  # the ground dips below this inside the pool
+		w_cyl.material = KessaraLook.material("water")
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ne_reg.add_child(water)
-	# Twin sandstone spires framing the oasis
-	for sp_world in [Vector3(292.0, 4.0, -296.0), Vector3(301.0, 3.0, -290.0)]:
+	# Twin sandstone spires framing the oasis; the new ones are part of the landmark
+	for sp_at: Vector3 in ([] as Array[Vector3]) if KessaraPlaces.USE_NEW else [Vector3(32.0, 4.0, -36.0), Vector3(41.0, 3.0, -30.0)]:
 		var sp_sb := StaticBody3D.new()
-		sp_sb.position = Vector3(sp_world.x - ne_xz.x, sp_world.y, sp_world.z - ne_xz.y)
+		sp_sb.position = sp_at
 		var sc := CollisionShape3D.new()
 		var csh := CylinderShape3D.new()
 		csh.radius = 3.2; csh.height = 18.0
@@ -354,85 +480,105 @@ static func _build_outer_regions(parent: Node3D, pbr_builder: Callable, wrap_ent
 		cm.top_radius = 1.6; cm.bottom_radius = 4.5; cm.height = 18.0; cm.radial_segments = 8
 		smi.mesh = cm; smi.material_override = rock_mat; sp_sb.add_child(smi)
 		ne_reg.add_child(sp_sb)
-	_spawn_resource(ne_reg, ne_loc + Vector3(8.0, 0.0, 12.0), "tibanna")
-	_spawn_npc(ne_reg, ne_loc + Vector3(-4.0, 0.1, 4.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Oasis Pathfinder")
-	_spawn_npc(ne_reg, ne_loc + Vector3(-5.0, 0.1, 1.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Water Trader", false, -60.0)
+	_spawn_resource(ne_reg, _spot(ne_xz, 8.0, 0.0, 12.0), "tibanna")
+	_spawn_npc(ne_reg, _spot(ne_xz, -4.0, 0.1, 4.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Oasis Pathfinder")
+	_spawn_npc(ne_reg, _spot(ne_xz, -5.0, 0.1, 1.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Water Trader", false, -60.0)
 
 	# 3. North — Whispering Slot Canyon & Force Sanctuary
 	var n_xz: Vector2 = REGIONS["shrine_north"]["pos"]
 	var n_reg := _make_region_node(parent, "Region_shrine_north", n_xz, wrap_entries)
 	region_nodes.append(n_reg)
-	var n_loc := Vector3(0.0, sample_height(n_xz.x, n_xz.y), 0.0)
 	var shrine := ForceShrine.new()
 	shrine.shrine_name = "Kessara Canyon Shrine"
-	shrine.position = n_loc + Vector3(0.0, 0.0, -10.0)
+	shrine.position = _spot(n_xz, 0.0, 0.0, -10.0)
 	n_reg.add_child(shrine)
-	EnterableHouseBuilder.build_house(n_reg, "cliff_sanctuary", n_loc + Vector3(-12.0, 0.0, 6.0), 48.0, "Hermit's Kyber Reliquary", "curio", pbr_builder)
-	_spawn_npc(n_reg, n_loc + Vector3(-4.0, 0.1, 4.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Sanctuary Hermit", false, -150.0)
-	_spawn_resource(n_reg, n_loc + Vector3(11.0, 0.0, -4.0), "kyber")
-	_spawn_resource(n_reg, n_loc + Vector3(14.0, 0.0, 6.0), "circuits")
+	KessaraScenery.house(n_reg, "cliff_sanctuary", _spot(n_xz, -12.0, 0.0, 6.0), 48.0, "Hermit's Kyber Reliquary", "curio", pbr_builder)
+	_spawn_npc(n_reg, _spot(n_xz, -4.0, 0.1, 4.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Sanctuary Hermit", false, -150.0)
+	_spawn_resource(n_reg, _spot(n_xz, 11.0, 0.0, -4.0), "kyber")
+	_spawn_resource(n_reg, _spot(n_xz, 14.0, 0.0, 6.0), "circuits")
 
 	# 4. East — Great Sunken Gorge & Wreckage Graveyard
 	var e_xz: Vector2 = REGIONS["great_gorge"]["pos"]
 	var e_reg := _make_region_node(parent, "Region_great_gorge", e_xz, wrap_entries)
 	region_nodes.append(e_reg)
-	var e_loc := Vector3(0.0, sample_height(e_xz.x, e_xz.y), 0.0)
-	EnterableHouseBuilder.build_house(e_reg, "salvage_shack", e_loc + Vector3(-10.0, 0.0, -8.0), -65.0, "Scavenger Salvage Bench", "locker", pbr_builder)
-	_spawn_crate(e_reg, e_loc + Vector3(4.0, 0.0, 6.0), "wreck cache", 2)
-	_spawn_resource(e_reg, e_loc + Vector3(10.0, 0.0, -8.0), "beskar")
-	_spawn_npc(e_reg, e_loc + Vector3(8.0, 0.1, 2.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Scavenger")
-	_spawn_npc(e_reg, e_loc + Vector3(-4.0, 0.1, 10.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
-	_spawn_npc(e_reg, e_loc + Vector3(14.0, 0.1, -6.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
-	_spawn_npc(e_reg, e_loc + Vector3(-16.0, 0.1, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Stranded Salvager", false, 90.0)
+	KessaraScenery.house(e_reg, "salvage_shack", _spot(e_xz, -10.0, 0.0, -8.0), -65.0, "Scavenger Salvage Bench", "locker", pbr_builder)
+	_spawn_crate(e_reg, _spot(e_xz, 4.0, 0.0, 6.0), "wreck cache", 2)
+	_spawn_resource(e_reg, _spot(e_xz, 10.0, 0.0, -8.0), "beskar")
+	_spawn_npc(e_reg, _spot(e_xz, 8.0, 0.1, 2.0), FrontierNPC.Role.RAIDER_ENEMY, "scavenger", "Gorge Scavenger")
+	_spawn_npc(e_reg, _spot(e_xz, -4.0, 0.1, 10.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
+	_spawn_npc(e_reg, _spot(e_xz, 14.0, 0.1, -6.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Gorge Raider")
+	_spawn_npc(e_reg, _spot(e_xz, -16.0, 0.1, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Stranded Salvager", false, 90.0)
 	# Giant weathered crashed freighter hulk props in the gorge!
-	_spawn_wreck_hulk(e_reg, e_loc + Vector3(16.0, 1.2, 16.0), Vector3(12.0, 35.0, -18.0), pad_mat)
-	var w2_xz := Vector2(142.0, -35.0)
+	if not KessaraPlaces.USE_NEW:
+		_spawn_wreck_hulk(e_reg, _spot(e_xz, 16.0, 1.2, 16.0), Vector3(12.0, 35.0, -18.0), pad_mat)
+	var w2_xz := Vector2(584.0, 345.0) if KessaraPlaces.USE_NEW else Vector2(142.0, -35.0)
 	var w2_reg := _make_region_node(parent, "Region_gorge_wreck_mid", w2_xz, wrap_entries)
 	region_nodes.append(w2_reg)
-	_spawn_wreck_hulk(w2_reg, Vector3(0.0, sample_height(w2_xz.x, w2_xz.y) + 1.0, 0.0), Vector3(-10.0, 118.0, 22.0), pad_mat)
+	if not KessaraPlaces.USE_NEW:
+		_spawn_wreck_hulk(w2_reg, Vector3(0.0, sample_height(w2_xz.x, w2_xz.y) + 1.0, 0.0), Vector3(-10.0, 118.0, 22.0), pad_mat)
 
 	# 5. SE — Imperial Ridge Outpost
 	var se_xz: Vector2 = REGIONS["imp_bunker"]["pos"]
 	var se_reg := _make_region_node(parent, "Region_imp_bunker", se_xz, wrap_entries)
 	region_nodes.append(se_reg)
-	var se_loc := Vector3(0.0, sample_height(se_xz.x, se_xz.y), 0.0)
-	_pad_with_beacon(se_reg, se_loc + Vector3(-12.0, 0.15, -8.0), Color(0.95, 0.28, 0.20), pad_mat)
-	EnterableHouseBuilder.build_house(se_reg, "imperial_bunker", se_loc + Vector3(6.0, 0.0, -2.0), -135.0, "Imperial Relay Console (clear Heat)", "relay", pbr_builder)
-	_spawn_npc(se_reg, se_loc + Vector3(-2.0, 0.1, 10.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Trooper", true)
-	_spawn_npc(se_reg, se_loc + Vector3(8.0, 0.1, 12.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Trooper", true)
-	_spawn_npc(se_reg, se_loc + Vector3(-10.0, 0.1, 6.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Trooper", true)
-	_spawn_npc(se_reg, se_loc + Vector3(14.0, 0.1, 8.0), FrontierNPC.Role.TRAINING_TURRET, "", "Bunker Turret", true)
-	_spawn_resource(se_reg, se_loc + Vector3(-16.0, 0.0, 6.0), "circuits")
+	_pad_with_beacon(se_reg, _spot(se_xz, -12.0, 0.15, -8.0), Color(0.95, 0.28, 0.20), pad_mat)
+	KessaraScenery.house(se_reg, "imperial_bunker", _spot(se_xz, 6.0, 0.0, -2.0), -135.0, "Imperial Relay Console (clear Heat)", "relay", pbr_builder)
+	_spawn_npc(se_reg, _spot(se_xz, -2.0, 0.1, 10.0), FrontierNPC.Role.RAIDER_ENEMY, "officer", "Ridge Commander", true)
+	_spawn_npc(se_reg, _spot(se_xz, 8.0, 0.1, 12.0), FrontierNPC.Role.RAIDER_ENEMY, "stormtrooper", "Stormtrooper", true)
+	_spawn_npc(se_reg, _spot(se_xz, -10.0, 0.1, 6.0), FrontierNPC.Role.RAIDER_ENEMY, "stormtrooper", "Stormtrooper", true)
+	_spawn_npc(se_reg, _spot(se_xz, 14.0, 0.1, 8.0), FrontierNPC.Role.TRAINING_TURRET, "", "Bunker Turret", true)
+	_spawn_resource(se_reg, _spot(se_xz, -16.0, 0.0, 6.0), "circuits")
 
-	_spawn_npc(se_reg, se_loc + Vector3(-24.0, 0.1, -16.0), FrontierNPC.Role.CANTINA_PATRON, "raider", "Imperial Deserter", false, 60.0)
+	_spawn_npc(se_reg, _spot(se_xz, -24.0, 0.1, -16.0), FrontierNPC.Role.CANTINA_PATRON, "raider", "Imperial Deserter", false, 60.0)
 
 	# 6. SW — Bone Dunes & Smuggler Hideout
 	var sw_xz: Vector2 = REGIONS["bone_dunes"]["pos"]
 	var sw_reg := _make_region_node(parent, "Region_bone_dunes", sw_xz, wrap_entries)
 	region_nodes.append(sw_reg)
-	var sw_loc := Vector3(0.0, sample_height(sw_xz.x, sw_xz.y), 0.0)
-	EnterableHouseBuilder.build_house(sw_reg, "smuggler_safehouse", sw_loc + Vector3(-8.0, 0.0, 6.0), 125.0, "Smuggler Stash Locker", "locker", pbr_builder)
-	_spawn_crate(sw_reg, sw_loc + Vector3(4.0, 0.0, 2.0), "smuggler cache", 1)
-	_spawn_resource(sw_reg, sw_loc + Vector3(10.0, 0.0, -8.0), "tibanna")
-	_spawn_npc(sw_reg, sw_loc + Vector3(-1.0, 0.1, 8.0), FrontierNPC.Role.CANTINA_PATRON, "raider", "Dune Smuggler", false, -120.0)
-	_spawn_npc(sw_reg, sw_loc + Vector3(17.0, 0.1, -8.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Bone Collector", false, 140.0)
+	KessaraScenery.house(sw_reg, "smuggler_safehouse", _spot(sw_xz, -8.0, 0.0, 6.0), 125.0, "Smuggler Stash Locker", "locker", pbr_builder)
+	_spawn_crate(sw_reg, _spot(sw_xz, 4.0, 0.0, 2.0), "smuggler cache", 1)
+	_spawn_resource(sw_reg, _spot(sw_xz, 10.0, 0.0, -8.0), "tibanna")
+	_spawn_npc(sw_reg, _spot(sw_xz, -1.0, 0.1, 8.0), FrontierNPC.Role.CANTINA_PATRON, "raider", "Dune Smuggler", false, -120.0)
+	_spawn_npc(sw_reg, _spot(sw_xz, 17.0, 0.1, -8.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Bone Collector", false, 140.0)
 	# Giant curved pale desert Leviathan ribcage bone arches!
-	_build_bone_arch_set(sw_reg, sw_loc + Vector3(26.0, 0.0, -18.0), 22.0)
+	if not KessaraPlaces.USE_NEW:
+		_build_bone_arch_set(sw_reg, _spot(sw_xz, 26.0, 0.0, -18.0), 22.0)
 
 	# 7. West — Windsteppes Watchtower
 	var w_xz: Vector2 = REGIONS["watchtower"]["pos"]
 	var w_reg := _make_region_node(parent, "Region_watchtower", w_xz, wrap_entries)
 	region_nodes.append(w_reg)
-	var w_loc := Vector3(0.0, sample_height(w_xz.x, w_xz.y), 0.0)
-	EnterableHouseBuilder.build_house(w_reg, "ranger_watchtower", w_loc, 90.0, "Ranger Lookout Crate", "locker", pbr_builder)
-	_spawn_resource(w_reg, w_loc + Vector3(10.0, 0.0, -8.0), "durasteel")
-	_spawn_npc(w_reg, w_loc + Vector3(8.0, 0.1, 6.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Windsteppe Ranger")
-	_build_stone_arch(w_reg, w_loc + Vector3(28.0, 0.0, 24.0), 18.0, rock_mat)
+	KessaraScenery.house(w_reg, "ranger_watchtower", _spot(w_xz, 0.0, 0.0, 0.0), 90.0, "Ranger Lookout Crate", "locker", pbr_builder)
+	_spawn_resource(w_reg, _spot(w_xz, 10.0, 0.0, -8.0), "durasteel")
+	_spawn_npc(w_reg, _spot(w_xz, 8.0, 0.1, 6.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Windsteppe Ranger")
+	if not KessaraPlaces.USE_NEW:
+		_build_stone_arch(w_reg, _spot(w_xz, 28.0, 0.0, 24.0), 18.0, rock_mat)
+
+	# Jorru's herder camp north-west of the walls; the herd "jorru" grazes around it
+	var camp := _make_region_node(parent, "HerderCamp", KessaraPlaces.HERDER_CAMP, wrap_entries)
+	region_nodes.append(camp)
+	for p: Array in [["prop_crate", -1.7, -2.4, 20.0], ["prop_barrel", 1.8, -2.6, 0.0], ["prop_barrel", 2.5, -2.0, 70.0], ["prop_amphora", -2.4, -1.4, 0.0], ["street_lantern", 3.4, 0.4, 0.0]]:
+		var prop := (load("res://assets/models/worlds/mos_vespera/%s.glb" % p[0]) as PackedScene).instantiate() as Node3D
+		camp.add_child(prop)
+		prop.position = _spot(KessaraPlaces.HERDER_CAMP, p[1], 0.0, p[2])
+		prop.rotation_degrees.y = p[3]
+		for mi in prop.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).create_trimesh_collision()
+		KessaraScenery.solid(prop)
+	KessaraScenery.part(camp, "tent_ochre", Transform3D(Basis(Vector3.UP, 0.25), _spot(KessaraPlaces.HERDER_CAMP, -0.6, 0.0, -5.4)))
+	_spawn_npc(camp, _spot(KessaraPlaces.HERDER_CAMP, 0.0, 0.1, 0.6), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Jorru", false, 180.0)
+
+	if KessaraPlaces.USE_NEW:
+		region_nodes.append(_make_region_node(parent, "Region_ne_bridge", Vector2(79.0, -137.0), wrap_entries))
+		for reg in region_nodes:
+			KessaraScenery.mark(reg, String(reg.name).trim_prefix("Region_"))
 
 	# Outer regions are 260–480m from Mos Vespera (outside shadow max distance); disable shadow casting on all of them.
 	for reg in region_nodes:
 		for gi in reg.find_children("*", "GeometryInstance3D", true, false):
 			(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if KessaraPlaces.USE_NEW:
+		KessaraCamps.build(parent, wrap_entries, region_nodes)  # after that loop: people stand close to these tents, they need their shadows
 
 
 static func _nature_cell_index(wx: float, wz: float) -> Vector2i:
@@ -725,14 +871,18 @@ static func _pad_with_beacon(parent: Node3D, pos: Vector3, col: Color, pad_mat: 
 	sb.collision_layer = 1 << 0
 	var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(22.0, 0.5, 22.0)
 	cs.shape = bs; sb.add_child(cs)
-	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = bs.size; mi.mesh = bm; mi.material_override = pad_mat; sb.add_child(mi)
 	parent.add_child(sb)
+	if KessaraPlaces.USE_NEW:
+		KessaraScenery.mark(sb, "pad")
+	else:
+		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = bs.size; mi.mesh = bm; mi.material_override = pad_mat; sb.add_child(mi)
 
 	var pole := MeshInstance3D.new()
 	var cm := CylinderMesh.new(); cm.top_radius = 0.20; cm.bottom_radius = 0.32; cm.height = 8.5; cm.radial_segments = 8
 	var pm := StandardMaterial3D.new(); pm.albedo_color = Color(0.24, 0.25, 0.28); cm.material = pm
 	pole.mesh = cm; pole.position = pos + Vector3(10.0, 4.25, 10.0)
 	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pole.visible = not KessaraPlaces.USE_NEW
 	parent.add_child(pole)
 
 	var orb := MeshInstance3D.new()
@@ -752,6 +902,8 @@ static func _spawn_crate(parent: Node3D, pos: Vector3, label: String, tier: int)
 
 
 static func _spawn_resource(parent: Node3D, pos: Vector3, rtype: String) -> void:
+	if KessaraPlaces.USE_NEW:
+		return  # KessaraOres places them
 	var rn := ResourceNode.new()
 	rn.resource_type = rtype
 	rn.position = pos

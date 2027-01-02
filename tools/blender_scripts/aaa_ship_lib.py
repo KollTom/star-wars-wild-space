@@ -10,12 +10,11 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix
 
-PROJECT_ROOT = r"c:\Users\Tom\Documents\Coding\Star Wars Wild Space"
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TEX_SHIPS = os.path.join(PROJECT_ROOT, "assets", "textures", "ships")
 TEX_KESS = os.path.join(PROJECT_ROOT, "assets", "textures", "kessara")
 SOZAI_DIR = r"C:\Users\Tom\.gemini\antigravity\brain\8ee55203-da51-4968-b965-55e71512d1a5\scratch\sozai"
 REVIEW_DIR = r"C:\Users\Tom\.gemini\antigravity\brain\8ee55203-da51-4968-b965-55e71512d1a5\scratch\blender_renders"
-os.makedirs(REVIEW_DIR, exist_ok=True)
 
 
 def clear_scene():
@@ -320,6 +319,7 @@ def render_preview(filename, cam_loc, target_loc, lens=32.0, world_bg=(0.03, 0.0
     co.location = Vector(cam_loc)
     co.rotation_euler = (Vector(target_loc) - Vector(cam_loc)).to_track_quat("-Z", "Y").to_euler()
     scene.camera = co
+    os.makedirs(REVIEW_DIR, exist_ok=True)
     out_p = os.path.join(REVIEW_DIR, filename)
     scene.render.filepath = out_p
     bpy.ops.render.render(write_still=True)

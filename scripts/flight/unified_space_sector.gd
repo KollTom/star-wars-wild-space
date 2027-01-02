@@ -7,10 +7,13 @@ extends Node3D
 
 signal origin_recentered(shift: Vector3, new_origin_offset: Vector3)
 
+const GLIDE_SEC := 6.0
 const FLOATING_ORIGIN_THRESHOLD: float = 8000.0
 const ASTEROID_CULL_DISTANCE: float = 6500.0
 const LANDABLE_PLANETS: PackedStringArray = ["kessara", "ignis", "virelia"]
 
+# orbit_arrival_vertical of a planet = its radius + 1700: its top is then 900 m above the ground world, just below the height
+# where the game changes over (ATMO_SWAP_DOWN_Y). Higher, and ships would fly through the inside of the ball.
 const SECTOR_BODIES: Dictionary = {
 	"kessara": {
 		"id": "kessara",
@@ -24,7 +27,7 @@ const SECTOR_BODIES: Dictionary = {
 		"atmo_color": Color(0.95, 0.68, 0.42),
 		"sun_color": Color(1.0, 0.84, 0.62),
 		"planet_color": Color(0.76, 0.48, 0.28),
-		"orbit_arrival_vertical": Vector3(0.0, 2380.0, 80.0),
+		"orbit_arrival_vertical": Vector3(0.0, 2750.0, 0.0),
 		"orbit_arrival_space": Vector3(240.0, 340.0, 1850.0),
 	},
 	"ignis": {
@@ -39,7 +42,7 @@ const SECTOR_BODIES: Dictionary = {
 		"atmo_color": Color(0.96, 0.36, 0.14),
 		"sun_color": Color(1.0, 0.62, 0.36),
 		"planet_color": Color(0.26, 0.16, 0.14),
-		"orbit_arrival_vertical": Vector3(0.0, 2310.0, 80.0),
+		"orbit_arrival_vertical": Vector3(0.0, 2680.0, 0.0),
 		"orbit_arrival_space": Vector3(240.0, 320.0, 1780.0),
 	},
 	"virelia": {
@@ -54,7 +57,7 @@ const SECTOR_BODIES: Dictionary = {
 		"atmo_color": Color(0.38, 0.84, 0.72),
 		"sun_color": Color(0.78, 0.94, 0.98),
 		"planet_color": Color(0.24, 0.42, 0.36),
-		"orbit_arrival_vertical": Vector3(0.0, 2250.0, 80.0),
+		"orbit_arrival_vertical": Vector3(0.0, 2620.0, 0.0),
 		"orbit_arrival_space": Vector3(220.0, 310.0, 1720.0),
 	},
 	"death_star": {
@@ -75,6 +78,8 @@ const SECTOR_BODIES: Dictionary = {
 }
 
 var origin_offset: Vector3 = Vector3.ZERO
+var _glide := Vector3.ZERO
+var _glide_t: float = 0.0  # 1 to 0
 var anchor_pos: Vector3 = Vector3.ZERO
 var vertical_orbit_mode: bool = false
 var _built: bool = false
@@ -315,7 +320,7 @@ func _build_death_star(holder: Node3D, rad: float) -> void:
 
 func _build_local_orbital_props(holder: Node3D, bid: String, spec: Dictionary, rng: RandomNumberGenerator, rock_mat: StandardMaterial3D, ice_rock_mat: StandardMaterial3D) -> void:
 	var rad: float = float(spec["radius"])
-	var belt_center_y: float = rad + 1330.0 if vertical_orbit_mode else 0.0
+	var belt_center_y: float = rad + 1700.0 if vertical_orbit_mode else 0.0
 	var belt_count: int = 180 if bid == "kessara" else 110
 
 	# 1. Local Asteroid Belt (1 MultiMesh draw call, culled beyond 6,500m!)
@@ -426,7 +431,7 @@ func _build_local_orbital_props(holder: Node3D, bid: String, spec: Dictionary, r
 		else:
 			psp.material = rock_mat
 		moon_mi.mesh = psp
-		moon_mi.position = Vector3(2100.0, belt_center_y + 420.0, -3200.0)
+		moon_mi.position = Vector3(2100.0, belt_center_y + 420.0, -3280.0)
 		moon_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		moon_mi.visibility_range_end = ASTEROID_CULL_DISTANCE * 1.4
 		holder.add_child(moon_mi)
@@ -540,21 +545,44 @@ func recenter_to_body(body_id: String) -> Vector3:
 	return origin_offset
 
 
-func check_and_recenter(focus_node: Node3D, dynamic_nodes: Array = []) -> Vector3:
+func recenter_to_point(sector_pos: Vector3) -> void:
+	origin_offset = sector_pos
+	if _bodies_root != null:
+		_bodies_root.position = anchor_pos - origin_offset
+
+
+func to_sector(local_pos: Vector3) -> Vector3:
+	return local_pos - anchor_pos + origin_offset
+
+
+func from_sector(sector_pos: Vector3) -> Vector3:
+	return sector_pos + anchor_pos - origin_offset
+
+
+# How far a planet is from where it sits when you arrive over it. Landing only works from there.
+func body_drift(body_id: String) -> float:
+	var key: String = "orbit_arrival_vertical" if vertical_orbit_mode else "orbit_arrival_space"
+	return origin_offset.distance_to(get_body_sector_pos(body_id) + (SECTOR_BODIES[body_id][key] as Vector3))
+
+
+func check_and_recenter(focus_node: Node3D, dynamic_nodes: Array = [], force: bool = false) -> Vector3:
 	if focus_node == null or not is_instance_valid(focus_node):
 		return Vector3.ZERO
 	var delta_vec: Vector3 = focus_node.global_position - anchor_pos
-	if delta_vec.length() <= FLOATING_ORIGIN_THRESHOLD:
+	if delta_vec.length() <= FLOATING_ORIGIN_THRESHOLD and not force:
 		return Vector3.ZERO
 	origin_offset += delta_vec
 	if _bodies_root != null:
 		_bodies_root.position -= delta_vec
 
+	shift_nodes([focus_node] + dynamic_nodes, delta_vec)
+	origin_recentered.emit(delta_vec, origin_offset)
+	return delta_vec
+
+
+func shift_nodes(nodes: Array, delta_vec: Vector3) -> void:
 	var shifted: Dictionary = {}
-	var all_nodes: Array = [focus_node]
-	for dn in dynamic_nodes:
-		all_nodes.append(dn)
-	for item in all_nodes:
+	for item in nodes:
 		var n := item as Node3D
 		if n == null or not is_instance_valid(n):
 			continue
@@ -568,11 +596,25 @@ func check_and_recenter(focus_node: Node3D, dynamic_nodes: Array = []) -> Vector
 		n.reset_physics_interpolation()
 		if n is AIStarfighter:
 			(n as AIStarfighter).patrol_center -= delta_vec
-	origin_recentered.emit(delta_vec, origin_offset)
-	return delta_vec
+
+
+func ball_pos(body_id: String) -> Vector3:
+	var holder := _body_nodes[body_id] as Node3D
+	var ball := holder.get_node_or_null("OrbitalPlanetSphere" if body_id == "kessara" else "PlanetSphere") as Node3D
+	return ball.global_position if ball != null else holder.global_position
+
+
+# The planet stays where it was seen and moves to its place below the ship little by little
+func glide_from(body_id: String, seen_at: Vector3, observer_pos: Vector3) -> void:
+	_glide_t = 0.0
+	slide_under(body_id, observer_pos)
+	_glide = seen_at - ball_pos(body_id)
+	_glide_t = 1.0
+	slide_under(body_id, observer_pos)
 
 
 func update_visuals(delta: float, observer_pos: Vector3, sun_dir: Vector3) -> void:
+	_glide_t = maxf(0.0, _glide_t - delta / GLIDE_SEC)
 	if _stars_mesh != null:
 		_stars_mesh.global_position = observer_pos
 	for nmi in _nebula_nodes:
@@ -591,6 +633,16 @@ func update_visuals(delta: float, observer_pos: Vector3, sun_dir: Vector3) -> vo
 	for am in _atmo_mats:
 		if am != null:
 			am.set_shader_parameter("sun_dir", sun_dir)
+
+
+# On the way down the planet comes under the ship, so you always land on it and never beside it
+func slide_under(body_id: String, observer_pos: Vector3) -> void:
+	var holder := _body_nodes[body_id] as Node3D
+	var off: Vector3 = (observer_pos - holder.global_position) * (1.0 - smoothstep(1000.0, 2300.0, observer_pos.y))
+	for ball in ["OrbitalPlanetSphere", "PlanetSphere", "OrbitalPlanetAtmoRim", "PlanetAtmo"]:
+		var n := holder.get_node_or_null(ball) as Node3D
+		if n != null:
+			n.position = Vector3(off.x, 0.0, off.z) + _glide * smoothstep(0.0, 1.0, _glide_t)
 
 
 func get_body_sector_pos(body_id: String) -> Vector3:

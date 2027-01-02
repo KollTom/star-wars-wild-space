@@ -82,12 +82,14 @@ var _solo_btn: Button
 var _coop_btn: Button
 var _user_edit: LineEdit
 var _pass_edit: LineEdit
+var _address_edit: LineEdit  # TEMPORARY, see ServerConfig
 var _invite_edit: LineEdit
 var _hero_list_box: VBoxContainer
 var _roster_title_lbl: Label
 var _roster_edit_btn: Button
 var _roster_finish_btn: Button
 var _force_attr_row: VBoxContainer
+var _attr_rows: Dictionary = {}
 var _coop_create_btn: Button
 var _coop_join_row: HBoxContainer
 
@@ -218,17 +220,17 @@ func _build_backdrop() -> void:
 	art_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(art_clip)
 
+	_slide_idx = randi() % LoadingScreen.SLIDE_PATHS.size()
 	for i in LoadingScreen.SLIDE_PATHS.size():
 		var tr := TextureRect.new()
 		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		tr.modulate.a = 1.0 if i == 0 else 0.0
+		tr.modulate.a = 1.0 if i == _slide_idx else 0.0
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if ResourceLoader.exists(LoadingScreen.SLIDE_PATHS[i]):
-			tr.texture = load(LoadingScreen.SLIDE_PATHS[i]) as Texture2D
 		art_clip.add_child(tr)
 		_slides.append(tr)
+	LoadingScreen.load_slide(_slides, _slide_idx)
 
 	# Cinematic radial scrim framing the centered title & menu cleanly over glowing vistas
 	var grad := Gradient.new()
@@ -423,6 +425,14 @@ func _build_ui() -> void:
 	_online_section.add_child(_user_edit)
 	_pass_edit = _make_input("Passkey (auto-registers new callsign)", true)
 	_online_section.add_child(_pass_edit)
+	var address_lbl := Label.new()
+	address_lbl.text = "Server address (empty: this PC)"
+	address_lbl.add_theme_font_size_override("font_size", 13)
+	address_lbl.add_theme_color_override("font_color", COL_INK)
+	_online_section.add_child(address_lbl)
+	_address_edit = _make_input(ServerConfig.SERVER_HOST)
+	_address_edit.text = ServerConfig.get_address()
+	_online_section.add_child(_address_edit)
 
 	var login_btn := _make_btn("Sign in", true)
 	login_btn.pressed.connect(_on_sign_in_online)
@@ -660,16 +670,17 @@ func _build_ui() -> void:
 	cr_inner.add_child(_attr_pool_lbl)
 
 	var attr_descs := {
-		"str": "Boosts lightsaber and melee damage",
-		"agi": "Improves sprint speed and dodge recovery",
-		"int": "Unlocks higher Blueprint Studio tiers faster",
-		"vit": "Increases maximum health (+15 HP per point)",
-		"for": "Expands Force mastery, stamina & telekinesis power",
+		"str": "Hits harder in a fight",
+		"agi": "Moves faster and lands more critical shots",
+		"int": "Unlocks better gear earlier, easier hacking",
+		"vit": "More health (+18 per point) and stamina",
+		"for": "Lifts heavier things, blocks with less stamina",
 	}
 	for ak in HeroStats.ATTR_KEYS:
 		var av := VBoxContainer.new()
 		av.add_theme_constant_override("separation", 1)
 		cr_inner.add_child(av)
+		_attr_rows[str(ak)] = av
 		if str(ak) == "for":
 			_force_attr_row = av
 		var arow := HBoxContainer.new()
@@ -1026,7 +1037,7 @@ func _open_delete_hero_confirm() -> void:
 	_delete_target_id = str(sel.get("hero_id", ""))
 	_delete_target_name = str(sel.get("name", ""))
 	if _delete_desc_lbl != null:
-		_delete_desc_lbl.text = "Type '%s' below to move this hero into user://deleted_heroes/.\nYour hero file is archived safely and remains recoverable." % _delete_target_name
+		_delete_desc_lbl.text = "%s will be gone for good, with all levels, gear and missions. You can't undo this.\nType the name '%s' below to delete this hero." % [_delete_target_name, _delete_target_name]
 	if _delete_name_edit != null:
 		_delete_name_edit.text = ""
 	if _delete_confirm_btn != null:
@@ -1085,6 +1096,7 @@ func _on_sign_in_online() -> void:
 		_set_error("Enter a callsign (2+ chars) and passkey (3+ chars)")
 		return
 	_set_error("")
+	ServerConfig.set_address(_address_edit.text)
 	_is_online_mode = true
 	_pending_login = true
 	_status_lbl.text = "Connecting..."
@@ -1304,8 +1316,9 @@ func _refresh_attr_ui() -> void:
 		var lbl := _attr_val_labels.get(k, null) as Label
 		if lbl != null:
 			lbl.text = str(int(_attr_vals.get(k, 0 if (k == "for" and not _draft_has_force()) else HeroStats.BASE_ATTR)))
+		(_attr_rows[k] as Control).tooltip_text = HeroStats.attr_help(k, _draft_has_force())
 	var eng_lvl: int = HeroStats.compute_effective_eng_level(1, int(_attr_vals.get("int", 2)))
-	_attr_preview_lbl.text = "HP %d · Eng Lvl %d · Force: %s" % [80 + int(_attr_vals.get("vit", 2)) * 15, eng_lvl, "Yes" if _draft_has_force() else "No"]
+	_attr_preview_lbl.text = "HP %d · Eng Lvl %d · Force: %s" % [110 + int(_attr_vals.get("vit", 2)) * 18, eng_lvl, "Yes" if _draft_has_force() else "No"]
 	_sync_creator_force_state()
 
 
@@ -1498,6 +1511,7 @@ func _process(delta: float) -> void:
 	if _slide_timer >= slide_dur:
 		_slide_timer = 0.0
 		_slide_idx = (_slide_idx + 1) % _slides.size()
+		LoadingScreen.load_slide(_slides, _slide_idx)
 		var incoming: TextureRect = _slides[_slide_idx]
 		incoming.scale = Vector2.ONE
 		incoming.position = Vector2.ZERO

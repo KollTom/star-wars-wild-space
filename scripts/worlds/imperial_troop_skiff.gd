@@ -6,6 +6,7 @@ extends Node3D
 const MODEL := preload("res://assets/models/vehicles/repulsor_skiff.glb")
 const APPROACH_DIST: float = 150.0
 const CRUISE_ALT: float = 11.0
+const DECK_Y: float = 0.93
 const HOVER_ALT: float = 0.75
 const SPEED: float = 26.0
 const UNLOAD_INTERVAL: float = 0.45
@@ -20,6 +21,7 @@ var _ground_height: Callable
 var _timer: float = 0.0
 var _speed: float = SPEED
 var _hull_shape: CollisionShape3D
+var net: Dictionary = {}  # co-op, see FightSync
 
 
 # Call after adding to the tree. dir is the flight direction, ground_height(x, z) the terrain below.
@@ -29,6 +31,7 @@ func setup(troopers: Array[FrontierNPC], landing: Vector3, dir: Vector3, ground_
 	_dir = dir
 	_ground_height = ground_height
 	add_child(MODEL.instantiate())
+	add_to_group(SaberCuts.GROUP)
 	var hull := StaticBody3D.new()
 	_hull_shape = CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -39,7 +42,7 @@ func setup(troopers: Array[FrontierNPC], landing: Vector3, dir: Vector3, ground_
 	add_child(hull)
 	for i in squad.size():
 		var t: FrontierNPC = squad[i]
-		t.position = Vector3(-0.7 if i % 2 == 0 else 0.7, 0.35, -1.2 + float(i / 2) * 1.1)
+		t.position = Vector3(-0.7 if i % 2 == 0 else 0.7, DECK_Y, -1.2 + float(i / 2) * 1.1)
 		add_child(t)
 		# Only the animation runs while riding; bolts pass through
 		t.set_physics_process(false)
@@ -51,6 +54,8 @@ func setup(troopers: Array[FrontierNPC], landing: Vector3, dir: Vector3, ground_
 
 
 func _process(delta: float) -> void:
+	if FightSync.is_mirror(self):
+		return
 	match phase:
 		Phase.APPROACH:
 			var left: float = Vector2(_landing.x - global_position.x, _landing.z - global_position.z).length()

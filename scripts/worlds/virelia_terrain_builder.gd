@@ -1,125 +1,82 @@
 class_name VireliaTerrainBuilder
 extends RefCounted
 
-# Gold-Bar Lush Kyber Sanctuary Moon Builder — VIRELIA (1440m × 1440m seamless wrap-around!).
-# Hub "Sylvan Spire Sanctuary" (0,0) features:
-#   - Mossy carved-stone sanctuary plaza + shimmering turquoise ritual pool + stone lanterns
-#   - Towering ancient gnarled canopy trees w/ hanging bioluminescent cyan vines
-#   - Elevated North Kyber Temple terrace w/ carved archway, twin Kyber spires & Force Shrine
-#   - Enterable curved timber-and-stone Sanctuary Lodge (Sabacc table + herbalist counter)
-#   - Moss-carved stone landing pad on East promontory + woven-leaf artisan market stalls
-# Plus 2 living secondary towns (Mistwood Canopy Village & Emerald Terraces Outpost) w/ NPCs & Vehicle Spawners!
+# Virelia, a seamless 1440 m wrap-around world: land, woods, places, people. The models come from
+# tools/blender_scripts/virelia/, positions that others use are in virelia_places.gd.
 
 const WRAP_HALF: float = 720.0
 const WORLD_SIZE: float = 1440.0
-const CHUNKS_PER_AXIS: int = 4
-const QUADS_PER_CHUNK: int = 20
-const GRID_N: int = CHUNKS_PER_AXIS * QUADS_PER_CHUNK
-const NATURE_CELLS_PER_AXIS: int = 4
+const CELLS: int = 4       # pieces per axis that hop over the seam of the world
+const PATCHES: int = 5     # tree patches per axis within each piece
 const NPC_SCENE := preload("res://scenes/npcs/frontier_npc.tscn")
 const KIT_BASE := "res://assets/models/worlds/virelia/"
 
 const REGIONS: Dictionary = {
 	"sylvan_spire":     {"name": "Sylvan Spire Sanctuary", "pos": Vector2(0.0, 0.0),      "kind": "city",     "target_y": 0.0,  "flat_r": 44.0, "blend_r": 88.0, "desc": "Ancient mossy stone sanctuary with Kyber Temple, ritual pool, lodge & landing pad."},
-	"mistwood_village": {"name": "Mistwood Canopy Village","pos": Vector2(-290.0, -250.0),"kind": "town",     "target_y": 5.0,  "flat_r": 34.0, "blend_r": 82.0, "desc": "Timber canopy village beneath giant elder trees with friendly villagers & Vehicle Spawner."},
-	"crystal_lagoon":   {"name": "Kyber Mirror Lagoon",    "pos": Vector2(280.0, -260.0), "kind": "lagoon",   "target_y": -0.8, "flat_r": 38.0, "blend_r": 88.0, "desc": "Luminous turquoise crater lake ringed by giant Kyber spires & sanctuary pier."},
-	"elder_ruins":      {"name": "High Elder Monoliths",   "pos": Vector2(-30.0, -480.0), "kind": "ruins",    "target_y": 12.0, "flat_r": 30.0, "blend_r": 84.0, "desc": "Ancient mossy stone colonnade and towering carved Jedi-era archways."},
-	"emerald_outpost":  {"name": "Emerald Terraces",       "pos": Vector2(390.0, 90.0),   "kind": "town",     "target_y": 6.5,  "flat_r": 34.0, "blend_r": 82.0, "desc": "Stepped trading town with landing pad, Ranger Lodge, traders & Vehicle Spawner."},
-	"sunken_vault":     {"name": "Sunken Temple Vault",    "pos": Vector2(-350.0, 330.0), "kind": "vault",    "target_y": -4.5, "flat_r": 34.0, "blend_r": 86.0, "desc": "Misty hollow ruins patrolled by Kyber poachers guarding high-tier relics."},
-	"starlight_ridge":  {"name": "Starlight Observatory",  "pos": Vector2(270.0, 370.0),  "kind": "tower",    "target_y": 13.5, "flat_r": 26.0, "blend_r": 82.0, "desc": "High emerald ridge crowned by an ancient stone star-ring & crystal beacon."},
+	"mistwood_village": {"name": "Mistwood Canopy Village","pos": Vector2(-290.0, -250.0),"kind": "town",     "target_y": 7.6,  "flat_r": 34.0, "blend_r": 82.0, "desc": "Timber canopy village beneath giant elder trees with friendly villagers & Vehicle Spawner."},
+	"crystal_lagoon":   {"name": "Kyber Mirror Lagoon",    "pos": Vector2(280.0, -260.0), "kind": "lagoon",   "target_y": 0.6, "flat_r": 38.0, "blend_r": 88.0, "desc": "Luminous turquoise crater lake ringed by giant Kyber spires & sanctuary pier."},
+	"elder_ruins":      {"name": "High Elder Monoliths",   "pos": Vector2(-30.0, -480.0), "kind": "ruins",    "target_y": 24.0, "flat_r": 30.0, "blend_r": 84.0, "desc": "Ancient mossy stone colonnade and towering carved Jedi-era archways."},
+	"emerald_outpost":  {"name": "Emerald Terraces",       "pos": Vector2(390.0, 90.0),   "kind": "town",     "target_y": 13.0,  "flat_r": 34.0, "blend_r": 82.0, "desc": "Stepped trading town with landing pad, Ranger Lodge, traders & Vehicle Spawner."},
+	"sunken_vault":     {"name": "Sunken Temple Vault",    "pos": Vector2(-350.0, 330.0), "kind": "vault",    "target_y": -6.5, "flat_r": 34.0, "blend_r": 86.0, "desc": "Misty hollow ruins patrolled by Kyber poachers guarding high-tier relics."},
+	"starlight_ridge":  {"name": "Starlight Observatory",  "pos": Vector2(270.0, 370.0),  "kind": "tower",    "target_y": 34.0, "flat_r": 26.0, "blend_r": 82.0, "desc": "High emerald ridge crowned by an ancient stone star-ring & crystal beacon."},
 }
 
-const WATER_LEVEL_Y: float = -1.2
+# Modelled places of virelia_places.glb and where they stand
+const PLACES: Dictionary = {
+	"sylvan_spire": Vector2(0.0, 0.0), "mistwood_village": Vector2(-290.0, -250.0), "crystal_lagoon": Vector2(280.0, -260.0), "elder_ruins": Vector2(-30.0, -480.0),
+	"emerald_outpost": Vector2(372.0, 62.0), "sunken_vault": Vector2(-350.0, 330.0), "starlight_ridge": Vector2(270.0, 370.0), "vista": Vector2(-366.0, 548.0),
+}
+
+static var _height: PackedFloat32Array
+static var _water: PackedFloat32Array
 
 
-static func _qstep(e0: float, e1: float, x: float) -> float:
-	var t: float = clampf((x - e0) / maxf(0.0001, e1 - e0), 0.0, 1.0)
-	return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
-
-
-static func stream_z(x: float) -> float:
-	var k: float = TAU / WORLD_SIZE
-	return -18.0 + cos(x * k * 1.0 - 0.5) * 85.0 * 0.45 + sin(x * k * 2.0) * 32.0
+static func heights() -> PackedFloat32Array:
+	if _height.is_empty():
+		_height = KessaraTerrainBuilder.read_height_map(KIT_BASE + "virelia_height.exr")
+	return _height
 
 
 static func sample_height(x: float, z: float) -> float:
-	var k: float = TAU / WORLD_SIZE
-	var px: float = x * k
-	var pz: float = z * k
-	var h: float = 4.6
-	h += cos(px * 1.0 + 0.5) * sin(pz * 1.0 + 0.2) * 5.2
-	h += sin(px * 2.0 - pz * 1.0 + 0.6) * 3.2
-	h += cos(px * 3.0 + pz * 2.0 - 0.3) * 1.9
-	h += sin(px * 5.0 - pz * 3.0) * 0.95
-
-	# Soft sculpted emerald stream meandering across valley
-	var dz_s: float = absf(wrapf(z - stream_z(x), -WRAP_HALF, WRAP_HALF))
-	var s_mask: float = 1.0 - _qstep(8.0, 26.0, dz_s)
-	h = lerpf(h, -3.2, s_mask * 0.72)
-
-	# Blend smoothly to all 7 named towns/landmarks
-	for rid in REGIONS.keys():
-		var r: Dictionary = REGIONS[rid]
-		var rp: Vector2 = r["pos"]
-		var dx: float = wrapf(x - rp.x, -WRAP_HALF, WRAP_HALF)
-		var dz: float = wrapf(z - rp.y, -WRAP_HALF, WRAP_HALF)
-		var d: float = sqrt(dx * dx + dz * dz)
-		var fr: float = float(r["flat_r"])
-		var br: float = float(r["blend_r"])
-		if d < br:
-			var w: float = 1.0 - _qstep(fr, br, d)
-			h = lerpf(h, float(r["target_y"]), w)
-
-	# Carve Crystal Mirror Lagoon water basin at (280, -260)
-	var ldx: float = wrapf(x - 280.0, -WRAP_HALF, WRAP_HALF)
-	var ldz: float = wrapf(z - (-260.0), -WRAP_HALF, WRAP_HALF)
-	var ld: float = sqrt(ldx * ldx + ldz * ldz)
-	if ld < 38.0:
-		h = lerpf(h, -3.6, 1.0 - _qstep(12.0, 36.0, ld))
-
-	# Shallow sanctuary ritual pool depression right in front of Sylvan Temple at (0, -10)
-	var pdx: float = wrapf(x, -WRAP_HALF, WRAP_HALF)
-	var pdz: float = wrapf(z - (-10.0), -WRAP_HALF, WRAP_HALF)
-	var pd: float = sqrt(pdx * pdx + pdz * pdz)
-	if pd < 9.5:
-		h = lerpf(h, -1.5, 1.0 - _qstep(4.0, 9.0, pd))
-
-	return h
+	return KessaraTerrainBuilder.height_at(heights(), x, z)
 
 
-static func _biome_color(_x: float, _z: float, y: float, n: Vector3) -> Color:
-	var deep_moss := Color(0.11, 0.28, 0.20)
-	var lush_teal := Color(0.16, 0.40, 0.30)
-	var slate := Color(0.24, 0.33, 0.34)
-	var sand_bank := Color(0.30, 0.48, 0.44)
-	var c: Color = deep_moss.lerp(lush_teal, clampf(smoothstep(0.0, 9.0, y), 0.0, 1.0))
-	c = c.lerp(slate, clampf((1.0 - n.y) * 2.2, 0.0, 0.72))
-	if y < -0.5:
-		c = c.lerp(sand_bank, clampf(smoothstep(-0.5, -2.5, y) * 0.75, 0.0, 0.75))
-	return c
+## How high the water of the river or a lake stands there, -1000 where there is none. It is water where that is above the land.
+## The map is made by tools/blender_scripts/virelia/build_water_map.py; the pool of the sunken vault is not on it.
+static func water_level(x: float, z: float) -> float:
+	if _water.is_empty():
+		_water = KessaraTerrainBuilder.read_height_map(KIT_BASE + "virelia_water.exr")
+	var n: int = KessaraTerrainBuilder.HEIGHT_N
+	return _water[(roundi(fposmod(z + WRAP_HALF, WORLD_SIZE) / 3.0) % n) * n + roundi(fposmod(x + WRAP_HALF, WORLD_SIZE) / 3.0) % n]
 
 
 static func get_vehicle_terminals() -> Array[Dictionary]:
-	return [
-		{"planet": "virelia", "label": "Sylvan Spire Sanctuary",  "term_pos": Vector3(-10.0, 0.0, 8.0),      "bay_pos": Vector3(-6.2, 0.85, 8.0)},
-		{"planet": "virelia", "label": "Mistwood Canopy Village", "term_pos": Vector3(-282.0, 5.0, -242.0),  "bay_pos": Vector3(-277.5, 5.85, -242.0)},
-		{"planet": "virelia", "label": "Emerald Terraces",        "term_pos": Vector3(382.0, 6.5, 98.0),     "bay_pos": Vector3(386.5, 7.35, 98.0)},
-	]
+	var out: Array[Dictionary] = []
+	for s: Array in VireliaPlaces.SPEEDER_STOPS:
+		var t: Vector2 = s[1]
+		var b: Vector2 = s[2]
+		out.append({"planet": "virelia", "label": s[0], "term_pos": Vector3(t.x, sample_height(t.x, t.y), t.y), "bay_pos": Vector3(b.x, sample_height(b.x, b.y) + 0.85, b.y)})
+	return out
 
 
 static func get_interactive_stations() -> Array[Dictionary]:
-	return [
-		{"id": "sabacc",          "pos": Vector3(-14.0, 0.0, 2.0),    "radius": 3.4, "prompt": "Play Corellian Sabacc (Sanctuary Lodge)"},
-		{"id": "vendor",          "pos": Vector3(-8.8, 0.0, 1.5),     "radius": 3.1, "prompt": "Sanctuary Alloy & Parts Stall"},
-		{"id": "munitions_stall", "pos": Vector3(-4.2, 0.0, 5.2),     "radius": 3.1, "prompt": "Munitions & Grenade Quartermaster"},
-		{"id": "food_stall",      "pos": Vector3(-8.8, 0.0, -4.5),    "radius": 3.1, "prompt": "Sanctuary Tea & Rations Stall"},
-		{"id": "shipyard_broker", "pos": Vector3(13.2, 0.0, 10.5),    "radius": 3.2, "prompt": "Shipyard & Speeder Broker"},
-		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
-		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
-		{"id": "slicing_terminal","pos": Vector3(7.4, 0.0, 3.6),      "radius": 3.0, "prompt": "Open Slicing Console"},
-		{"id": "mission_table",   "pos": Vector3(4.5, 0.0, -4.5),     "radius": 3.0, "prompt": "Open Mission Table"},
-		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
-	]
+	var out: Array[Dictionary] = []
+	for s: Array in [
+		["sabacc", 3.4, "Play Corellian Sabacc (Sanctuary Lodge)"],
+		["vendor", 3.1, "Sanctuary Alloy & Parts Stall"],
+		["munitions_stall", 3.1, "Munitions & Grenade Quartermaster"],
+		["food_stall", 3.1, "Sanctuary Tea & Rations Stall"],
+		["shipyard_broker", 3.2, "Shipyard & Speeder Broker"],
+		["bounties", 3.0, "Bounty Guild Board"],
+		["wardrobe_plaza", 2.9, "Customize Appearance (Wardrobe Mirror)"],
+		["slicing_terminal", 3.0, "Open Slicing Console"],
+		["mission_table", 3.0, "Open Mission Table"],
+		["terminal", 3.6, "Open Shipyard Terminal"],
+	]:
+		out.append({"id": s[0], "pos": VireliaPlaces.CITY[s[0]], "radius": s[1], "prompt": s[2]})
+	for s: Array in VireliaPeople.STATIONS:
+		out.append({"id": s[0], "pos": s[1], "radius": s[2], "prompt": s[3], "model": s[4]})
+	return out
 
 
 static func build_virelia_world(parent: Node3D) -> Dictionary:
@@ -127,122 +84,19 @@ static func build_virelia_world(parent: Node3D) -> Dictionary:
 	root.name = "VireliaPeriodicTerrain"
 	parent.add_child(root)
 	var wrap_entries: Array[Dictionary] = []
-
-	# 1. Fast curved-world emerald sanctuary terrain shader (NO inverse(MODEL_MATRIX)!)
-	var t_sh := Shader.new()
-	t_sh.code = """
-shader_type spatial;
-varying vec3 v_wp;
-varying vec3 v_wn;
-float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-float vnoise(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); vec2 u=f*f*(3.0-2.0*f);
-	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),u.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0,1.0)),u.x),u.y); }
-void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	v_wp = wp;
-	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-void fragment() {
-	float n = vnoise(v_wp.xz * 0.05) * 0.6 + vnoise(v_wp.xz * 0.16) * 0.4;
-	vec3 col = COLOR.rgb * (0.86 + 0.24 * n);
-	ALBEDO = col;
-	ROUGHNESS = 0.90;
-	METALLIC = 0.02;
-}
-"""
-	var terr_mat := ShaderMaterial.new()
-	terr_mat.shader = t_sh
-
-	# 2. Precompute periodic terrain mesh chunks (16 chunks, shadow off)
-	var stride: int = GRID_N + 1
-	var step_sz: float = WORLD_SIZE / float(GRID_N)
-	var chunk_sz: float = WORLD_SIZE / float(CHUNKS_PER_AXIS)
-	var heights := PackedFloat32Array(); heights.resize(stride * stride)
-	for iz in stride:
-		var pz: float = -WRAP_HALF + float(iz) * step_sz
-		var roff: int = iz * stride
-		for ix in stride:
-			heights[roff + ix] = sample_height(-WRAP_HALF + float(ix) * step_sz, pz)
-
-	var normals := PackedVector3Array(); normals.resize(stride * stride)
-	var colors := PackedColorArray(); colors.resize(stride * stride)
-	for iz in stride:
-		var pz: float = -WRAP_HALF + float(iz) * step_sz
-		var zm: int = (iz - 1 + GRID_N) % GRID_N
-		var zp: int = (iz + 1) % GRID_N
-		var roff: int = iz * stride
-		for ix in stride:
-			var px: float = -WRAP_HALF + float(ix) * step_sz
-			var xm: int = (ix - 1 + GRID_N) % GRID_N
-			var xp: int = (ix + 1) % GRID_N
-			var n := Vector3(heights[roff + xm] - heights[roff + xp], step_sz * 2.0, heights[zm * stride + ix] - heights[zp * stride + ix]).normalized()
-			normals[roff + ix] = n
-			colors[roff + ix] = _biome_color(px, pz, heights[roff + ix], n)
-
-	for cz in CHUNKS_PER_AXIS:
-		for cx in CHUNKS_PER_AXIS:
-			var gx0: int = cx * QUADS_PER_CHUNK; var gz0: int = cz * QUADS_PER_CHUNK
-			var cx_mid: float = -WRAP_HALF + (float(cx) + 0.5) * chunk_sz
-			var cz_mid: float = -WRAP_HALF + (float(cz) + 0.5) * chunk_sz
-			var cn := Node3D.new()
-			cn.name = "VireliaChunk_%d_%d" % [cx, cz]
-			cn.position = Vector3(cx_mid, 0.0, cz_mid)
-			root.add_child(cn)
-
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			var faces := PackedVector3Array(); faces.resize(QUADS_PER_CHUNK * QUADS_PER_CHUNK * 6)
-			var fi: int = 0
-			for iz in QUADS_PER_CHUNK:
-				var giz: int = gz0 + iz
-				var lz0: float = -chunk_sz * 0.5 + float(iz) * step_sz; var lz1: float = lz0 + step_sz
-				var r0: int = giz * stride; var r1: int = (giz + 1) * stride
-				for ix in QUADS_PER_CHUNK:
-					var gix: int = gx0 + ix
-					var lx0: float = -chunk_sz * 0.5 + float(ix) * step_sz; var lx1: float = lx0 + step_sz
-					var i00: int = r0 + gix; var i10: int = r0 + gix + 1
-					var i01: int = r1 + gix; var i11: int = r1 + gix + 1
-					var p00 := Vector3(lx0, heights[i00], lz0); var p10 := Vector3(lx1, heights[i10], lz0)
-					var p01 := Vector3(lx0, heights[i01], lz1); var p11 := Vector3(lx1, heights[i11], lz1)
-					st.set_normal(normals[i00]); st.set_color(colors[i00]); st.add_vertex(p00)
-					st.set_normal(normals[i10]); st.set_color(colors[i10]); st.add_vertex(p10)
-					st.set_normal(normals[i01]); st.set_color(colors[i01]); st.add_vertex(p01)
-					st.set_normal(normals[i10]); st.set_color(colors[i10]); st.add_vertex(p10)
-					st.set_normal(normals[i11]); st.set_color(colors[i11]); st.add_vertex(p11)
-					st.set_normal(normals[i01]); st.set_color(colors[i01]); st.add_vertex(p01)
-					faces[fi] = p00; faces[fi + 1] = p10; faces[fi + 2] = p01
-					faces[fi + 3] = p10; faces[fi + 4] = p11; faces[fi + 5] = p01
-					fi += 6
-
-			var mi := MeshInstance3D.new()
-			mi.mesh = st.commit(); mi.material_override = terr_mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.extra_cull_margin = 0.0
-			cn.add_child(mi)
-
-			var sb := StaticBody3D.new(); sb.collision_layer = 1 << 0
-			var cs := CollisionShape3D.new()
-			var conc := ConcavePolygonShape3D.new(); conc.backface_collision = true; conc.set_faces(faces)
-			cs.shape = conc; sb.add_child(cs); cn.add_child(sb)
-			wrap_entries.append({"node": cn, "base_xz": Vector2(cx_mid, cz_mid)})
-
-	# 3. Animated turquoise sanctuary water shader material
-	var w_sh := load("res://assets/shaders/water_pool.gdshader") as Shader
-	var wmat: ShaderMaterial = null
-	if w_sh != null:
-		wmat = ShaderMaterial.new()
-		wmat.shader = w_sh
-
-	# 4. Sylvan Spire Sanctuary Hub (0,0)
-	var hub := _make_region(root, "Region_sylvan_spire", Vector2.ZERO, wrap_entries)
-	_build_sylvan_hub(hub, wmat)
-
-	# 5. Outer Living Towns & Landmarks (6 rich regions!)
-	_build_outer_regions(root, wrap_entries, wmat)
-
-	# 6. Wrappable Canopy Forest & Kyber Grove Cells (16 cells)
-	_build_nature_cells(root, wrap_entries)
-
+	await _build_land(root, wrap_entries)
+	var flora := (load(KIT_BASE + "virelia_flora.glb") as PackedScene).instantiate()
+	await _build_places(root, wrap_entries)
+	await _build_scatter(root, wrap_entries, flora)
+	await PlanetSurfaceBuilder.breathe()
+	root.add_child(VireliaField.new(flora, heights()))
+	flora.free()
+	var ores := KessaraOres.new()
+	ores.name = "Ores"
+	ores.spots = VireliaPlaces.ORE_SPOTS
+	ores.kinds = VireliaPlaces.ORES
+	root.add_child(ores)
+	ores.setup(wrap_entries)
 	return {
 		"regions": REGIONS,
 		"wrap_entries": wrap_entries,
@@ -253,21 +107,25 @@ void fragment() {
 
 
 static func _make_region(parent: Node3D, nm: String, base_xz: Vector2, wrap_entries: Array[Dictionary]) -> Node3D:
-	var r := Node3D.new(); r.name = nm; r.position = Vector3(base_xz.x, 0.0, base_xz.y)
+	var r := Node3D.new()
+	r.name = nm
+	r.position = Vector3(base_xz.x, 0.0, base_xz.y)
 	parent.add_child(r)
 	wrap_entries.append({"node": r, "base_xz": base_xz})
 	return r
 
 
 static func _place_glb(parent: Node3D, fn: String, pos: Vector3, yaw_deg: float = 0.0, scale_v: Vector3 = Vector3.ONE, collide: bool = true, cast_sh: bool = true) -> Node3D:
-	var path: String = KIT_BASE + fn
+	var path: String = fn if fn.begins_with("res://") else KIT_BASE + fn
 	if not ResourceLoader.exists(path):
 		return null
 	var ps := load(path) as PackedScene
 	if ps == null:
 		return null
 	var inst := ps.instantiate() as Node3D
-	inst.position = pos; inst.rotation_degrees = Vector3(0.0, yaw_deg, 0.0); inst.scale = scale_v
+	inst.position = pos
+	inst.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+	inst.scale = scale_v
 	parent.add_child(inst)
 	for node in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -284,12 +142,17 @@ static func _place_glb(parent: Node3D, fn: String, pos: Vector3, yaw_deg: float 
 	return inst
 
 
-static func _solid_box(parent: Node3D, sz: Vector3, pos: Vector3, col: Color, metal: float = 0.08, rough: float = 0.86, emit: float = 0.0) -> StaticBody3D:
-	var sb := StaticBody3D.new(); sb.position = pos; sb.collision_layer = 1 << 0
-	var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = sz
+static func _solid_box(parent: Node3D, sz: Vector3, pos: Vector3, col: Color, metal: float = 0.35, rough: float = 0.72, emit: float = 0.0) -> StaticBody3D:
+	var sb := StaticBody3D.new()
+	sb.position = pos
+	sb.collision_layer = 1 << 0
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new(); bx.size = sz
 	cs.shape = bx; sb.add_child(cs)
-	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = sz
-	var mat := StandardMaterial3D.new(); mat.albedo_color = col; mat.metallic = metal; mat.roughness = rough
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new(); bm.size = sz
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col; mat.metallic = metal; mat.roughness = rough
 	if emit > 0.0:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.emission_enabled = true; mat.emission = col; mat.emission_energy_multiplier = emit
@@ -306,290 +169,485 @@ static func _add_light(parent: Node3D, pos: Vector3, col: Color, energy: float, 
 	parent.add_child(l)
 
 
-static func _spawn_npc(parent: Node3D, pos: Vector3, role: FrontierNPC.Role, variant: String, nm: String, tint: Color, planet: String = "virelia", waypoints: Array[Vector3] = [], yaw_deg: float = 0.0) -> FrontierNPC:
+static func _spawn_npc(parent: Node3D, pos: Vector3, role: FrontierNPC.Role, variant: String, nm: String, tint: Color, planet: String = "virelia", waypoints: Array[Vector3] = [], yaw_deg: float = 0.0, is_imp: bool = false) -> FrontierNPC:
 	var npc := NPC_SCENE.instantiate() as FrontierNPC
-	npc.role = role; npc.visual_variant = variant; npc.display_name = nm
-	npc.planet_id = planet; npc.outfit_tint = tint
-	npc.position = pos; npc.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+	npc.role = role
+	npc.visual_variant = variant
+	npc.display_name = nm
+	npc.planet_id = planet
+	npc.is_imperial = is_imp
+	npc.outfit_tint = tint
+	npc.position = pos
+	npc.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	npc.patrol_offsets = waypoints
 	parent.add_child(npc)
 	return npc
 
 
-static func _build_sylvan_hub(hub: Node3D, wmat: ShaderMaterial) -> void:
-	# Carved mossy stone plaza walkway (framing central glowing turquoise ritual pool!)
-	_solid_box(hub, Vector3(36.0, 0.45, 22.0), Vector3(-2.0, -0.22, 9.0), Color(0.28, 0.36, 0.32), 0.05, 0.88)
-	_solid_box(hub, Vector3(14.0, 0.45, 18.0), Vector3(-13.0, -0.22, -6.0), Color(0.28, 0.36, 0.32), 0.05, 0.88)
-	_solid_box(hub, Vector3(14.0, 0.45, 18.0), Vector3(12.0, -0.22, -6.0), Color(0.28, 0.36, 0.32), 0.05, 0.88)
-	# Stepping stone causeway across the glowing sanctuary pool straight toward the Kyber Temple!
-	for sz in [-14.0, -10.5, -7.0, -3.5]:
-		_solid_box(hub, Vector3(4.2, 0.32, 2.2), Vector3(0.0, 0.0, sz), Color(0.36, 0.42, 0.38), 0.05, 0.85)
-	if wmat != null:
-		var pool := MeshInstance3D.new()
-		var pm := PlaneMesh.new(); pm.size = Vector2(20.0, 18.0); pm.subdivide_width = 12; pm.subdivide_depth = 12
-		pool.mesh = pm; pool.material_override = wmat; pool.position = Vector3(0.0, -0.18, -9.5)
-		pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		hub.add_child(pool)
+# Modelled land: 16 cells of ground, cliffs and water. The bed of the water is ground, a hero wades through.
+static func _build_land(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
+	var land := (load(KIT_BASE + "virelia_land.glb") as PackedScene).instantiate()
+	var water := (load(KIT_BASE + "virelia_water.glb") as PackedScene).instantiate()
+	var falls := (load(KIT_BASE + "virelia_falls.glb") as PackedScene).instantiate()
+	var landings: Array = (load(KIT_BASE + "virelia_falls.json") as JSON).data
+	var plugs: Array = (load(KIT_BASE + "virelia_plugs.json") as JSON).data
+	var plug := CylinderShape3D.new()
+	plug.radius = 0.55
+	plug.height = 2.2
+	var cell: float = WORLD_SIZE / float(CELLS)
+	for cz in CELLS:
+		for cx in CELLS:
+			var chunk := _make_region(root, "VireliaChunk_%d_%d" % [cx, cz], Vector2((cx + 0.5) * cell - WRAP_HALF, (cz + 0.5) * cell - WRAP_HALF), wrap_entries)
+			for kind: String in {"Ground": "ground", "Cliff": "rock", "Water": "water", "Fall": "fall"}:
+				var mi := ({"Fall": falls, "Water": water}.get(kind, land) as Node).get_node_or_null("%s_%d_%d" % [kind, cx, cz]) as MeshInstance3D
+				if mi == null:
+					continue
+				mi.get_parent().remove_child(mi)
+				mi.owner = null
+				mi.material_override = VireliaLook.material({"Ground": "ground", "Cliff": "rock", "Water": "water", "Fall": "fall"}[kind])
+				if kind != "Cliff":
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				chunk.add_child(mi)
+				if kind in ["Water", "Fall"]:
+					continue
+				var body := StaticBody3D.new()
+				body.name = kind + "Body"
+				body.collision_mask = 0
+				var shape := mi.mesh.create_trimesh_shape()
+				shape.backface_collision = true
+				var cs := CollisionShape3D.new()
+				cs.shape = shape
+				body.add_child(cs)
+				chunk.add_child(body)
+				await PlanetSurfaceBuilder.breathe()
+			for l: Array in landings:
+				if int((l[0] + WRAP_HALF) / cell) == cx and int((l[2] + WRAP_HALF) / cell) == cz:
+					_spray(chunk, Vector3(l[0], l[1], l[2]) - chunk.position, Vector3(l[3], 0.0, l[4]), l[5], l[6])
+			var body := StaticBody3D.new()  # invisible plugs in gaps between stones that a hero could drop into but not leave
+			body.name = "GapPlugs"
+			body.collision_mask = 0
+			for g: Array in plugs:
+				if int((g[0] + WRAP_HALF) / cell) == cx and int((g[2] + WRAP_HALF) / cell) == cz:
+					var cs := CollisionShape3D.new()
+					cs.shape = plug
+					cs.position = Vector3(g[0], g[1] + plug.height * 0.5, g[2]) - chunk.position
+					body.add_child(cs)
+			chunk.add_child(body)
+	land.free()
+	water.free()
+	falls.free()
 
-	# Elevated stepped mossy stone Kyber Temple Terrace (North center!)
-	_solid_box(hub, Vector3(26.0, 1.2, 16.0), Vector3(0.0, 0.6, -26.5), Color(0.26, 0.34, 0.30), 0.04, 0.88)
-	_solid_box(hub, Vector3(18.0, 1.0, 11.0), Vector3(0.0, 1.7, -28.0), Color(0.30, 0.38, 0.34), 0.04, 0.86)
-	# Broad welcoming stone steps up to terrace
-	_solid_box(hub, Vector3(6.8, 0.4, 2.4), Vector3(0.0, 0.2, -17.6), Color(0.32, 0.39, 0.35), 0.04, 0.86)
-	_solid_box(hub, Vector3(6.8, 0.4, 2.4), Vector3(0.0, 0.6, -19.2), Color(0.32, 0.39, 0.35), 0.04, 0.86)
-	_solid_box(hub, Vector3(6.8, 0.4, 2.4), Vector3(0.0, 1.0, -20.8), Color(0.32, 0.39, 0.35), 0.04, 0.86)
-	_solid_box(hub, Vector3(6.8, 0.4, 2.2), Vector3(0.0, 1.6, -22.8), Color(0.34, 0.42, 0.36), 0.04, 0.86)
 
-	# 1. Monolithic Carved Stone Kyber Temple Archway + Twin Glowing Kyber Spires + Force Shrine!
-	_place_glb(hub, "virelia_temple_arch.glb", Vector3(0.0, 1.2, -21.5), 0.0, Vector3.ONE, true, true)
-	_place_glb(hub, "virelia_kyber_spire.glb", Vector3(-9.5, 1.2, -26.5), 24.0, Vector3.ONE, true, false)
-	_place_glb(hub, "virelia_kyber_spire.glb", Vector3(9.5, 1.2, -26.5), -32.0, Vector3.ONE, true, false)
+# Where a fall lands: drops that jump, white puffs, and mist that drifts away. half: half its width, drop: its height.
+static func _spray(parent: Node3D, pos: Vector3, away: Vector3, half: float, drop: float) -> void:
+	var force := clampf(sqrt(drop) / 2.0, 0.55, 1.6)
+	# amount per metre of width, life, size, colour, speed, gravity, spread, growth
+	for k: Array in [
+		["Drops", 16.0, 0.9, 0.11, Color(0.90, 1.0, 0.98, 0.95), 3.4, -9.0, 42.0, 1.0],
+		["Puffs", 9.0, 0.9, 1.15, Color(0.80, 0.97, 0.91, 0.62), 2.4, -2.2, 60.0, 1.7],
+		["Mist", 3.5, 3.6, 3.4, Color(0.66, 0.90, 0.83, 0.24), 0.9, 0.10, 75.0, 2.4],
+	]:
+		if k[0] == "Mist" and drop < 2.0:
+			continue
+		var p := GPUParticles3D.new()
+		p.name = "Fall" + k[0]
+		p.position = pos + away * (0.25 + drop * 0.11) + Vector3.UP * (0.15 if k[0] != "Mist" else 0.7)
+		p.rotation.y = atan2(-away.z, away.x)
+		p.amount = maxi(6, int(k[1] * half * 2.0 * force))
+		p.lifetime = k[2]
+		p.preprocess = k[2]
+		p.visibility_range_end = 130.0
+		p.visibility_aabb = AABB(Vector3(-5.0, -2.0, -half - 5.0), Vector3(14.0, 10.0, half * 2.0 + 10.0))
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var pm := ParticleProcessMaterial.new()
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		pm.emission_box_extents = Vector3(0.35, 0.05, half)
+		pm.direction = Vector3(0.45, 1.0, 0.0)
+		pm.spread = k[6 + 1]
+		pm.initial_velocity_min = k[5] * 0.45 * force
+		pm.initial_velocity_max = k[5] * force
+		pm.gravity = Vector3(0.0, k[6], 0.0)
+		pm.angle_min = -180.0
+		pm.angle_max = 180.0
+		pm.scale_min = 0.6
+		pm.scale_max = 1.25
+		var grow := CurveTexture.new()
+		grow.curve = Curve.new()
+		grow.curve.max_value = k[8]
+		grow.curve.add_point(Vector2(0.0, 0.5))
+		grow.curve.add_point(Vector2(1.0, k[8]))
+		pm.scale_curve = grow
+		var fade := GradientTexture1D.new()
+		fade.gradient = Gradient.new()
+		fade.gradient.offsets = PackedFloat32Array([0.0, 0.18, 1.0])
+		fade.gradient.colors = PackedColorArray([Color(1, 1, 1, 0), Color.WHITE, Color(1, 1, 1, 0)])
+		pm.color_ramp = fade
+		p.process_material = pm
+		var m := _dot_material(k[4])
+		m.vertex_color_use_as_albedo = true
+		m.proximity_fade_enabled = k[0] != "Drops"
+		m.proximity_fade_distance = 0.9
+		m.render_priority = 2
+		var qm := QuadMesh.new()
+		qm.size = Vector2.ONE * k[3] * (force if k[0] == "Mist" else 1.0)
+		qm.material = m
+		p.draw_pass_1 = qm
+		parent.add_child(p)
+
+
+# Trees and the bigger things of the open land, at the spots chosen by tools/blender_scripts/virelia/build_scatter.py.
+# Every patch of 90 m draws each model once; trees change one by one between near and far (virelia_leaf.gdshader).
+static func _build_scatter(root: Node3D, wrap_entries: Array[Dictionary], flora: Node) -> void:
+	var data: Dictionary = (load(KIT_BASE + "virelia_bits.json") as JSON).data
+	var bits: Node = (load(KIT_BASE + "virelia_bits.glb") as PackedScene).instantiate() if ResourceLoader.exists(KIT_BASE + "virelia_bits.glb") else Node.new()
+	var side: int = CELLS * PATCHES
+	var patch: float = WORLD_SIZE / float(side)
+	var pieces: Array[Node3D] = []
+	for i in CELLS * CELLS:
+		var c := Vector2(i % CELLS + 0.5, i / CELLS + 0.5) * (WORLD_SIZE / float(CELLS)) - Vector2(WRAP_HALF, WRAP_HALF)
+		pieces.append(_make_region(root, "NatureCell_%d_%d" % [i % CELLS, i / CELLS], c, wrap_entries))
+	var patches: Dictionary = {}  # index -> node
+	var all: Dictionary = data["spots"]  # kind -> x, z, yaw, scale, ...
+	var own: Dictionary = {}  # height of the plants that belong to a place, where it is not the ground
+	for p: Array in (load(KIT_BASE + "virelia_plants.json") as JSON).data:
+		if not all.has(p[0]):
+			all[p[0]] = []
+		if p[5] > -900.0:
+			own[p[0] + str(all[p[0]].size())] = p[5]
+		(all[p[0]] as Array).append_array(p.slice(1, 5))
+	var casters: Dictionary = {}  # kind -> thinner crown for the shadow map
+	for kind: String in all:
+		await PlanetSurfaceBuilder.breathe()
+		var spots: Array = all[kind]
+		var models: Array[MeshInstance3D] = []
+		for from: Node in [flora, bits]:
+			for n in from.get_children():
+				if String(n.name).get_slice("__", 0) in [kind, kind + "_near", kind + "_far"] and n is MeshInstance3D:
+					models.append(n as MeshInstance3D)
+		if models.is_empty():
+			continue
+		var shapes: Dictionary = {}  # scale -> collision shape
+		var xforms: Dictionary = {}
+		for i in range(0, spots.size(), 4):
+			var x: float = spots[i]
+			var z: float = spots[i + 1]
+			var size: float = spots[i + 3]
+			var px: int = clampi(int((x + WRAP_HALF) / patch), 0, side - 1)
+			var pz: int = clampi(int((z + WRAP_HALF) / patch), 0, side - 1)
+			var k: int = pz * side + px
+			if not patches.has(k):
+				var holder := Node3D.new()
+				holder.name = "Patch_%d" % k
+				var piece := pieces[(pz / PATCHES) * CELLS + px / PATCHES]
+				holder.position = Vector3((px + 0.5) * patch - WRAP_HALF, 0.0, (pz + 0.5) * patch - WRAP_HALF) - piece.position
+				piece.add_child(holder)
+				patches[k] = holder
+			var turn := Basis(Vector3.UP, float(spots[i + 2]))
+			var at := Vector3(x, own.get(kind + str(i), sample_height(x, z)), z) - (patches[k] as Node3D).position - ((patches[k] as Node3D).get_parent() as Node3D).position
+			if not xforms.has(k):
+				xforms[k] = [] as Array[Transform3D]
+			(xforms[k] as Array[Transform3D]).append(Transform3D(turn.scaled(Vector3.ONE * size), at))
+			if not shapes.has(size):
+				shapes[size] = _solid_shape(kind, models, size)
+			if shapes[size] == null:
+				continue
+			var body := (patches[k] as Node3D).get_node_or_null("CanopyTreesCol") as StaticBody3D
+			if body == null:
+				body = StaticBody3D.new()
+				body.name = "CanopyTreesCol"
+				body.collision_mask = 0
+				(patches[k] as Node3D).add_child(body)
+			var cs := CollisionShape3D.new()
+			cs.shape = shapes[size]
+			cs.transform = Transform3D(turn, at + (Vector3.UP * (shapes[size] as CylinderShape3D).height * 0.5 if shapes[size] is CylinderShape3D else Vector3.ZERO))
+			body.add_child(cs)
+		for k: int in xforms:
+			for model in models:
+				var part := String(model.name).get_slice("__", 0)
+				var mat := String(model.name).get_slice("__", 1)
+				KessaraTerrainBuilder._add_mm(patches[k], String(model.name), model.mesh, xforms[k])
+				var mm := (patches[k] as Node3D).get_child(-1) as MultiMeshInstance3D
+				if part.ends_with("_near"):
+					mm.material_override = VireliaLook.material(mat + "_near")
+					mm.visibility_range_end = VireliaLook.NEAR_TREES + patch * 0.75
+				elif part.ends_with("_far"):
+					mm.material_override = VireliaLook.material("leaf_far")
+					mm.visibility_range_begin = maxf(0.0, VireliaLook.NEAR_TREES - patch * 0.75)
+					mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					if not casters.has(kind):
+						casters[kind] = _crown_shadow(model.mesh)
+					KessaraTerrainBuilder._add_mm(patches[k], kind + "_shadow", casters[kind], xforms[k])
+					mm = (patches[k] as Node3D).get_child(-1) as MultiMeshInstance3D
+					mm.material_override = VireliaLook.material("crown_shadow")
+					mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+					mm.visibility_range_end = 170.0
+				else:
+					mm.material_override = VireliaLook.material(mat)
+					mm.visibility_range_end = 260.0
+					if mat in ["bark", "stone", "rock"]:
+						mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	bits.free()
+
+
+## Solid ragged pieces in place of every second leaf card of a far crown: the shadow map needs no texture for them
+static func _crown_shadow(mesh: Mesh) -> ArrayMesh:
+	var a := mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var out := PackedVector3Array()
+	for q in range(0, ix.size() - 5, 12):  # two triangles are one card
+		var own: Dictionary = {}
+		for i in ix.slice(q, q + 6):
+			own[v[i]] = true
+		var c: Array = own.keys()
+		if c.size() != 4:
+			continue
+		var mid: Vector3 = (c[0] + c[1] + c[2] + c[3]) / 4.0
+		var x: Vector3 = c[1] - c[0]
+		var y: Vector3 = c[2] - c[0]
+		if absf(x.dot(y)) > 0.3 * x.length() * y.length():  # c[2] was the far corner
+			y = c[3] - c[0]
+		var rim := PackedVector3Array()
+		for k in 9:
+			var w := TAU * k / 9.0 + q
+			rim.append(mid + (x * cos(w) + y * sin(w)) * (0.54 if (k + q / 12) % 2 == 0 else 0.33))
+		for k in 9:
+			out.append_array([mid, rim[k], rim[(k + 1) % 9]])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = out
+	var made := ArrayMesh.new()
+	made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return made
+
+
+# All modelled places with their walls and lamps, the speeder stops and the people
+static func _build_places(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
+	var models := (load(KIT_BASE + "virelia_places.glb") as PackedScene).instantiate()
+	var at: Dictionary = {}
+	for id: String in PLACES:
+		at[id] = _make_region(root, "Region_" + id, PLACES[id], wrap_entries)
+		KessaraScenery.mark(at[id], id, models)
+		VireliaLook.paint(at[id])
+		at[id].add_child(VireliaInsides.new())
+		await PlanetSurfaceBuilder.breathe()
+	models.free()
+	for s: Array in VireliaPlaces.SPEEDER_STOPS:
+		var reg := _make_region(root, "SpeederStop_" + String(s[0]).to_snake_case(), s[2], wrap_entries)
+		var plate := Node3D.new()
+		plate.position.y = sample_height(s[2].x, s[2].y) + 0.12
+		reg.add_child(plate)
+		KessaraScenery.mark(plate, "speeder_stop")
+		VireliaLook.paint(plate)
+		await PlanetSurfaceBuilder.breathe()
+	_build_sylvan_hub(at["sylvan_spire"])
+	await _build_people(at)
+	for id: String in ["sylvan_spire", "mistwood_village", "emerald_outpost"]:
+		DailyLife.start(id, at[id])
+
+
+# People, consoles, the workbench, shrine and light of Sylvan Spire; the city itself is part of virelia_places.glb
+static func _build_sylvan_hub(hub: Node3D) -> void:
+	for spec: Array in [["terminal", -90.0], ["slicing_terminal", 180.0]]:
+		var body := _solid_box(hub, Vector3(1.1, 1.85, 0.75), VireliaPlaces.CITY[spec[0]] + Vector3(0.0, 0.92, 0.0), Color.WHITE)
+		body.name = "Station_" + String(spec[0])
+		body.rotation_degrees.y = spec[1]
+		KessaraScenery.console(body)
+		(body.get_node("Landmark_console") as Node3D).position.y = -0.92
+	TownStations.booths(hub, VireliaPlaces.BOOTHS)
+	TownStations.mirror(hub, Vector3(-24.5, 0.0, 6.0), 80.0)
+	TownStations.mission_table(hub, "virelia", VireliaPlaces.CITY["mission_table"], 0.0, Color(0.92, 1.0, 0.86))
+	for b: Array in [[VireliaPlaces.CITY["workbench"], 60.0, ""], [VireliaPeople.WORKBENCH, 16.0, "lantern_workshop"]]:
+		var bench := (load("res://scenes/building/fabrication_workbench.tscn") as PackedScene).instantiate() as Node3D
+		bench.name = "FabricationWorkbench"
+		bench.set("managed_by_world", true)  # mos_vespera.gd opens the studio for it
+		bench.position = b[0]
+		bench.rotation_degrees.y = b[1]
+		if b[2] != "":
+			bench.set_meta("room", b[2])  # VireliaInsides shows it with its room
+		hub.add_child(bench)
 	var shrine := ForceShrine.new()
 	shrine.shrine_name = "Virelia Kyber Temple"
 	shrine.planet_id = "virelia"
-	shrine.position = Vector3(0.0, 2.22, -28.0)
+	shrine.position = VireliaPlaces.CITY["shrine"] + Vector3(0.0, 0.02, 0.0)
 	hub.add_child(shrine)
+	_add_light(hub, Vector3(0.0, 2.2, 2.0), Color(0.36, 1.0, 0.86), 2.6, 22.0)  # the pool shines
+	_add_light(hub, Vector3(0.0, 9.0, -21.0), Color(0.40, 0.96, 0.86), 2.4, 24.0)
+	_spores(hub, Vector3(0.0, 5.0, -4.0), Vector3(34.0, 5.0, 30.0), 70)
 
-	# 2. Towering Ancient Gnarled Canopy Trees framing the sanctuary silhouette!
-	for tr in [
-		[Vector3(-22.0, -0.4, -22.0), 18.0, Vector3(1.15, 1.15, 1.15)],
-		[Vector3(22.0, -0.4, -20.0), -42.0, Vector3(1.22, 1.20, 1.22)],
-		[Vector3(-14.0, -0.4, -36.0), 75.0, Vector3(1.30, 1.35, 1.30)],
-		[Vector3(16.0, -0.4, -36.0), -110.0, Vector3(1.25, 1.28, 1.25)],
-		[Vector3(-26.0, -0.4, 14.0), 140.0, Vector3(1.05, 1.05, 1.05)],
+	_talker(hub, Vector3(-9.6, 5.1, -17.6), 30.0, "scout", "Sanctuary Keeper", "Keeper of Sylvan Spire", Color(0.18, 0.48, 0.52, 0.66), [
+		"Poachers cut into the outer groves chasing raw Kyber veins.",
+		"Drive them away from the groves, then meditate before the temple to steady the Force. Your people are safe with us as long as nobody finds the way.",
+	]).mission_hook_id = "q_virelia_sanctuary"
+	# Sellers stand behind their own stalls: stall, its yaw, look, name, title, colour, words
+	for p: Array in [
+		[Vector2(-15.0, 19.5), -155.0, "merchant", "Kyber Artisan", "Sanctuary Crystalwright", Color(0.16, 0.56, 0.48, 0.68), ["Listen closely near the ritual pool. Kyber resonates strongest in quiet mist.", "Bring shards back to a Fabrication Workbench if you seek a truer emitter focus."]],
+		[Vector2(-8.0, 23.5), -165.0, "merchant", "Herbalist", "Grove Herbalist", Color(0.24, 0.62, 0.38, 0.64), ["Warm emerald tea keeps the mist from your joints during long shrine vigils.", "Stop by the rations counter whenever your pack runs dry."]],
+		[Vector2(0.5, 26.0), 180.0, "scout", "Quartermaster Bren", "Ranger Quartermaster", Color(0.34, 0.40, 0.26, 0.66), ["The rangers buy their charges here. I ask one thing: nothing explosive inside the wall."]],
+		[Vector2(-19.5, 25.5), -150.0, "merchant", "Basket Weaver", "Sylvan Spire", Color(0.52, 0.44, 0.26, 0.62), ["Reed from the river, roots from the grove. This one carried a sleeping child through half the forest."]],
+		[Vector2(-12.0, 30.0), -165.0, "scout", "Mushroom Seller", "Sylvan Spire", Color(0.30, 0.44, 0.50, 0.62), ["The blue ones glow, the brown ones taste. Mix them up and you glow for a week."]],
+		[Vector2(-3.5, 32.5), 180.0, "merchant", "Lantern Maker", "Sylvan Spire", Color(0.62, 0.52, 0.22, 0.62), ["One lantern on the wall burns for every traveller who came home. I hang a new one tonight."]],
+		[Vector2(7.0, 31.0), 170.0, "merchant", "River Fisher", "Sylvan Spire", Color(0.26, 0.46, 0.56, 0.62), ["Sweet water, slow fish, and nobody shooting. I could get used to being old here."]],
+		[Vector2(-26.0, 21.0), -140.0, "scout", "Seed Trader", "Sylvan Spire", Color(0.40, 0.54, 0.24, 0.64), ["The terraces in the east take half of my seed. The birds take the other half."]],
 	]:
-		_place_glb(hub, "virelia_canopy_tree.glb", tr[0], tr[1], tr[2], true, true)
-
-	# 3. Enterable Curved Timber Sanctuary Lodge (West plaza, facing East!)
-	_place_glb(hub, "virelia_sanctuary_lodge.glb", Vector3(-16.5, 0.0, 2.0), 90.0, Vector3.ONE, true, true)
-	# 4. Artisan Market Stalls + Carved Stone Pagoda Lanterns
-	_place_glb(hub, "virelia_market_stall.glb", Vector3(-9.2, 0.0, 1.5), 90.0, Vector3.ONE, true, false)
-	_place_glb(hub, "virelia_market_stall.glb", Vector3(-9.2, 0.0, -4.5), 90.0, Vector3.ONE, true, false)
-	for lp in [Vector3(-5.2, 0.0, -1.8), Vector3(5.2, 0.0, -1.8), Vector3(-5.2, 0.0, -16.8), Vector3(5.2, 0.0, -16.8), Vector3(15.5, 0.0, 3.0), Vector3(-11.5, 0.0, 11.5)]:
-		_place_glb(hub, "virelia_stone_lantern.glb", lp, 0.0, Vector3.ONE, true, false)
-
-	# 5. Ancient Moss-Carved Stone Landing Pad (East promontory, 26, 0, 10.5)
-	_solid_box(hub, Vector3(24.0, 0.55, 24.0), Vector3(26.0, -0.22, 10.5), Color(0.28, 0.36, 0.34), 0.16, 0.80)
-	_solid_box(hub, Vector3(14.0, 0.5, 10.0), Vector3(12.0, -0.22, 10.5), Color(0.26, 0.34, 0.31), 0.12, 0.84)
-	_solid_box(hub, Vector3(0.45, 0.25, 22.0), Vector3(37.4, 0.12, 10.5), Color(0.28, 0.92, 1.0), 0.0, 0.3, 2.2)
-	_solid_box(hub, Vector3(22.0, 0.25, 0.45), Vector3(26.0, 0.12, -1.0), Color(0.28, 0.92, 1.0), 0.0, 0.3, 2.2)
-	# Shipyard Terminal, Wardrobe Mirror & Bounty Board
-	_solid_box(hub, Vector3(1.1, 1.75, 0.7), Vector3(16.5, 0.88, 10.5), Color(0.26, 0.34, 0.32), 0.2, 0.75)
-	_solid_box(hub, Vector3(0.76, 0.46, 0.08), Vector3(16.0, 1.28, 10.5), Color(0.32, 0.92, 1.0), 0.0, 0.2, 2.8)
-	_solid_box(hub, Vector3(1.4, 2.2, 0.65), Vector3(-7.2, 1.1, 12.2), Color(0.26, 0.28, 0.24), 0.2, 0.7)
-	_solid_box(hub, Vector3(1.0, 1.4, 0.08), Vector3(-7.2, 1.2, 11.84), Color(0.36, 0.90, 0.92), 0.0, 0.2, 1.6)
-	_solid_box(hub, Vector3(1.8, 2.1, 0.35), Vector3(-9.5, 1.05, -9.2), Color(0.24, 0.26, 0.22), 0.2, 0.8)
-	_solid_box(hub, Vector3(1.4, 1.0, 0.08), Vector3(-9.5, 1.25, -9.0), Color(0.38, 0.92, 0.84), 0.0, 0.2, 2.0)
-	# Holonet Slicing Console
-	_solid_box(hub, Vector3(0.95, 1.55, 0.62), Vector3(7.4, 0.78, 3.6), Color(0.14, 0.20, 0.19), 0.62, 0.46)
-	_solid_box(hub, Vector3(0.72, 0.42, 0.08), Vector3(7.4, 1.18, 3.94), Color(0.32, 0.94, 0.62), 0.0, 0.2, 2.6)
-	# Mission Table (clear of Slicing Console)
-	_solid_box(hub, Vector3(2.2, 0.88, 1.3), Vector3(4.5, 0.44, -4.5), Color(0.24, 0.28, 0.24), 0.22, 0.78)
-	_solid_box(hub, Vector3(1.85, 0.06, 0.98), Vector3(4.5, 0.91, -4.5), Color(0.88, 0.84, 0.64), 0.05, 0.60, 0.35)
-
-	# 6. Resources & Luminous Sanctuary Spores
-	for info in [
-		[Vector3(-18.5, 0.0, -8.5), "kyber"],
-		[Vector3(11.5, 0.0, -8.5), "circuits"],
-		[Vector3(14.5, 0.0, 18.5), "kyber"],
+		var seller: Vector2 = p[0] + Vector2(0.0, -0.75).rotated(-deg_to_rad(p[1]))
+		_talker(hub, Vector3(seller.x, 0.1, seller.y), p[1], p[2], p[3], p[4], p[5], p[6])
+	# Survivors of the Meridian Star, hidden here since the crash
+	for p: Array in [
+		[Vector3(-22.0, 0.1, 2.2), 60.0, "merchant", "Mira Tan", Color(0.56, 0.40, 0.42, 0.64), ["You were in the last pod! We saw it go, and then we saw nothing for days.", "Dace Ro brought us here in the belly of his freighter. Forty of us, and he complained the whole way."]],
+		[Vector3(22.6, 0.1, 7.0), -120.0, "scout", "Old Joss", Color(0.42, 0.42, 0.50, 0.64), ["I was a cook on the Meridian Star. Now I cook for a temple. The kitchen shakes less."]],
+		[Vector3(9.6, 0.1, 19.2), 200.0, "merchant", "Lio Farren", Color(0.60, 0.50, 0.30, 0.62), ["Every evening I count us, as I did aboard. Some names still don't answer.", "If you ever hear of Pell, the engineer, come and tell me first."]],
+		[Vector3(-33.0, 0.1, 9.4), 140.0, "scout", "Tessa Quill", Color(0.34, 0.52, 0.54, 0.62), ["The children have stopped waking up at night. The forest does that. It hums."]],
 	]:
-		var rn := ResourceNode.new(); rn.resource_type = info[1]; rn.position = info[0]; hub.add_child(rn)
+		_talker(hub, p[0], p[1], p[2], p[3], "Survivor of the Meridian Star", p[4], p[5])
+	const WALK := FrontierNPC.Role.CITIZEN_PATROL
+	const NONE := Color(0, 0, 0, 0)
+	_spawn_npc(hub, Vector3(2.0, 0.1, 17.0), WALK, "scout", "Temple Pilgrim", Color(0.72, 0.86, 0.78, 0.65), "virelia", [Vector3(-8.0, 0.0, -2.0), Vector3(12.0, 0.0, -1.0), Vector3(14.0, 0.0, 2.0)])
+	_spawn_npc(hub, Vector3(-18.6, 0.1, 10.0), WALK, "merchant", "Lantern Attendant", Color(0.24, 0.50, 0.44, 0.62), "virelia", [Vector3(0.0, 0.0, 0.0), Vector3(-1.0, 0.0, -9.0), Vector3(-6.0, 0.0, -12.0)])
+	_spawn_npc(hub, Vector3(19.0, 0.1, 13.0), WALK, "scout", "Spire Ranger", Color(0.30, 0.44, 0.26, 0.66), "virelia", [Vector3(0.0, 0.0, 0.0), Vector3(12.0, 0.0, -3.0), Vector3(16.0, 0.0, 3.0)])
+	_spawn_npc(hub, Vector3(18.4, 0.1, 5.2), FrontierNPC.Role.ASTROMECH_DROID, "", "R4-V3 Grove Droid", NONE, "virelia", [Vector3(3.0, 0.0, 0.0), Vector3(1.0, 0.0, 6.0)])
+	_spawn_npc(hub, Vector3(-19.6, 0.1, 15.0), FrontierNPC.Role.GONK_DROID, "", "GNK-9 Sanctuary Unit", NONE, "virelia", [Vector3(-2.5, 0.0, -2.0), Vector3(1.0, 0.0, 1.0)])
 
-	_add_light(hub, Vector3(0.0, 5.2, -26.0), Color(0.32, 0.92, 1.0), 3.4, 38.0)
-	_add_light(hub, Vector3(-13.5, 3.2, 2.0), Color(0.88, 0.92, 0.68), 2.4, 18.0)
 
-	var spores := GPUParticles3D.new()
-	spores.name = "VireliaSpores"
-	spores.position = Vector3(0.0, 3.0, -10.0)
-	spores.amount = 64
-	spores.lifetime = 6.5
-	spores.visibility_aabb = AABB(Vector3(-34, -4, -34), Vector3(68, 20, 68))
+## The people outside the city. x and z from the centre of the place; a height is given where they stand on something built.
+static func _build_people(at: Dictionary) -> void:
+	const WALK := FrontierNPC.Role.CITIZEN_PATROL
+	const FOE := FrontierNPC.Role.RAIDER_ENEMY
+	const NONE := Color(0, 0, 0, 0)
+	const GROUND := -999.0
+	var spot := func(place: String, x: float, z: float, y: float) -> Vector3:
+		return Vector3(x, (sample_height(PLACES[place].x + x, PLACES[place].y + z) if y == GROUND else y) + 0.12, z)
+	# place, x, z, height, yaw, look, name, title, colour, words
+	for p: Array in [
+		["mistwood_village", 24.6, -10.4, 16.2, 0.0, "merchant", "Woodwright", "Mistwood", Color(0.32, 0.52, 0.36, 0.65), ["We never cut a living tree. The old ones drop what they can spare, and it is always enough."]],
+		["mistwood_village", 11.4, -13.0, 16.2, 200.0, "merchant", "Herbalist", "Mistwood", Color(0.26, 0.62, 0.48, 0.64), ["Moss for burns, bark for fever, and tea for people who fell off a bridge."]],
+		["mistwood_village", 9.5, 1.5, 16.2, 30.0, "scout", "Rope Walker", "Mistwood", Color(0.52, 0.42, 0.28, 0.64), ["Don't look down, look at the next tree. That is the whole secret."]],
+		["mistwood_village", 13.5, 37.0, GROUND, -110.0, "scout", "Garden Elder", "Mistwood", Color(0.46, 0.50, 0.30, 0.64), ["The roots of these trees meet under your feet. When one is hurt, all of them know by nightfall."]],
+		["mistwood_village", -34.0, 36.5, 12.6, 40.0, "merchant", "Dov Marrin", "Survivor of the Meridian Star", Color(0.50, 0.38, 0.40, 0.64), ["I asked for a room without a view of the sky. They gave me one inside a tree.", "Not everyone from the Star made it here. Keep looking, will you?"]],
+		["emerald_outpost", 21.6, 22.0, 7.5, 40.0, "merchant", "Terrace Trader", "Emerald Terraces", Color(0.22, 0.62, 0.52, 0.66), ["Everything grows here, even the prices."]],
+		["emerald_outpost", 10.9, 28.6, 7.5, 18.0, "merchant", "Relic Broker", "Emerald Terraces", Color(0.20, 0.54, 0.44, 0.66), ["Whatever comes out of the Sunken Vault comes over this table first. Usually wet."]],
+		["emerald_outpost", 2.5, 9.0, 13.0, 30.0, "scout", "Outpost Guide", "Ranger Lodge", Color(0.54, 0.72, 0.60, 0.64), ["From the tower you see the observatory in the south and the great fall in the west. On a clear day. We had one, once."]],
+		["emerald_outpost", 73.0, 66.0, GROUND, -60.0, "merchant", "Ferry Hand", "Emerald Quay", Color(0.30, 0.44, 0.54, 0.64), ["Boats don't break down, boats don't need fuel cells, boats don't get shot down. Think about it."]],
+		["crystal_lagoon", 4.5, 40.0, GROUND, 180.0, "scout", "Crystal Listener", "Mirror Lagoon", Color(0.62, 0.80, 0.76, 0.64), ["Put your hand on the big one and be quiet. If it warms up, somebody is thinking of you."]],
+		["starlight_ridge", 13.0, 18.5, 35.0, 200.0, "scout", "Star Reader", "Starlight Observatory", Color(0.44, 0.46, 0.62, 0.66), ["The ring in the floor shows the sky of four thousand years ago. Two of those stars are gone now.", "The old ones meant the light as a signpost. Nobody remembers for whom."]],
+		["elder_ruins", -5.0, 6.5, 24.0, 150.0, "scout", "Stone Reader", "Elder Monoliths", Color(0.56, 0.54, 0.42, 0.64), ["Nine stones, nine teachers. The tenth place is empty on purpose."]],
+	]:
+		_talker(at[p[0]], spot.call(p[0], p[1], p[2], p[3]), p[4], p[5], p[6], p[7], p[8], p[9])
+	# place, x, z, height, role, look, name, colour, way
+	for p: Array in [
+		["mistwood_village", 6.0, 16.0, GROUND, WALK, "scout", "Mistwood Ranger", Color(0.20, 0.58, 0.42, 0.65), [Vector3(-3.0, 0.0, 2.0), Vector3(4.0, 0.0, -2.0)]],
+		["mistwood_village", 8.0, 28.0, GROUND, WALK, "scout", "Canopy Pilgrim", Color(0.68, 0.84, 0.72, 0.65), [Vector3(-3.0, 0.0, -5.0), Vector3(2.0, 0.0, 3.0)]],
+		["mistwood_village", -3.0, 27.0, GROUND, FrontierNPC.Role.ASTROMECH_DROID, "", "R4-M2 Canopy Droid", NONE, [Vector3(4.0, 0.0, 1.0)]],
+		["emerald_outpost", 17.0, 31.0, 7.5, WALK, "scout", "Sanctuary Scout", Color(0.62, 0.80, 0.70, 0.65), [Vector3(-4.0, 0.0, 2.0), Vector3(3.0, 0.0, -3.0)]],
+		["emerald_outpost", 6.0, 32.0, 7.5, WALK, "merchant", "Harvester", Color(0.50, 0.48, 0.28, 0.65), [Vector3(-4.0, 0.0, 0.5), Vector3(8.0, 0.0, 1.0)]],
+		["emerald_outpost", 24.0, 28.0, 7.5, FrontierNPC.Role.GONK_DROID, "", "GNK-8 Terrace Core", NONE, [Vector3(-2.5, 0.0, 1.0)]],
+		["sunken_vault", 1.0, 57.5, GROUND, FOE, "poacher", "Kyber Poacher", NONE, []],
+		["sunken_vault", 13.0, 57.0, GROUND, FOE, "poacher", "Kyber Poacher", NONE, []],
+		["sunken_vault", -22.0, 57.0, GROUND, FOE, "poacher", "Relic Poacher", NONE, []],
+		["sunken_vault", 14.2, -37.0, -6.3, FOE, "poacher", "Vault Breaker", NONE, []],
+	]:
+		var way: Array[Vector3] = []
+		way.assign(p[8])
+		_spawn_npc(at[p[0]], spot.call(p[0], p[1], p[2], p[3]), p[4], p[5], p[6], p[7], "virelia", way)
+	_add_light(at["crystal_lagoon"], Vector3(0.0, 4.0, 0.0), Color(0.36, 1.0, 0.88), 2.6, 44.0)
+	_add_light(at["sunken_vault"], Vector3(0.0, -12.0, 4.0), Color(0.30, 0.95, 0.80), 3.0, 40.0)
+	_add_light(at["vista"], Vector3(8.0, 9.0, -2.0), Color(0.40, 1.0, 0.84), 2.6, 28.0)
+	_spores(at["crystal_lagoon"], Vector3(0.0, 4.0, 0.0), Vector3(34.0, 4.0, 34.0), 60)
+	_spores(at["mistwood_village"], Vector3(0.0, 15.0, 0.0), Vector3(40.0, 8.0, 40.0), 60)
+	_spores(at["vista"], Vector3(0.0, 8.0, 0.0), Vector3(26.0, 6.0, 26.0), 60)
+	# Mist in the depths: place, position, size, strength
+	for m: Array in [
+		["vista", Vector3(0.0, -4.0, 26.0), Vector2(64.0, 20.0), 0.45], ["vista", Vector3(0.0, -4.0, -26.0), Vector2(64.0, 20.0), 0.45],
+		["vista", Vector3(27.0, -4.0, 0.0), Vector2(20.0, 20.0), 0.45],
+		["sunken_vault", Vector3(0.0, -9.5, 24.0), Vector2(54.0, 9.0), 0.20], ["sunken_vault", Vector3(0.0, -8.5, -26.0), Vector2(50.0, 9.0), 0.16],
+		["crystal_lagoon", Vector3(0.0, 2.6, -18.0), Vector2(56.0, 6.0), 0.30], ["crystal_lagoon", Vector3(0.0, 2.6, 4.0), Vector2(60.0, 5.0), 0.20],
+		["elder_ruins", Vector3(4.0, 17.0, 52.0), Vector2(110.0, 12.0), 0.35], ["starlight_ridge", Vector3(-46.0, 20.0, -34.0), Vector2(90.0, 18.0), 0.35],
+	]:
+		var sheet := KessaraLook.mist(m[2], m[3])
+		(sheet.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("color", VireliaLook.FOG_COLOR)
+		sheet.position = m[1]
+		if m[1].x > 20.0:
+			sheet.rotation_degrees.y = 90.0
+		(at[m[0]] as Node3D).add_child(sheet)
+
+
+static func _talker(parent: Node3D, pos: Vector3, yaw: float, look: String, nm: String, title: String, tint: Color, words: Array) -> FrontierNPC:
+	var npc := _spawn_npc(parent, pos, FrontierNPC.Role.CANTINA_PATRON, look, nm, tint, "virelia", [], yaw)
+	npc.can_talk = true
+	npc.npc_role_title = title
+	npc.dialogue_lines = PackedStringArray(words)
+	return npc
+
+
+# Soft round spot that faces the camera
+static func _dot_material(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.albedo_color = color
+	var spot := GradientTexture2D.new()
+	spot.gradient = Gradient.new()
+	spot.gradient.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0)])
+	spot.fill = GradientTexture2D.FILL_RADIAL
+	spot.fill_from = Vector2(0.5, 0.5)
+	spot.fill_to = Vector2(0.5, 0.0)
+	spot.width = 32
+	spot.height = 32
+	m.albedo_texture = spot
+	return m
+
+
+# Glowing seeds that drift between the trees
+static func _spores(parent: Node3D, pos: Vector3, reach: Vector3, amount: int) -> void:
+	var p := GPUParticles3D.new()
+	p.name = "VireliaSpores"
+	p.position = pos
+	p.amount = amount
+	p.lifetime = 9.0
+	p.preprocess = 9.0
+	p.visibility_aabb = AABB(-reach * 1.2, reach * 2.4)
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(28.0, 6.0, 26.0)
-	pm.gravity = Vector3(0.15, 0.35, 0.12)
-	pm.initial_velocity_min = 0.2; pm.initial_velocity_max = 0.65
-	pm.color = Color(0.36, 0.96, 1.0, 0.85)
-	spores.process_material = pm
-	var qm := QuadMesh.new(); qm.size = Vector2(0.14, 0.14)
-	var smat := StandardMaterial3D.new()
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	smat.albedo_color = Color(0.38, 0.96, 1.0)
-	qm.material = smat; spores.draw_pass_1 = qm
-	hub.add_child(spores)
-
-	# 7. Living Sylvan Spire Pilgrims, Artisans, Scouts & Droids! (Safe outfit tints, zero rig edits!)
-	var v_art := _spawn_npc(hub, Vector3(-7.6, 0.1, 1.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Kyber Artisan", Color(0.16, 0.56, 0.48, 0.68), "virelia", [], 90.0)
-	v_art.can_talk = true
-	v_art.npc_role_title = "Sanctuary Crystalwright"
-	v_art.dialogue_lines = PackedStringArray([
-		"Listen closely near the ritual pool — Kyber resonates strongest in quiet mist.",
-		"Bring shards back to a Fabrication Workbench if you seek a truer emitter focus.",
-	])
-	var v_hrb := _spawn_npc(hub, Vector3(-7.6, 0.1, -4.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Herbalist", Color(0.24, 0.62, 0.38, 0.64), "virelia", [], 90.0)
-	v_hrb.can_talk = true
-	v_hrb.npc_role_title = "Grove Herbalist"
-	v_hrb.dialogue_lines = PackedStringArray([
-		"Warm emerald tea keeps the mist from your joints during long shrine vigils.",
-		"Stop by the rations counter whenever your pack runs dry.",
-	])
-	var v_keep := _spawn_npc(hub, Vector3(-16.0, 0.45, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Sanctuary Keeper", Color(0.18, 0.48, 0.52, 0.66), "virelia", [], 90.0)
-	v_keep.can_talk = true
-	v_keep.npc_role_title = "Keeper of Sylvan Spire"
-	v_keep.mission_hook_id = "q_virelia_sanctuary"
-	v_keep.dialogue_lines = PackedStringArray([
-		"Poachers cut into the outer groves chasing raw Kyber veins.",
-		"Drive them away from the shrine and meditate beneath the twin spires to steady the Force.",
-	])
-	_spawn_npc(hub, Vector3(0.5, 0.1, 4.5), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Temple Pilgrim", Color(0.72, 0.86, 0.78, 0.65), "virelia", [Vector3(-4.0, 0.0, 0.0), Vector3(4.5, 0.0, 2.0), Vector3(0.0, 0.0, -3.5)])
-	_spawn_npc(hub, Vector3(-2.4, 0.1, -2.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Lantern Attendant", Color(0.24, 0.50, 0.44, 0.62), "virelia", [Vector3(0.0, 0.0, 0.0), Vector3(3.8, 0.0, 3.2), Vector3(-2.0, 0.0, 5.5)])
-	_spawn_npc(hub, Vector3(3.4, 0.1, 5.2), FrontierNPC.Role.ASTROMECH_DROID, "", "R4-V3 Grove Droid", Color(0, 0, 0, 0), "virelia", [Vector3(4.0, 0.0, 0.0), Vector3(-2.5, 0.0, 3.0)])
-	_spawn_npc(hub, Vector3(-2.8, 0.1, 5.0), FrontierNPC.Role.GONK_DROID, "", "GNK-9 Sanctuary Unit", Color(0, 0, 0, 0), "virelia", [Vector3(-2.5, 0.0, -2.0), Vector3(2.0, 0.0, 2.0)])
-	_spawn_npc(hub, Vector3(-4.5, 0.1, -34.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Kyber Poacher", Color(0.32, 0.38, 0.28, 0.65), "virelia")
+	pm.emission_box_extents = reach
+	pm.gravity = Vector3(0.03, 0.05, 0.02)
+	pm.initial_velocity_min = 0.1
+	pm.initial_velocity_max = 0.5
+	pm.spread = 180.0
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.4
+	pm.scale_min = 0.5
+	pm.scale_max = 1.3
+	p.process_material = pm
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.10, 0.10)
+	var m := _dot_material(Color(0.45, 1.0, 0.80, 0.9))
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	qm.material = m
+	p.draw_pass_1 = qm
+	parent.add_child(p)
 
 
-static func _build_outer_regions(root: Node3D, wrap_entries: Array[Dictionary], wmat: ShaderMaterial) -> void:
-	# 1. Mistwood Canopy Village (-290, -250) — lush secondary canopy town w/ Vehicle Spawner!
-	var mv_xz: Vector2 = REGIONS["mistwood_village"]["pos"]
-	var mv_y: float = sample_height(mv_xz.x, mv_xz.y)
-	var mv := _make_region(root, "Region_mistwood_village", mv_xz, wrap_entries)
-	_solid_box(mv, Vector3(34.0, 0.6, 30.0), Vector3(0.0, mv_y - 0.25, 0.0), Color(0.24, 0.34, 0.28), 0.05, 0.88)
-	_place_glb(mv, "virelia_temple_arch.glb", Vector3(0.0, mv_y, 12.5), 0.0, Vector3(0.75, 0.72, 0.75), true, false)
-	_place_glb(mv, "virelia_sanctuary_lodge.glb", Vector3(-7.5, mv_y, -6.5), 25.0, Vector3(0.95, 0.95, 0.95), true, false)
-	_place_glb(mv, "virelia_sanctuary_lodge.glb", Vector3(9.5, mv_y, -6.5), -110.0, Vector3(0.76, 0.74, 0.76), true, false)
-	_place_glb(mv, "virelia_market_stall.glb", Vector3(5.5, mv_y, 2.0), -150.0, Vector3.ONE, true, false)
-	_place_glb(mv, "virelia_market_stall.glb", Vector3(-4.0, mv_y, 6.2), 20.0, Vector3.ONE, true, false)
-	for tr in [[Vector3(-15.5, mv_y - 0.5, -12.0), 25.0, 1.15], [Vector3(15.0, mv_y - 0.5, -11.0), -65.0, 1.10], [Vector3(-17.0, mv_y - 0.5, 4.0), 90.0, 1.0], [Vector3(17.5, mv_y - 0.5, 6.0), -140.0, 1.05], [Vector3(0.0, mv_y - 0.5, -18.5), 40.0, 1.25]]:
-		_place_glb(mv, "virelia_canopy_tree.glb", tr[0], tr[1], Vector3.ONE * float(tr[2]), true, false)
-	for ky in [Vector3(-13.0, mv_y, -2.5), Vector3(13.5, mv_y, -2.0), Vector3(-11.0, mv_y, 11.0), Vector3(11.0, mv_y, 11.0)]:
-		_place_glb(mv, "virelia_kyber_spire.glb", ky, 15.0, Vector3(0.45, 0.45, 0.45), true, false)
-	for lp in [Vector3(-6.0, mv_y, 11.5), Vector3(6.0, mv_y, 11.5), Vector3(-5.0, mv_y, -2.0), Vector3(5.0, mv_y, -2.0)]:
-		_place_glb(mv, "virelia_stone_lantern.glb", lp, 0.0, Vector3.ONE, true, false)
-	_spawn_npc(mv, Vector3(1.5, mv_y + 0.1, 1.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Mistwood Ranger", Color(0.20, 0.58, 0.42, 0.65), "virelia", [Vector3(-3.0, 0.0, 2.0), Vector3(4.0, 0.0, -2.0)])
-	_spawn_npc(mv, Vector3(4.2, mv_y + 0.1, 2.2), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Woodwright", Color(0.32, 0.52, 0.36, 0.65), "virelia", [], -150.0)
-	_spawn_npc(mv, Vector3(-3.0, mv_y + 0.1, 5.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Herbalist", Color(0.26, 0.62, 0.48, 0.64), "virelia", [], 20.0)
-	_spawn_npc(mv, Vector3(-3.8, mv_y + 0.1, -1.8), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Canopy Pilgrim", Color(0.68, 0.84, 0.72, 0.65), "virelia", [Vector3(2.8, 0.0, 1.0), Vector3(-2.0, 0.0, 3.0)])
-	_spawn_npc(mv, Vector3(-1.0, mv_y + 0.1, 8.5), FrontierNPC.Role.ASTROMECH_DROID, "", "R4-M2 Canopy Droid", Color(0, 0, 0, 0), "virelia", [Vector3(3.0, 0.0, 0.0)])
-	var mv_rn := ResourceNode.new(); mv_rn.resource_type = "kyber"; mv_rn.position = Vector3(12.5, mv_y, 7.5); mv.add_child(mv_rn)
-	_add_light(mv, Vector3(0.0, mv_y + 5.0, -2.0), Color(0.34, 0.90, 0.94), 3.0, 26.0)
-
-	# 2. Emerald Terraces Outpost (390, 90) — stepped trading town w/ Vehicle Spawner!
-	var et_xz: Vector2 = REGIONS["emerald_outpost"]["pos"]
-	var et_y: float = sample_height(et_xz.x, et_xz.y)
-	var et := _make_region(root, "Region_emerald_outpost", et_xz, wrap_entries)
-	_solid_box(et, Vector3(34.0, 0.6, 30.0), Vector3(0.0, et_y - 0.25, 0.0), Color(0.26, 0.36, 0.30), 0.08, 0.88)
-	_place_glb(et, "virelia_temple_arch.glb", Vector3(0.0, et_y, 12.5), 0.0, Vector3(0.72, 0.70, 0.72), true, false)
-	_place_glb(et, "virelia_sanctuary_lodge.glb", Vector3(7.5, et_y, -6.5), -25.0, Vector3(0.92, 0.92, 0.92), true, false)
-	_place_glb(et, "virelia_sanctuary_lodge.glb", Vector3(-9.5, et_y, -6.5), 110.0, Vector3(0.74, 0.72, 0.74), true, false)
-	_place_glb(et, "virelia_market_stall.glb", Vector3(-5.5, et_y, 2.5), 90.0, Vector3.ONE, true, false)
-	_place_glb(et, "virelia_market_stall.glb", Vector3(4.5, et_y, 6.2), -25.0, Vector3.ONE, true, false)
-	for tr in [[Vector3(-15.5, et_y - 0.5, -12.0), 40.0, 1.1], [Vector3(15.5, et_y - 0.5, -11.0), -50.0, 1.15], [Vector3(0.0, et_y - 0.5, -18.5), 15.0, 1.2]]:
-		_place_glb(et, "virelia_canopy_tree.glb", tr[0], tr[1], Vector3.ONE * float(tr[2]), true, false)
-	for ky in [Vector3(12.5, et_y, 5.5), Vector3(-12.5, et_y, 5.5), Vector3(-12.0, et_y, -2.5)]:
-		_place_glb(et, "virelia_kyber_spire.glb", ky, 18.0, Vector3(0.5, 0.5, 0.5), true, false)
-	for lp in [Vector3(-6.0, et_y, 11.5), Vector3(6.0, et_y, 11.5), Vector3(-5.0, et_y, -2.0), Vector3(5.0, et_y, -2.0)]:
-		_place_glb(et, "virelia_stone_lantern.glb", lp, 0.0, Vector3.ONE, true, false)
-	_spawn_npc(et, Vector3(0.0, et_y + 0.1, 2.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Terrace Trader", Color(0.22, 0.62, 0.52, 0.66), "virelia", [Vector3(-4.0, 0.0, 0.0), Vector3(4.0, 0.0, 3.0)])
-	_spawn_npc(et, Vector3(-4.2, et_y + 0.1, 2.5), FrontierNPC.Role.CANTINA_PATRON, "scout", "Outpost Guide", Color(0.54, 0.72, 0.60, 0.64), "virelia", [], 90.0)
-	_spawn_npc(et, Vector3(3.5, et_y + 0.1, 5.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Relic Broker", Color(0.20, 0.54, 0.44, 0.66), "virelia", [], -25.0)
-	_spawn_npc(et, Vector3(1.5, et_y + 0.1, -2.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Sanctuary Scout", Color(0.62, 0.80, 0.70, 0.65), "virelia", [Vector3(-2.5, 0.0, 2.0), Vector3(2.5, 0.0, -1.5)])
-	_spawn_npc(et, Vector3(-2.0, et_y + 0.1, 8.0), FrontierNPC.Role.GONK_DROID, "", "GNK-8 Terrace Core", Color(0, 0, 0, 0), "virelia", [Vector3(2.5, 0.0, 0.0)])
-	_add_light(et, Vector3(0.0, et_y + 5.0, -1.0), Color(0.32, 0.88, 0.96), 2.8, 26.0)
-
-	# 3. Kyber Mirror Lagoon (280, -260)
-	var lg_xz: Vector2 = REGIONS["crystal_lagoon"]["pos"]
-	var lg := _make_region(root, "Region_crystal_lagoon", lg_xz, wrap_entries)
-	if wmat != null:
-		var lake := MeshInstance3D.new()
-		var pm := PlaneMesh.new(); pm.size = Vector2(62.0, 62.0); pm.subdivide_width = 16; pm.subdivide_depth = 16
-		lake.mesh = pm; lake.material_override = wmat; lake.position = Vector3(0.0, WATER_LEVEL_Y, 0.0)
-		lake.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		lg.add_child(lake)
-	for a in 5:
-		var ang: float = a * TAU / 5.0
-		_place_glb(lg, "virelia_kyber_spire.glb", Vector3(cos(ang)*24.0, -0.8, sin(ang)*24.0), rad_to_deg(ang), Vector3(1.15, 1.35, 1.15), true, false)
-
-	# 4. High Elder Monoliths (-30, -480)
-	var er_xz: Vector2 = REGIONS["elder_ruins"]["pos"]
-	var er_y: float = sample_height(er_xz.x, er_xz.y)
-	var er := _make_region(root, "Region_elder_ruins", er_xz, wrap_entries)
-	for az in [-8.0, 6.0]:
-		_place_glb(er, "virelia_temple_arch.glb", Vector3(0.0, er_y, az), 0.0, Vector3(1.1, 1.1, 1.1), true, false)
-
-	# 5. Sunken Temple Vault (-350, 330) & Starlight Observatory (270, 370)
-	var sv_xz: Vector2 = REGIONS["sunken_vault"]["pos"]
-	var sv_y: float = sample_height(sv_xz.x, sv_xz.y)
-	var sv := _make_region(root, "Region_sunken_vault", sv_xz, wrap_entries)
-	_place_glb(sv, "virelia_temple_arch.glb", Vector3(0.0, sv_y, -4.0), 45.0, Vector3.ONE, true, false)
-	_spawn_npc(sv, Vector3(2.0, sv_y + 0.2, 2.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Kyber Poacher", Color(0.32, 0.36, 0.28, 0.65), "virelia")
-	var sv_rn := ResourceNode.new(); sv_rn.resource_type = "circuits"; sv_rn.position = Vector3(-5.0, sv_y, 4.0); sv.add_child(sv_rn)
-
-	var sr_xz: Vector2 = REGIONS["starlight_ridge"]["pos"]
-	var sr_y: float = sample_height(sr_xz.x, sr_xz.y)
-	var sr := _make_region(root, "Region_starlight_ridge", sr_xz, wrap_entries)
-	_place_glb(sr, "virelia_kyber_spire.glb", Vector3(0.0, sr_y, 0.0), 0.0, Vector3(1.3, 1.5, 1.3), true, false)
-	for lx in [-6.0, 6.0]:
-		_place_glb(sr, "virelia_stone_lantern.glb", Vector3(lx, sr_y, 6.0), 0.0, Vector3.ONE, true, false)
-
-
-static func _build_nature_cells(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
-	var ps := load(KIT_BASE + "virelia_canopy_tree.glb") as PackedScene
-	if ps == null:
-		return
-	var tmp := ps.instantiate() as Node3D
-	var found := tmp.find_children("*", "MeshInstance3D", true, false)
-	var src_mesh: Mesh = (found[0] as MeshInstance3D).mesh if not found.is_empty() else null
-	tmp.queue_free()
-	if src_mesh == null:
-		return
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 6402
-	var cell_sz: float = WORLD_SIZE / float(NATURE_CELLS_PER_AXIS)
-	for cz in NATURE_CELLS_PER_AXIS:
-		for cx in NATURE_CELLS_PER_AXIS:
-			var mid_x: float = -WRAP_HALF + (float(cx) + 0.5) * cell_sz
-			var mid_z: float = -WRAP_HALF + (float(cz) + 0.5) * cell_sz
-			var cell := _make_region(root, "VireliaNature_%d_%d" % [cx, cz], Vector2(mid_x, mid_z), wrap_entries)
-			var xfs: Array[Transform3D] = []
-			for _k in 9:
-				var lx: float = rng.randf_range(-cell_sz * 0.45, cell_sz * 0.45)
-				var lz: float = rng.randf_range(-cell_sz * 0.45, cell_sz * 0.45)
-				var wx: float = mid_x + lx; var wz: float = mid_z + lz
-				var skip := false
-				for rid in REGIONS.keys():
-					var rp: Vector2 = REGIONS[rid]["pos"]
-					if Vector2(wx, wz).distance_to(rp) < float(REGIONS[rid]["flat_r"]) + 24.0:
-						skip = true; break
-				if skip or sample_height(wx, wz) < -1.0:
-					continue
-				var sc: float = rng.randf_range(0.82, 1.45)
-				xfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc, sc * rng.randf_range(0.92, 1.35), sc)), Vector3(lx, sample_height(wx, wz) - 0.6, lz)))
-			if not xfs.is_empty():
-				var mm := MultiMesh.new()
-				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = src_mesh; mm.instance_count = xfs.size()
-				for i in xfs.size():
-					mm.set_instance_transform(i, xfs[i])
-				var mmi := MultiMeshInstance3D.new()
-				mmi.multimesh = mm
-				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mmi.extra_cull_margin = 0.0
-				cell.add_child(mmi)
-				var col_body := StaticBody3D.new()
-				col_body.name = "CanopyTreesCol"
-				col_body.collision_layer = 1 << 0
-				col_body.collision_mask = 0
-				cell.add_child(col_body)
-				for i in xfs.size():
-					var xf: Transform3D = xfs[i]
-					var sx: float = xf.basis.x.length()
-					var sy: float = xf.basis.y.length()
-					var cs := CollisionShape3D.new()
-					var cy := CylinderShape3D.new()
-					cy.radius = 0.95 * sx
-					cy.height = 10.0 * sy
-					cs.shape = cy
-					cs.position = xf.origin + Vector3(0.0, 5.0 * sy, 0.0)
-					col_body.add_child(cs)
+## What a hero bumps into: trunk and roots of the giants and big things as modelled, a cylinder for groups of mushrooms.
+static func _solid_shape(kind: String, models: Array[MeshInstance3D], size: float) -> Shape3D:
+	if kind in ["shrub", "crop", "reeds", "potfern", "potbells"]:
+		return null
+	if kind == "shrooms":
+		var c := CylinderShape3D.new()
+		c.radius = 0.35 * size
+		c.height = 2.4 * size
+		return c
+	var tris := PackedVector3Array()
+	for m in models:
+		if String(m.name).get_slice("__", 1) in ["bark", "stone", "rock", "crystal", "wood"]:
+			var f := m.mesh.get_faces()
+			for i in range(0, f.size(), 3):
+				if minf(f[i].y, minf(f[i + 1].y, f[i + 2].y)) < 7.0:
+					for q in 3:
+						tris.append(f[i + q] * size)
+	if tris.is_empty():
+		return null
+	var s := ConcavePolygonShape3D.new()
+	s.set_faces(tris)
+	s.backface_collision = true
+	return s

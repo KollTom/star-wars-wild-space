@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d3cwt0w5rvb71"
-path="res://.godot/imported/npc_raider_T_RaiderCloth.png-dd4e4cb96d81f27f33879c071e1e1701.ctex"
+path.s3tc="res://.godot/imported/npc_raider_T_RaiderCloth.png-dd4e4cb96d81f27f33879c071e1e1701.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "07563fddf4817c901448da79b78164be"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/characters/npc_raider_T_RaiderCloth.png"
-dest_files=["res://.godot/imported/npc_raider_T_RaiderCloth.png-dd4e4cb96d81f27f33879c071e1e1701.ctex"]
+dest_files=["res://.godot/imported/npc_raider_T_RaiderCloth.png-dd4e4cb96d81f27f33879c071e1e1701.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

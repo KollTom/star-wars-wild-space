@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://mkswjlnpxocm"
+path="res://.godot/imported/virelia_height.exr-eac140201b786c8eeb718b2af3b067cb.image"
+
+[deps]
+
+source_file="res://assets/models/worlds/virelia/virelia_height.exr"
+dest_files=["res://.godot/imported/virelia_height.exr-eac140201b786c8eeb718b2af3b067cb.image"]
+
+[params]
+

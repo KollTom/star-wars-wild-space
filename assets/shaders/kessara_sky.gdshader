@@ -21,8 +21,16 @@ void sky() {
 		COLOR = mix(amb * energy_multiplier, vec3(0.012, 0.016, 0.030), space_fade);
 	} else {
 		float u = atan(dir.x, -dir.z) / (2.0 * PI) + 0.5;
-		float v = acos(clamp(dir.y, -1.0, 1.0)) / PI;
-		vec3 pano = texture(panorama_tex, vec2(u, v)).rgb * energy_multiplier;
+		// Never past the top row: the picture repeats, so its bottom would show there as a dot.
+		float v = clamp(acos(clamp(dir.y, -1.0, 1.0)) / PI, 0.002, 0.998);
+		// Fixed detail level: u jumps from 1 to 0 at the join, which would pick the blurriest one there.
+		vec3 pano = textureLod(panorama_tex, vec2(u, v), 0.0).rgb;
+		// Straight up the picture pinches to a point: fade to its average colour there.
+		vec3 top = vec3(0.0);
+		for (int i = 0; i < 8; i++) {
+			top += textureLod(panorama_tex, vec2(float(i) / 8.0, 0.06), 5.0).rgb * 0.125;
+		}
+		pano = mix(pano, top, smoothstep(0.90, 0.99, dir.y)) * energy_multiplier;
 		// Smooth atmospheric horizon fade for curved planet edges (-0.25 .. +0.06)
 		float below_mask = smoothstep(0.05, -0.22, dir.y);
 		float deep_mask = smoothstep(-0.08, -0.55, dir.y);

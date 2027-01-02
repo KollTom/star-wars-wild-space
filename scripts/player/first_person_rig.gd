@@ -18,14 +18,19 @@ const SABER_PLUNGE_ROT := Vector3(-48.0, 2.0, -4.0)
 const BLASTER_REST_POS := Vector3(0.24, -0.20, -0.44)
 const BLASTER_REST_ROT := Vector3(2.0, 0.0, 0.0)
 const BLASTER_ADS_POS := Vector3(0.0, -0.145, -0.38)
+# The machine gun is carried lower, and the left hand always holds its fore grip
+const HEAVY_REST_POS := Vector3(0.25, -0.27, -0.40)
+const HEAVY_ADS_POS := Vector3(0.0, -0.205, -0.36)
 
 var saber: Lightsaber
 var blaster_node: Node3D
 var custom_weapon_node: MeshInstance3D
 var modular_weapon_root: Node3D
 var _saber_hand: Node3D
+var _blaster_hands: Node3D  # follows the blaster, but stays visible when a custom blaster replaces it
 var _blaster_hand_r: Node3D
 var _blaster_hand_l: Node3D
+var _fore_grip_hand: Node3D  # only with a gun that has a "ForeGrip"
 var _grenade_1p: Node3D
 var _grenade_hand_r: Node3D
 var _fp_glove_mat: StandardMaterial3D
@@ -69,14 +74,14 @@ func _ready() -> void:
 	saber.set_visual_layer(2)  # Layer 2 = First-Person camera only!
 
 	# Stylized right gloved hand + forearm sleeve gripping the Lightsaber hilt cleanly
-	_saber_hand = _build_gloved_hand(false)
+	_saber_hand = _build_gloved_hand("HandGrip")
 	_saber_hand.name = "SaberRightHand1P"
 	# Saber local +Y points up toward blade tip; wrap palm tightly flush around grip at y = 0.0
-	_saber_hand.position = Vector3(0.008, -0.008, 0.012)
+	_saber_hand.position = Vector3(0.0, -0.008, 0.0)
 	_saber_hand.rotation_degrees = Vector3(8.0, -6.0, -4.0)
 	saber.add_child(_saber_hand)
 
-	var blaster_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
+	var blaster_scene := load("res://assets/models/weapons/blaster_dl44.glb") as PackedScene
 	if blaster_scene != null:
 		blaster_node = blaster_scene.instantiate() as Node3D
 		blaster_node.position = BLASTER_REST_POS
@@ -84,20 +89,23 @@ func _ready() -> void:
 		add_child(blaster_node)
 		for node in blaster_node.find_children("*", "VisualInstance3D", true, false):
 			(node as VisualInstance3D).layers = 2
-		# blaster_frontier.glb barrel already points along local -Z (forward in Godot!)
-		_blaster_hand_r = _build_gloved_hand(false)
+		# The barrel already points along local -Z (forward in Godot!)
+		_blaster_hands = Node3D.new()
+		_blaster_hands.name = "BlasterHands1P"
+		_blaster_hands.transform = blaster_node.transform
+		add_child(_blaster_hands)
+		_blaster_hand_r = _build_gloved_hand("HandPistol")
 		_blaster_hand_r.name = "BlasterRightHand1P"
-		_blaster_hand_r.position = Vector3(0.008, -0.068, 0.015)
-		_blaster_hand_r.rotation_degrees = Vector3(12.0, 0.0, 0.0)
-		blaster_node.add_child(_blaster_hand_r)
+		_blaster_hand_r.position = Vector3(0.0, -0.052, 0.046)
+		_blaster_hand_r.rotation_degrees = Vector3(-14.0, 0.0, 0.0)
+		_blaster_hands.add_child(_blaster_hand_r)
 
-		_blaster_hand_l = _build_gloved_hand(true)
+		_blaster_hand_l = _build_gloved_hand("HandBrace")
 		_blaster_hand_l.name = "BlasterLeftBraceHand1P"
-		_blaster_hand_l.position = Vector3(-0.014, -0.056, -0.105)
-		_blaster_hand_l.rotation_degrees = Vector3(-18.0, -8.0, 18.0)
-		_blaster_hand_l.scale = Vector3(0.86, 0.86, 0.86)
+		_blaster_hand_l.position = Vector3(0.0, -0.066, 0.046)
+		_blaster_hand_l.rotation_degrees = Vector3(-14.0, -24.0, 0.0)
 		_blaster_hand_l.visible = false
-		blaster_node.add_child(_blaster_hand_l)
+		_blaster_hands.add_child(_blaster_hand_l)
 	_grenade_1p = Node3D.new()
 	_grenade_1p.name = "Grenade1P"
 	_grenade_1p.position = Vector3(0.24, -0.22, -0.40)
@@ -117,95 +125,46 @@ func _ready() -> void:
 	var glmat := StandardMaterial3D.new(); glmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; glmat.albedo_color = Color(1.0, 0.44, 0.16)
 	glm.material = glmat; gled.mesh = glm; gled.position = Vector3(0.0, 0.066, 0.0); gled.layers = 2
 	_grenade_1p.add_child(gled)
-	_grenade_hand_r = _build_gloved_hand(false)
+	_grenade_hand_r = _build_gloved_hand("HandBall")
 	_grenade_hand_r.name = "GrenadeRightHand1P"
-	_grenade_hand_r.position = Vector3(0.02, -0.058, 0.018)
-	_grenade_hand_r.rotation_degrees = Vector3(14.0, -10.0, 0.0)
+	_grenade_hand_r.position = Vector3(0.0, -0.012, 0.0)
+	_grenade_hand_r.rotation_degrees = Vector3(8.0, -10.0, 0.0)
 	_grenade_1p.add_child(_grenade_hand_r)
 	add_child(_grenade_1p)
 	set_weapon_mode(0)
 
 
-func _build_gloved_hand(is_left: bool) -> Node3D:
-	# Smooth sculpted Clone Wars gloved hand + cuff + tapered forearm sleeve (CapsuleMesh/CylinderMesh).
-	# Local frame: +Y = up/toward blade, -Z = forward/toward target, +Z = back toward shoulder.
-	# Right hand medial (thumb) side = -X; Left hand medial (thumb) side = +X.
-	var root := Node3D.new()
-	var sgn: float = 1.0 if is_left else -1.0
-
+func _build_gloved_hand(pose: String) -> Node3D:
+	# Built by tools/blender_scripts/build_hands.py. Poses: HandGrip, HandPistol, HandBrace (left), HandBall.
+	# Local frame: the held thing stands along +Y through the origin, -Z = forward, +Z = back toward shoulder.
 	if _fp_glove_mat == null:
-		_fp_glove_mat = StandardMaterial3D.new()
-		_fp_glove_mat.albedo_color = Color(0.20, 0.14, 0.10)
-		_fp_glove_mat.roughness = 0.90
-		_fp_glove_mat.metallic = 0.04
-	if _fp_cuff_mat == null:
-		_fp_cuff_mat = StandardMaterial3D.new()
-		_fp_cuff_mat.albedo_color = Color(0.32, 0.22, 0.14)
-		_fp_cuff_mat.roughness = 0.88
-	if _fp_sleeve_mat == null:
-		_fp_sleeve_mat = StandardMaterial3D.new()
-		_fp_sleeve_mat.albedo_color = Color(0.46, 0.34, 0.24)
-		_fp_sleeve_mat.roughness = 0.94
-	var glove_mat: StandardMaterial3D = _fp_glove_mat
-	var cuff_mat: StandardMaterial3D = _fp_cuff_mat
-	var sleeve_mat: StandardMaterial3D = _fp_sleeve_mat
-	var knuckle_mat := StandardMaterial3D.new()
-	knuckle_mat.albedo_color = Color(0.28, 0.25, 0.22)
-	knuckle_mat.metallic = 0.18
-	knuckle_mat.roughness = 0.78
-
-	# Rounded palm core hugging the outer heel of the grip
-	_hcap(root, 0.030, 0.088, Vector3(-sgn * 0.022, 0.0, 0.010), Vector3(0.0, 0.0, 0.0), glove_mat)
-	# Subtle leather knuckle strap
-	_hpart(root, Vector3(0.010, 0.068, 0.038), Vector3(-sgn * 0.038, 0.004, -0.006), Vector3.ZERO, knuckle_mat)
-
-	# 4 smoothly rounded curled fingers wrapping cleanly around front (-Z) of grip
-	for i in 4:
-		var fy: float = 0.028 - float(i) * 0.020
-		_hcap(root, 0.010, 0.056, Vector3(-sgn * 0.006, fy, -0.022), Vector3(90.0, sgn * 16.0, 0.0), glove_mat)
-		_hcap(root, 0.009, 0.038, Vector3(sgn * 0.016, fy, -0.036), Vector3(0.0, 0.0, 90.0), glove_mat)
-
-	# Anatomically curved thumb on the MEDIAL side wrapping upward along hilt/grip
-	_hcap(root, 0.011, 0.050, Vector3(sgn * 0.022, 0.034, 0.004), Vector3(-20.0, 0.0, -sgn * 18.0), glove_mat)
-	_hcap(root, 0.0095, 0.034, Vector3(sgn * 0.012, 0.060, -0.008), Vector3(-32.0, 0.0, -sgn * 34.0), glove_mat)
-
-	# Tapered rounded wrist cuff + fabric forearm sleeve receding cleanly off screen corner
-	_hcyl(root, 0.036, 0.044, 0.095, Vector3(-sgn * 0.028, -0.036, 0.082), Vector3(68.0, 0.0, -sgn * 10.0), cuff_mat)
-	_hcyl(root, 0.043, 0.054, 0.34, Vector3(-sgn * 0.058, -0.105, 0.258), Vector3(66.0, 0.0, -sgn * 14.0), sleeve_mat)
+		_fp_glove_mat = _hand_material(Color(0.20, 0.14, 0.10), 0.78, "leather_worn")
+		_fp_cuff_mat = _hand_material(Color(0.32, 0.22, 0.14), 0.82, "leather_worn")
+		_fp_sleeve_mat = _hand_material(Color(0.46, 0.34, 0.24), 0.94, "cloth_tunic")
+	var root := Node3D.new()
+	var model := (load("res://assets/models/characters/hands_first_person.glb") as PackedScene).instantiate()
+	var hand := model.find_child(pose, true, false) as MeshInstance3D
+	hand.owner = null
+	hand.reparent(root, false)
+	model.free()
+	var own := {"FpGlove": _fp_glove_mat, "FpCuff": _fp_cuff_mat, "FpSleeve": _fp_sleeve_mat}
+	for i in hand.mesh.get_surface_count():
+		var mat := hand.mesh.surface_get_material(i)
+		if own.has(mat.resource_name):
+			hand.set_surface_override_material(i, own[mat.resource_name])
+	hand.layers = 2
+	hand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
 
-func _hcap(parent: Node3D, rad: float, h: float, pos: Vector3, rot_deg: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var cm := CapsuleMesh.new()
-	cm.radius = rad; cm.height = h; cm.radial_segments = 10; cm.rings = 4
-	cm.material = mat
-	mi.mesh = cm; mi.position = pos; mi.rotation_degrees = rot_deg
-	mi.layers = 2; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-
-
-func _hcyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, rot_deg: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = r_top; cm.bottom_radius = r_bot; cm.height = h; cm.radial_segments = 12
-	cm.material = mat
-	mi.mesh = cm; mi.position = pos; mi.rotation_degrees = rot_deg
-	mi.layers = 2; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-
-
-func _hpart(parent: Node3D, sz: Vector3, pos: Vector3, rot_deg: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	bm.material = mat
-	mi.mesh = bm
-	mi.position = pos
-	mi.rotation_degrees = rot_deg
-	mi.layers = 2
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
+func _hand_material(col: Color, rough: float, weave: String) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = rough
+	mat.normal_enabled = true
+	mat.normal_texture = load("res://assets/models/characters/npc_frontier_%s_normal.webp" % weave)
+	return mat
 
 
 func set_optic_style(style: String) -> void:
@@ -213,6 +172,8 @@ func set_optic_style(style: String) -> void:
 
 
 func _get_ads_pos() -> Vector3:
+	if _fore_grip_hand != null:
+		return HEAVY_ADS_POS
 	# Eye-level sight alignment lowered slightly so blaster & optic don't obstruct view
 	if _optic_style == "scope":
 		return Vector3(0.0, -0.155, -0.32)
@@ -238,7 +199,7 @@ func set_weapon_mode(mode: int) -> void:
 	if _blaster_hand_r != null:
 		_blaster_hand_r.visible = (mode == 1)
 	if _blaster_hand_l != null:
-		_blaster_hand_l.visible = (mode == 1) and _ads
+		_blaster_hand_l.visible = (mode == 1) and _ads and _fore_grip_hand == null
 	if custom_weapon_node != null:
 		custom_weapon_node.visible = (show_custom_saber or show_custom_blaster) and modular_weapon_root == null
 	if modular_weapon_root != null:
@@ -258,6 +219,7 @@ func set_modular_weapon_node(node: Node3D, kind: String, optic: String = "std") 
 		custom_weapon_node = null
 	_optic_style = optic
 	_custom_weapon_kind = ""
+	_hold_fore_grip(node.find_child("ForeGrip", true, false) as Node3D if node != null else null)
 	if node == null or kind == "" or kind == "none":
 		set_weapon_mode(_weapon_mode)
 		return
@@ -277,6 +239,20 @@ func set_modular_weapon_node(node: Node3D, kind: String, optic: String = "std") 
 	set_weapon_mode(_weapon_mode)
 
 
+func _hold_fore_grip(grip: Node3D) -> void:
+	if _fore_grip_hand != null:
+		_fore_grip_hand.queue_free()
+		_fore_grip_hand = null
+	if grip == null or _blaster_hands == null:
+		return
+	_fore_grip_hand = _build_gloved_hand("HandGrip")
+	_fore_grip_hand.name = "ForeGripHand1P"
+	_fore_grip_hand.position = grip.position
+	_fore_grip_hand.rotation_degrees = Vector3(8.0, 18.0, 0.0)
+	_fore_grip_hand.scale = Vector3(-1.0, 1.0, 1.0)  # the right fist, mirrored
+	_blaster_hands.add_child(_fore_grip_hand)
+
+
 func set_custom_weapon_mesh(mesh: ArrayMesh, kind: String) -> void:
 	if modular_weapon_root != null:
 		modular_weapon_root.queue_free()
@@ -285,6 +261,7 @@ func set_custom_weapon_mesh(mesh: ArrayMesh, kind: String) -> void:
 		custom_weapon_node.queue_free()
 		custom_weapon_node = null
 	_custom_weapon_kind = ""
+	_hold_fore_grip(null)
 	if mesh == null or kind == "" or kind == "none":
 		set_weapon_mode(_weapon_mode)
 		return
@@ -397,8 +374,8 @@ func play_deflect(direction: StringName) -> void:
 			saber.trail.sample_blade(saber.emitter_marker.global_position, saber.tip_marker.global_position)
 
 
-func play_blaster_recoil() -> void:
-	_blaster_recoil = 1.0
+func play_blaster_recoil(strength: float = 1.0) -> void:
+	_blaster_recoil = strength
 
 
 func _kata_pose(step: int, u: float) -> Dictionary:
@@ -521,32 +498,25 @@ func update_motion(delta: float, speed: float, on_floor: bool) -> void:
 
 	if blaster_node != null and _weapon_mode == 1:
 		var t_b: float = 1.0 - exp(-16.0 * delta)
-		var b_base: Vector3 = _get_ads_pos() if _ads else BLASTER_REST_POS
+		var b_base: Vector3 = _get_ads_pos() if _ads else (HEAVY_REST_POS if _fore_grip_hand != null else BLASTER_REST_POS)
 		var sprint_cant: float = -12.0 if (not _ads and on_floor and speed > 7.2) else 0.0
 		var b_tgt: Vector3 = b_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.075)
 		blaster_node.position = blaster_node.position.lerp(b_tgt, t_b)
 		blaster_node.rotation_degrees = BLASTER_REST_ROT + Vector3(_blaster_recoil * 14.0, sprint_cant, 0.0)
+		_blaster_hands.transform = blaster_node.transform
 		if _blaster_hand_l != null:
-			_blaster_hand_l.visible = _ads
+			_blaster_hand_l.visible = _ads and _fore_grip_hand == null
 
 	if custom_weapon_node != null and custom_weapon_node.visible:
 		if _custom_weapon_kind == "blaster":
-			var t_cb: float = 1.0 - exp(-16.0 * delta)
-			var cb_base: Vector3 = _get_ads_pos() if _ads else BLASTER_REST_POS
-			var cb_tgt: Vector3 = cb_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.075)
-			custom_weapon_node.position = custom_weapon_node.position.lerp(cb_tgt, t_cb)
-			custom_weapon_node.rotation_degrees = Vector3(-90.0 + _blaster_recoil * 14.0, 0.0, 0.0)
+			custom_weapon_node.transform = blaster_node.transform.rotated_local(Vector3.RIGHT, -PI / 2.0)
 		else:
 			custom_weapon_node.position = _cur_saber_pos
 			custom_weapon_node.quaternion = _cur_saber_quat
 
 	if modular_weapon_root != null and modular_weapon_root.visible:
 		if _custom_weapon_kind == "blaster":
-			var t_mb: float = 1.0 - exp(-16.0 * delta)
-			var mb_base: Vector3 = _get_ads_pos() if _ads else BLASTER_REST_POS
-			var mb_tgt: Vector3 = mb_base + bob + Vector3(-_sway.x, _sway.y, _blaster_recoil * 0.075)
-			modular_weapon_root.position = modular_weapon_root.position.lerp(mb_tgt, t_mb)
-			modular_weapon_root.rotation_degrees = Vector3(2.0 + _blaster_recoil * 14.0, 0.0, 0.0)
+			modular_weapon_root.transform = blaster_node.transform
 		else:
 			modular_weapon_root.position = _cur_saber_pos
 			modular_weapon_root.quaternion = _cur_saber_quat

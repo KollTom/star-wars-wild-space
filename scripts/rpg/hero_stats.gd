@@ -14,6 +14,7 @@ const ATTR_LABELS: Dictionary = {
 	"vit": "Vitality",
 	"for": "Force",
 }
+const CRIT_DAMAGE_MULT: float = 1.5
 const BASE_ATTR: int = 2
 const MIN_FORCE_ATTR: int = 4
 const CUSTOM_POOL: int = 13
@@ -106,7 +107,8 @@ var force_rank: int = 0
 var force_xp: int = 0
 var force_mastery: float = 0.0
 var credits: int = 120
-var active_bounty: Dictionary = {}
+var active_bounty: Dictionary = {}  # only filled by old saves, MissionManager.refresh_saved_missions makes it a mission
+var bounty_log: Dictionary = {}  # target id -> {"count", "last"}: captures so far and unix time of the latest
 var placed_structures: Dictionary = {}
 var has_companion_droid: bool = false
 var companion_droid_bp: Dictionary = {}
@@ -124,11 +126,14 @@ var purchased_vehicle_upgrades: Dictionary = {}
 var unlocked_schematics: PackedStringArray = PackedStringArray()
 var owned_ships: PackedStringArray = PackedStringArray()
 var owned_vehicles: PackedStringArray = PackedStringArray()
+var tamed_animals: PackedStringArray = PackedStringArray()  # species, one each
 var force_trials: Dictionary = default_force_trials()
 var completed_missions: PackedStringArray = PackedStringArray()
 var active_missions: Array[Dictionary] = []
 var discovered_lore: PackedStringArray = PackedStringArray()
+var heard_talks: Array[Dictionary] = []  # {who, role, lines}: every conversation once, for the journal and for missions that ask to talk to someone
 var seen_intro_cutscene: bool = false
+var taken_loot: Dictionary = {}  # WorldLoot key -> unix time when it is back
 var slicer_spikes: int = 0
 var resources: Dictionary = {
 	"durasteel": 4,
@@ -186,6 +191,18 @@ func unlock_schematic(template_id: String) -> bool:
 		return false
 	unlocked_schematics.append(template_id)
 	return true
+
+
+## A thing by its template or a built-in part by its option, e.g. "gas_filter"
+func has_crafted(id: String) -> bool:
+	return modular_template_configs.keys().any(func(k: Variant) -> bool: return str(k).get_slice(":", 1) == id or id in (modular_template_configs[k] as Dictionary).values())
+
+
+func remember_talk(who: String, role: String, lines: Array) -> void:
+	for t in heard_talks:
+		if str(t["who"]) == who and t["lines"] == lines:
+			return
+	heard_talks.append({"who": who, "role": role, "lines": lines})
 
 
 func owns_ship(ship_id: String) -> bool:
@@ -344,7 +361,23 @@ static func _has_preset(pid: String) -> bool:
 
 static func xp_to_next(lvl: int) -> int:
 	var n: int = maxi(1, lvl) - 1
-	return 220 + n * 165 + n * n * 55
+	return 400 + n * 600 + n * n * 60
+
+
+# Hover text for the hero creator and the hero menu. The numbers come from get_derived() and the systems named here.
+static func attr_help(key: String, has_force: bool) -> String:
+	match key:
+		"str":
+			return "STRENGTH: hits harder.\nEach point:\n•  +6% grenade damage" + ("\n•  +6% lightsaber damage, also when thrown\n•  4% less stamina used when you block bolts" if has_force else "")
+		"agi":
+			return "AGILITY: faster and more precise.\nEach point:\n•  +2.5% walking, sprinting and sliding speed\n•  +1.5% chance that a blaster shot is a critical hit (50% more damage)"
+		"int":
+			return "INTELLIGENCE: better gear and easier hacking.\n•  From 5 on, every 2nd point unlocks Workbench parts one level earlier\n•  Each point: +8% XP from crafting\n•  Gear you build is 6% stronger from 5 points, 12% from 7 points\n•  Hacking: wider green band, slower carrier, more time, shorter sequences"
+		"vit":
+			return "VITALITY: survive longer.\nEach point:\n•  +18 health\n•  +8 stamina for sprinting, climbing, sliding and the grappling hook"
+		"for":
+			return "FORCE: stronger bond with the Force.\nEach point:\n•  Telekinesis lifts about 8% more weight\n•  3% less stamina used when you block bolts"
+	return ""
 
 
 static func mitigate_damage(raw: float, defense: float) -> float:
@@ -401,6 +434,12 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	credits = maxi(0, int(hero_data.get("credits", 120)))
 	var raw_bounty: Variant = hero_data.get("active_bounty", {})
 	active_bounty = (raw_bounty as Dictionary).duplicate(true) if raw_bounty is Dictionary else {}
+	bounty_log = {}
+	var raw_log: Variant = hero_data.get("bounty_log", {})
+	if raw_log is Dictionary:
+		for tid in (raw_log as Dictionary):
+			if raw_log[tid] is Dictionary:
+				bounty_log[str(tid)] = (raw_log[tid] as Dictionary).duplicate()
 	var raw_structs: Variant = hero_data.get("placed_structures", {})
 	placed_structures = (raw_structs as Dictionary).duplicate(true) if raw_structs is Dictionary else {}
 	has_companion_droid = bool(hero_data.get("has_companion_droid", false))
@@ -426,8 +465,15 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 	unlocked_schematics = _to_packed_strings(hero_data.get("unlocked_schematics", []))
 	owned_ships = _to_packed_strings(hero_data.get("owned_ships", []))
 	owned_vehicles = _to_packed_strings(hero_data.get("owned_vehicles", []))
+	tamed_animals = _to_packed_strings(hero_data.get("tamed_animals", []))
 	completed_missions = _to_packed_strings(hero_data.get("completed_missions", []))
 	discovered_lore = _to_packed_strings(hero_data.get("discovered_lore", []))
+	heard_talks.clear()
+	var raw_talks: Variant = hero_data.get("heard_talks", [])
+	if raw_talks is Array:
+		for t in raw_talks:
+			if t is Dictionary:
+				heard_talks.append(t)
 	active_missions.clear()
 	var raw_am: Variant = hero_data.get("active_missions", [])
 	if raw_am is Array:
@@ -435,6 +481,8 @@ func load_from_hero_dict(hero_data: Dictionary) -> void:
 			if m is Dictionary:
 				active_missions.append((m as Dictionary).duplicate(true))
 	seen_intro_cutscene = bool(hero_data.get("seen_intro_cutscene", false))
+	var raw_loot: Variant = hero_data.get("taken_loot", {})
+	taken_loot = (raw_loot as Dictionary).duplicate() if raw_loot is Dictionary else {}
 	slicer_spikes = maxi(0, int(hero_data.get("slicer_spikes", 0)))
 
 	force_trials = default_force_trials()
@@ -588,6 +636,7 @@ func to_progress_dict() -> Dictionary:
 		"force_mastery": force_mastery,
 		"credits": credits,
 		"active_bounty": active_bounty.duplicate(true),
+		"bounty_log": bounty_log.duplicate(true),
 		"placed_structures": placed_structures.duplicate(true),
 		"has_companion_droid": has_companion_droid,
 		"companion_droid_bp": companion_droid_bp.duplicate(true),
@@ -605,11 +654,14 @@ func to_progress_dict() -> Dictionary:
 		"unlocked_schematics": _packed_to_array(unlocked_schematics),
 		"owned_ships": _packed_to_array(owned_ships),
 		"owned_vehicles": _packed_to_array(owned_vehicles),
+		"tamed_animals": _packed_to_array(tamed_animals),
 		"force_trials": force_trials.duplicate(true),
 		"completed_missions": _packed_to_array(completed_missions),
 		"active_missions": am_arr,
 		"discovered_lore": _packed_to_array(discovered_lore),
+		"heard_talks": heard_talks.duplicate(true),
 		"seen_intro_cutscene": seen_intro_cutscene,
+		"taken_loot": taken_loot.duplicate(),
 		"slicer_spikes": slicer_spikes,
 		"resources": resources.duplicate(true),
 		"discovered_materials": disc_arr,

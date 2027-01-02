@@ -3,10 +3,13 @@ extends Control
 
 # Zoomable & pannable hand-drawn cartographer's planet surface map (Nano Banana art for Kessara!).
 # Aligned 1-to-1 with KessaraTerrainBuilder.REGIONS & WRAP_HALF (720m -> 1440m circumference).
-# Scroll wheel zooms toward cursor (0.85x..4.0x), LMB drags to pan, RMB places/clears Waypoint Pin.
+# Scroll wheel zooms toward cursor (0.85x..4.0x), LMB drags to pan, double-click sets/removes the marker,
+# RMB opens the developer teleport menu (does nothing without developer mode).
 
 signal closed()
 signal switch_to_galaxy_requested()
+signal teleport_requested(planet_id: String, world_xz: Vector2)
+signal mission_picked(mission_id: String)
 signal waypoint_changed(active: bool, planet_id: String, world_xz: Vector2)
 
 const COL_BG := Color(0.032, 0.044, 0.068, 0.94)
@@ -17,7 +20,7 @@ const COL_ACCENT := FrontierTheme.COL_BRASS
 const COL_CYAN := Color(0.32, 0.78, 0.96, 0.96)
 const COL_SEPIA := Color(0.22, 0.14, 0.08, 0.95)
 
-const HINT_TEXT: String = "Scroll to zoom · Drag to pan · Right-click to drop waypoint pin"
+const HINT_TEXT: String = "Scroll to zoom · Drag to pan · Click a mission to track it · Double-click to set or remove your marker"
 
 const MIN_ZOOM: float = 0.85
 const MAX_ZOOM: float = 4.0
@@ -28,8 +31,11 @@ var pan_offset := Vector2.ZERO
 var waypoint_active: bool = false
 var waypoint_planet: String = ""
 var waypoint_world := Vector2.ZERO
+# What the map shows, switched with the checkboxes under the map
+var shown: Dictionary = {"names": true, "me": true, "teammates": true, "missions": true, "wrecks": true, "vehicles": true, "pin": true}
 var _teammates: Array = []
 var _mission_markers: Array = []
+var _drawn_state: Array = []
 
 var _map_tex: Texture2D
 var _map_textures: Dictionary = {}
@@ -38,15 +44,17 @@ var _coord_lbl: Label
 var _zoom_lbl: Label
 var _hover_lbl: Label
 var _galaxy_btn: Button
+var _press_pos := Vector2.ZERO
 var _mission_box: VBoxContainer
+var _filter_box: HBoxContainer
 var _dragging: bool = false
 var _last_drag_pos := Vector2.ZERO
 var _hovered_region: String = ""
 
 var _player_pos := Vector3.ZERO
 var _player_yaw: float = 0.0
-var _ship_pos := Vector3(26.8, 0.0, 10.6)
-var _speeder_pos := Vector3(-6.0, 0.0, 16.4)
+var _ship_pos: Vector3 = KessaraPlaces.CITY["pad_ship"]
+var _speeder_pos: Vector3 = KessaraPlaces.CITY["speeder_bay"]
 var _has_ship: bool = true
 var _has_speeder: bool = true
 
@@ -81,6 +89,11 @@ func reload_map_textures() -> void:
 
 
 func set_markers(player_pos: Vector3, player_yaw: float, ship_pos: Vector3, has_ship: bool, speeder_pos: Vector3, has_speeder: bool, cur_planet: String = "kessara", teammates: Array = []) -> void:
+	# Called every frame while the map is open; drawing everything again without a change is wasted work
+	var state: Array = [player_pos, player_yaw, ship_pos, has_ship, speeder_pos, has_speeder, cur_planet, teammates, waypoint_active, waypoint_world]
+	if state == _drawn_state:
+		return
+	_drawn_state = state
 	_player_pos = player_pos
 	_player_yaw = player_yaw
 	_ship_pos = ship_pos
@@ -100,6 +113,8 @@ func set_markers(player_pos: Vector3, player_yaw: float, ship_pos: Vector3, has_
 
 
 func set_mission_markers(markers: Array) -> void:
+	if markers == _mission_markers:
+		return
 	_mission_markers = markers.duplicate(true)
 	if _canvas != null:
 		_canvas.queue_redraw()
@@ -121,23 +136,31 @@ func _build_mission_panel() -> PanelContainer:
 	_mission_box = VBoxContainer.new()
 	_mission_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mission_box.add_theme_constant_override("separation", 6)
-	scroll.add_child(_mission_box)
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 14)
+	scroll.add_child(col)
+	col.add_child(_mission_box)
 	GameEvents.missions_updated.connect(func(active: Array, _completed: Variant) -> void: set_missions(active))
 	set_missions([])
 	return panel
 
 
-func set_missions(missions: Array) -> void:
-	for ch in _mission_box.get_children():
-		_mission_box.remove_child(ch)
+func _clear_box(box: VBoxContainer) -> void:
+	for ch in box.get_children():
+		box.remove_child(ch)
 		ch.queue_free()
+
+
+func set_missions(missions: Array) -> void:
+	_clear_box(_mission_box)
 	if missions.is_empty():
 		_add_mission_line("No mission in progress", 14, COL_ACCENT)
-		_add_mission_line("Pick one up at a Mission Table.", 12, COL_MUTED)
+		_add_mission_line("Pick one up at a Mission Table or a Bounty Board.", 12, COL_MUTED)
 		return
 	for m_var in missions:
 		var m: Dictionary = m_var
-		_add_mission_line(str(m.get("title", "Mission")), 15, COL_ACCENT)
+		_add_mission_title(m, missions.find(m_var) == 0)
 		for s_var in (m.get("steps", []) as Array):
 			var s: Dictionary = s_var
 			var tgt: int = maxi(1, int(s.get("target", 1)))
@@ -148,13 +171,30 @@ func set_missions(missions: Array) -> void:
 			_add_mission_line("All done. Return to a Mission Table for your reward.", 11, COL_MUTED)
 
 
+# The first mission is the tracked one; a click on another tracks that instead
+func _add_mission_title(m: Dictionary, tracked: bool) -> void:
+	var b := Button.new()
+	b.text = ("◆ %s  (tracked)" if tracked else "%s") % str(m.get("title", "Mission"))
+	b.tooltip_text = "" if tracked else "Click to track this mission"
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.focus_mode = Control.FOCUS_NONE
+	FrontierTheme.apply_button(b, tracked, 14, 5)
+	b.pressed.connect(func() -> void: mission_picked.emit(str(m["mission_id"])))
+	_mission_box.add_child(b)
+
+
 func _add_mission_line(text: String, font_size: int, col: Color) -> void:
+	_add_line(_mission_box, text, font_size, col)
+
+
+func _add_line(box: VBoxContainer, text: String, font_size: int, col: Color) -> void:
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.add_theme_font_size_override("font_size", font_size)
 	lbl.add_theme_color_override("font_color", col)
-	_mission_box.add_child(lbl)
+	box.add_child(lbl)
 
 
 func clear_waypoint() -> void:
@@ -164,7 +204,7 @@ func clear_waypoint() -> void:
 	waypoint_planet = ""
 	waypoint_changed.emit(false, planet_id, Vector2.ZERO)
 	if _hover_lbl != null:
-		_hover_lbl.text = "Waypoint cleared"
+		_hover_lbl.text = "Marker removed"
 	if _canvas != null:
 		_canvas.queue_redraw()
 
@@ -262,7 +302,7 @@ func _build_ui() -> void:
 	trow.add_child(ctr_btn)
 
 	var clr_btn := Button.new()
-	clr_btn.text = "Clear Pin"
+	clr_btn.text = "Remove marker"
 	clr_btn.pressed.connect(func() -> void: clear_waypoint())
 	trow.add_child(clr_btn)
 
@@ -293,6 +333,9 @@ func _build_ui() -> void:
 	_canvas.draw.connect(_draw_map)
 	_canvas.gui_input.connect(_on_canvas_input)
 	frame.add_child(_canvas)
+
+	_filter_box = _build_filters()
+	outer.add_child(_filter_box)
 
 	# Bottom Info Strip
 	_hover_lbl = Label.new()
@@ -342,22 +385,18 @@ func _on_canvas_input(event: InputEvent) -> void:
 				pan_offset = pan_offset.lerp(Vector2.ZERO, 0.45)
 			_canvas.queue_redraw()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
-			_dragging = mb.pressed
+			_dragging = mb.pressed and not mb.double_click
 			_last_drag_pos = mb.position
+			if mb.pressed:
+				_press_pos = mb.position
+			elif mb.position.distance_to(_press_pos) < 5.0:
+				var picked: Dictionary = _marker_at(mb.position)
+				if picked.has("id"):
+					mission_picked.emit(str(picked["id"]))
+			if mb.pressed and mb.double_click:
+				_toggle_marker(mb.position)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			var mr: Rect2 = _map_rect()
-			if mr.has_point(mb.position):
-				var uv: Vector2 = (mb.position - mr.position) / mr.size
-				var wp: Vector2 = uv_to_world(uv)
-				if waypoint_active and waypoint_planet == planet_id and wp.distance_to(waypoint_world) < 42.0:
-					clear_waypoint()
-				else:
-					waypoint_active = true
-					waypoint_planet = planet_id
-					waypoint_world = wp
-					waypoint_changed.emit(true, planet_id, wp)
-					_hover_lbl.text = "Waypoint pinned at X %.0f, Z %.0f (right-click again to clear)" % [wp.x, wp.y]
-				_canvas.queue_redraw()
+			_open_teleport_menu(mb.position)
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if _dragging:
@@ -368,18 +407,13 @@ func _on_canvas_input(event: InputEvent) -> void:
 			var mr: Rect2 = _map_rect()
 			var found: String = ""
 			var regs: Dictionary = _get_planet_regions()
-			for m_var in _mission_markers:
-				if not (m_var is Dictionary):
-					continue
-				var md: Dictionary = m_var
-				if str(md.get("planet", planet_id)).to_lower() != planet_id:
-					continue
-				var mp_v: Vector2 = md.get("pos", Vector2.ZERO)
-				var mp: Vector2 = mr.position + world_to_uv(mp_v.x, mp_v.y) * mr.size
-				if mm.position.distance_to(mp) < 22.0:
-					found = "mission:" + str(md.get("label", ""))
-					_hover_lbl.text = "Mission: %s — %s" % [str(md.get("label", "Objective")), str(md.get("desc", ""))]
-					break
+			var md: Dictionary = _marker_at(mm.position)
+			if not md.is_empty():
+				found = "mission:" + str(md.get("label", ""))
+				_hover_lbl.text = ("%s — %s" if str(md.get("kind", "")) == "bounty" else "Mission: %s — %s") % [str(md.get("label", "Objective")), str(md.get("desc", ""))]
+				if md.has("id"):
+					_hover_lbl.text += "  (tracked)" if bool(md["tracked"]) else "  (click to track)"
+			_canvas.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if md.has("id") else Control.CURSOR_ARROW
 			if found == "":
 				for rid in regs.keys():
 					var r: Dictionary = regs[rid]
@@ -393,6 +427,89 @@ func _on_canvas_input(event: InputEvent) -> void:
 				if found == "":
 					_hover_lbl.text = HINT_TEXT
 				_canvas.queue_redraw()
+
+
+func _shown_markers() -> Array:
+	return _mission_markers.filter(func(m: Variant) -> bool: return m is Dictionary and shown["wrecks" if m.get("kind") == "wreck" else "missions"])
+
+
+# The closest mission or bounty marker under the mouse
+func _marker_at(px: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d: float = 22.0
+	var mr: Rect2 = _map_rect()
+	for md: Dictionary in _shown_markers():
+		if str(md.get("planet", planet_id)).to_lower() != planet_id:
+			continue
+		var at: Vector2 = md.get("pos", Vector2.ZERO)
+		var d: float = px.distance_to(mr.position + world_to_uv(at.x, at.y) * mr.size)
+		if d < best_d:
+			best_d = d
+			best = md
+	return best
+
+
+func _toggle_marker(px: Vector2) -> void:
+	var mr: Rect2 = _map_rect()
+	if not mr.has_point(px):
+		return
+	if waypoint_active and waypoint_planet == planet_id and bool(shown["pin"]) \
+			and px.distance_to(mr.position + world_to_uv(waypoint_world.x, waypoint_world.y) * mr.size) < 18.0:
+		clear_waypoint()
+		return
+	waypoint_active = true
+	waypoint_planet = planet_id
+	waypoint_world = uv_to_world((px - mr.position) / mr.size)
+	(_filter_box.get_node("pin") as CheckBox).button_pressed = true  # a new marker must not be invisible
+	waypoint_changed.emit(true, planet_id, waypoint_world)
+	_hover_lbl.text = "Marker set at X %.0f, Z %.0f (double-click it to remove it)" % [waypoint_world.x, waypoint_world.y]
+	_canvas.queue_redraw()
+
+
+func _open_teleport_menu(px: Vector2) -> void:
+	var mr: Rect2 = _map_rect()
+	if GameSettings == null or not GameSettings.dev_mode or not mr.has_point(px):
+		return
+	var to: Vector2 = uv_to_world((px - mr.position) / mr.size)
+	var menu := PopupMenu.new()
+	menu.name = "TeleportMenu"
+	menu.add_item("Teleport here")
+	menu.set_item_metadata(0, planet_id)
+	for pid in ["kessara", "ignis", "virelia"]:
+		if pid != planet_id:
+			menu.add_item("Teleport to %s" % str(UnifiedSpaceSector.SECTOR_BODIES[pid]["name"]))
+			menu.set_item_metadata(-1, pid)
+	menu.index_pressed.connect(func(i: int) -> void:
+		var pid: String = menu.get_item_metadata(i)
+		teleport_requested.emit(pid, to if i == 0 else Vector2(0.0, 7.0)))
+	menu.popup_hide.connect(menu.queue_free, CONNECT_DEFERRED)
+	add_child(menu)
+	menu.popup(Rect2i(Vector2i(_canvas.get_screen_transform() * px), Vector2i.ZERO))
+
+
+func _build_filters() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "MapFilters"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	var lbl := Label.new()
+	lbl.text = "Show:"
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", COL_ACCENT)
+	row.add_child(lbl)
+	for f in [["names", "Place names"], ["me", "My position"], ["teammates", "Teammates"], ["missions", "Missions and bounties"], ["wrecks", "Crashed ships"], ["vehicles", "Ship and speeder"], ["pin", "My marker"]]:
+		var key: String = f[0]
+		var chk := CheckBox.new()
+		chk.name = key
+		chk.text = f[1]
+		chk.button_pressed = bool(shown[key])
+		chk.add_theme_font_size_override("font_size", 12)
+		chk.add_theme_color_override("font_color", COL_INK)
+		chk.toggled.connect(func(on: bool) -> void:
+			shown[key] = on
+			_canvas.queue_redraw())
+		row.add_child(chk)
+	return row
 
 
 func _draw_map() -> void:
@@ -423,7 +540,7 @@ func _draw_map() -> void:
 		var pin_col: Color = COL_ACCENT if rkind == "city" else (Color(0.28, 0.92, 0.78) if rkind == "town" else (COL_CYAN if rkind in ["shrine", "oasis", "lagoon"] else Color(0.78, 0.26, 0.18)))
 		_canvas.draw_circle(sp, 7.5 if is_hov else 5.5, COL_SEPIA)
 		_canvas.draw_circle(sp, 5.2 if is_hov else 3.6, pin_col)
-		if font != null and (zoom >= 1.12 or is_hov or rkind in ["city", "town"]):
+		if font != null and (is_hov or (bool(shown["names"]) and (zoom >= 1.12 or rkind in ["city", "town", "drydock"]))):
 			var nm: String = str(r["name"])
 			var tsize: Vector2 = font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
 			var lpos: Vector2 = sp + Vector2(10, 4)
@@ -432,28 +549,20 @@ func _draw_map() -> void:
 			_canvas.draw_rect(Rect2(lpos + Vector2(-4, -12), bsz), Color(0.28, 0.18, 0.10, 0.55), false, 1.0)
 			_canvas.draw_string(font, lpos, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_SEPIA)
 
-	if planet_id == "kessara":
-		# Capital Fleet Drydock pin (open desert field south-west of Mos Vespera)
-		var cd_p: Vector2 = mr.position + world_to_uv(-190.0, 220.0) * mr.size
-		_canvas.draw_rect(Rect2(cd_p - Vector2(6, 6), Vector2(12, 12)), Color(0.14, 0.22, 0.28, 0.94))
-		_canvas.draw_rect(Rect2(cd_p - Vector2(6, 6), Vector2(12, 12)), COL_CYAN, false, 1.8)
-		if font != null and zoom >= 0.95:
-			_canvas.draw_string(font, cd_p + Vector2(10, 4), "Capital Drydock", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, COL_CYAN)
-
 	# Active Ship & Speeder icons
-	if _has_ship:
+	if _has_ship and bool(shown["vehicles"]):
 		var spp: Vector2 = mr.position + world_to_uv(_ship_pos.x, _ship_pos.z) * mr.size
 		_canvas.draw_colored_polygon(PackedVector2Array([spp + Vector2(0, -7), spp + Vector2(6, 5), spp + Vector2(-6, 5)]), COL_CYAN)
 		if font != null:
 			var slpos: Vector2 = spp + Vector2(-12, 18)
 			_canvas.draw_rect(Rect2(slpos + Vector2(-3, -9), Vector2(28, 12)), Color(0.08, 0.14, 0.18, 0.82))
 			_canvas.draw_string(font, slpos, "Ship", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, COL_CYAN)
-	if _has_speeder:
+	if _has_speeder and bool(shown["vehicles"]):
 		var vpp: Vector2 = mr.position + world_to_uv(_speeder_pos.x, _speeder_pos.z) * mr.size
 		_canvas.draw_circle(vpp, 4.0, Color(0.95, 0.72, 0.24))
 
 	# Active Mission Objective & Collect Reward Markers (current planet only)
-	for m_var in _mission_markers:
+	for m_var in _shown_markers():
 		if not (m_var is Dictionary):
 			continue
 		var md: Dictionary = m_var
@@ -461,8 +570,14 @@ func _draw_map() -> void:
 			continue
 		var mp_v: Vector2 = md.get("pos", Vector2.ZERO)
 		var m_kind: String = str(md.get("kind", "objective"))
-		var m_col: Color = Color(0.24, 0.86, 0.48) if m_kind == "ready" else Color(0.32, 0.68, 1.0)
+		var m_col: Color = Color(0.24, 0.86, 0.48) if m_kind == "ready" else (ShipWrecks.COL if m_kind == "wreck" else BountyHunt.COL_BOUNTY if m_kind == "bounty" else Color(0.32, 0.68, 1.0))
 		var mp: Vector2 = mr.position + world_to_uv(mp_v.x, mp_v.y) * mr.size
+		if md.has("id") and not bool(md["tracked"]):
+			m_col = m_col.lerp(Color(0.45, 0.50, 0.58), 0.55)  # missions that are not tracked stay in the background
+		elif md.has("id"):
+			_canvas.draw_circle(mp, 26.0, Color(m_col.r, m_col.g, m_col.b, 0.16))
+			_canvas.draw_arc(mp, 26.0, 0.0, TAU, 40, m_col.lightened(0.3), 2.2, true)
+			_canvas.draw_arc(mp, 18.0, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.85), 1.4, true)
 		_canvas.draw_circle(mp, 13.0, Color(m_col.r, m_col.g, m_col.b, 0.26))
 		_canvas.draw_colored_polygon(PackedVector2Array([
 			mp + Vector2(0, -9), mp + Vector2(9, 0), mp + Vector2(0, 9), mp + Vector2(-9, 0)
@@ -471,14 +586,14 @@ func _draw_map() -> void:
 			mp + Vector2(0, -9), mp + Vector2(9, 0), mp + Vector2(0, 9), mp + Vector2(-9, 0), mp + Vector2(0, -9)
 		]), Color.WHITE, 1.6)
 		if font != null:
-			var mlbl: String = str(md.get("label", "Objective"))
+			var mlbl: String = ("◆ " if bool(md.get("tracked", false)) else "") + str(md.get("label", "Objective"))
 			var msz: Vector2 = font.get_string_size(mlbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
 			var mlp: Vector2 = mp + Vector2(12, 4)
 			_canvas.draw_rect(Rect2(mlp + Vector2(-3, -10), Vector2(msz.x + 6, 14)), Color(0.06, 0.10, 0.16, 0.90))
 			_canvas.draw_string(font, mlp, mlbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, m_col.lightened(0.25))
 
 	# Custom temporary Waypoint Pin (only shown on the planet it was pinned on!)
-	if waypoint_active and waypoint_planet == planet_id:
+	if waypoint_active and waypoint_planet == planet_id and bool(shown["pin"]):
 		var wpp: Vector2 = mr.position + world_to_uv(waypoint_world.x, waypoint_world.y) * mr.size
 		_canvas.draw_circle(wpp, 11.0, Color(0.98, 0.28, 0.18, 0.22))
 		_canvas.draw_polyline(PackedVector2Array([
@@ -488,7 +603,7 @@ func _draw_map() -> void:
 			_canvas.draw_string(font, wpp + Vector2(12, 4), "Pin", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.45, 0.32))
 
 	# Co-op Teammate markers (large, bright cyan-emerald chevron + white halo + name badge!)
-	for tm in _teammates:
+	for tm in (_teammates if bool(shown["teammates"]) else []):
 		if not (tm is Dictionary):
 			continue
 		var tpos: Vector3 = tm.get("pos", Vector3.ZERO)
@@ -508,6 +623,8 @@ func _draw_map() -> void:
 			_canvas.draw_rect(Rect2(tlp + Vector2(-4, -11), Vector2(tts.x + 8, 16)), Color(0.05, 0.14, 0.14, 0.92))
 			_canvas.draw_string(font, tlp, tname, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.45, 1.0, 0.92))
 
+	if not bool(shown["me"]):
+		return
 	# Player live facing arrow — MUCH larger & unmistakable with white halo + dark outline + Beskar amber!
 	var pp: Vector2 = mr.position + world_to_uv(_player_pos.x, _player_pos.z) * mr.size
 	var fwd2 := Vector2(-sin(_player_yaw), -cos(_player_yaw)).normalized()

@@ -89,13 +89,13 @@ func _load_interior_glb() -> void:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
 			mi.create_trimesh_collision()
-	if ResourceLoader.exists("res://assets/models/npcs/droid_astromech.glb"):
-		var dps := load("res://assets/models/npcs/droid_astromech.glb") as PackedScene
+	if ResourceLoader.exists("res://assets/models/characters/droid_astromech.glb"):
+		var dps := load("res://assets/models/characters/droid_astromech.glb") as PackedScene
 		if dps != null:
 			var dinst := dps.instantiate() as Node3D
 			dinst.name = "InteriorAstromechDroid"
 			dinst.position = Vector3(2.45, 0.05, 4.1)
-			dinst.rotation_degrees = Vector3(0.0, -120.0, 0.0)
+			dinst.rotation_degrees = Vector3(0.0, 60.0, 0.0)
 			dinst.set_meta("no_curve", true)
 			for gi in dinst.find_children("*", "GeometryInstance3D", true, false):
 				(gi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

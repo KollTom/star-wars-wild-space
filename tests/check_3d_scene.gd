@@ -56,8 +56,12 @@ func _initialize() -> void:
 				hidden_meshes += 1
 				continue
 			visible_meshes += 1
-			var centre: Vector3 = mesh.global_transform * mesh.get_aabb().get_center()
-			if cam.global_position.distance_to(centre) > cam.far:
+			# Its nearest point: a cliff is hundreds of metres wide
+			var box: AABB = mesh.get_aabb()
+			var nearest: Vector3 = mesh.global_transform * (mesh.global_transform.affine_inverse() * cam.global_position).clamp(box.position, box.end)
+			# Small things far off in the round world fade out long before the far plane, ores even move there
+			var fades: bool = mesh.visibility_range_end > 0.0 and mesh.visibility_range_end < cam.far
+			if not fades and cam.global_position.distance_to(nearest) > cam.far:
 				problems.append("%s is beyond the camera's far plane" % scene.get_path_to(mesh))
 
 	for problem in problems:

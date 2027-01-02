@@ -19,9 +19,9 @@ A stylized **Clone Wars / 1977–1983 Original Trilogy "Used Future"** sandbox a
 
 | Key | Action |
 | :--- | :--- |
-| `WASD` | Move / Ship Pitch & Yaw (Mouse) |
+| `WASD` | Move / Ship gas, brake and turn (the ship flies where you look with the mouse, `A` or `D` twice is a barrel roll) |
 | `Shift` | Sprint / Boost |
-| `Space` | Jump / **Force Double Jump** / Hold in air for **Jetpack** / Liftoff |
+| `Space` | Jump / **Force Double Jump** / Hold in air for **Jetpack** / Liftoff / Speeder jump over small cliffs and gaps |
 | `C` / `Ctrl` | Crouch (press while sprinting for **Slide**) |
 | `Alt` | **Dodge Roll** (`0.28s` i-frames) |
 | `G` | **Grapple Hook** (raycast zip tether) |
@@ -36,8 +36,11 @@ A stylized **Clone Wars / 1977–1983 Original Trilogy "Used Future"** sandbox a
 | `B` (hold) | Open the **Weapon Wheel** (the Outfitter Studio opens with `E` at a Fabrication Workbench) |
 | `I` | **Inventory** (equip & drop gear to co-op friends) |
 | `Tab` | **Character Sheet & Skill Tree** |
-| `N` | **Outpost Grid Builder** |
-| `M` | **Galaxy Astrogation Map** (when flying) |
+| `L` / `O` | Ship lights / ramp (pilot seat) |
+| `N` | Start or call off the **Hyperdrive** (set a course on the map first) |
+| `U` / `K` / `Enter` | Ship scan / droid repairs (fires only without a droid) / landing assist |
+| `E` at a broken ship | Patch it up (a **Portable Repair Droid** from the Shipyard & Speeder Broker is faster). Shot down ships of others fly only for a while |
+| `M` | **Galaxy Astrogation Map** (in space) / planet map |
 | `H` | Toggle Controls HUD |
 | `Esc` | Pause / Settings Menu |
 

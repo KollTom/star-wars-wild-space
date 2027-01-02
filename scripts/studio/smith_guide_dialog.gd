@@ -55,8 +55,8 @@ const STAGES: Array[Dictionary] = [
 		"min_eng": 19,
 		"title": "Pay-Once Ship & Speeder Upgrades",
 		"lines": [
-			"When customizing a starship or speeder, you only pay materials for each upgrade module once. Click Save, and every future spawn automatically keeps your unlocked upgrades.",
-			"Your Studio configs are saved per hero — reopen any template anytime to fine-tune your loadout without starting from scratch.",
+			"When customizing a starship or speeder, you only pay materials for each upgrade module once. Click Save, and your ship or speeder keeps those upgrades every time you call it.",
+			"Every hero has their own saved upgrades — come back anytime to fine-tune your loadout without starting from scratch.",
 		],
 	},
 ]

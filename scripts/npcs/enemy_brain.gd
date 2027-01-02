@@ -7,9 +7,10 @@ extends RefCounted
 
 enum Mode { PATROL, ENGAGE, SEARCH, TAKE_COVER, RETURN_HOME }
 
-const WALK_SPEED: float = 1.7
-const RUN_SPEED: float = 4.8
-const STRAFE_SPEED: float = 2.7
+const WALK_SPEED: float = 1.1
+const RUN_SPEED: float = 2.4
+const STRAFE_SPEED: float = 1.0
+const ACCEL: float = 8.0  # nobody starts, stops or turns around on the spot
 const THINK_INTERVAL: float = 0.15
 const ALERT_RADIUS: float = 28.0
 const MEMORY_SEC: float = 12.0
@@ -26,6 +27,8 @@ var _last_seen: Vector3 = Vector3.ZERO
 var _memory: float = 0.0
 var _think_t: float = randf_range(0.0, THINK_INTERVAL)
 var _velocity: Vector3 = Vector3.ZERO
+var _wanted: Vector3 = Vector3.ZERO
+var _haste: float = 1.0
 var _range: float = randf_range(9.0, 15.0)
 var _flank: float = randf_range(-1.1, 1.1)
 var _strafe_dir: float = 1.0 if randf() < 0.5 else -1.0
@@ -46,8 +49,25 @@ func _init(npc: FrontierNPC) -> void:
 	_npc = npc
 
 
+func keep_range(meters: float) -> void:
+	_range = meters * randf_range(0.85, 1.15)
+
+
+# Saber fighters run right up to the hero and never hide
+func go_for_melee() -> void:
+	_haste = 1.4
+	_range = -1.8
+	_flank = 0.0
+	_cover_cd = INF
+
+
 func is_alerted() -> bool:
 	return mode in [Mode.ENGAGE, Mode.SEARCH, Mode.TAKE_COVER]
+
+
+# Too busy to shoot right now (BountyBrain)
+func holds_fire() -> bool:
+	return false
 
 
 # Someone shot at us or an ally shouted: go and look
@@ -63,8 +83,6 @@ func on_hit(target_pos: Vector3) -> void:
 	alert(target_pos)
 	if was_calm:
 		_call_allies()
-	_strafe_dir = -_strafe_dir
-	_strafe_t = randf_range(1.0, 2.0)
 	if not _fled and _npc.health.hp < _npc.health.max_hp * 0.35:
 		_fled = true
 		_cover_cd = 0.0
@@ -81,7 +99,8 @@ func update(delta: float, target: Node3D) -> Vector3:
 		var elapsed: float = THINK_INTERVAL - _think_t
 		_think_t = THINK_INTERVAL
 		_sense(elapsed, target)
-		_velocity = _steer(_choose_velocity(target), elapsed)
+		_wanted = _steer(_choose_velocity(target), elapsed)
+	_velocity = _velocity.move_toward(_wanted, ACCEL * delta)
 	return _velocity
 
 
@@ -94,7 +113,7 @@ func _sense(elapsed: float, target: Node3D) -> void:
 		if _npc.hunter:
 			lost_for = lost_for + elapsed if flat > HUNTER_GIVE_UP_DIST or absf(diff.y) > 60.0 else 0.0
 			alert(target.global_position)
-		var sight: float = _npc.aggro_range * (1.6 if is_alerted() or _npc.hunter else 1.0)
+		var sight: float = _npc.aggro_range * (1.6 if is_alerted() or _npc.hunter else 1.0) * (IgnisWeather.sight if _npc.planet_id == "ignis" else VireliaWeather.sight if _npc.planet_id == "virelia" else 1.0)
 		# A calm guard does not notice someone sneaking up from behind
 		var facing: bool = is_alerted() or flat < 7.0 or (-_npc.global_basis.z).dot(diff.normalized()) > -0.25
 		sees_target = flat <= sight and facing and _npc._has_line_of_sight(target)
@@ -162,11 +181,11 @@ func _choose_velocity(target: Node3D) -> Vector3:
 	if dist > _range + 4.0:
 		# Close in on a personal slot around the hero, so a squad spreads out and flanks
 		var slot: Vector3 = target.global_position + out.rotated(Vector3.UP, _flank) * _range
-		return _flat(slot - pos).normalized() * RUN_SPEED
+		return _flat(slot - pos).normalized() * RUN_SPEED * _haste
 	if dist < _range - 4.0:
 		return (out + out.rotated(Vector3.UP, PI * 0.5) * _strafe_dir * 0.5).normalized() * RUN_SPEED * 0.8
-	if _strafe_t <= -0.7:
-		_strafe_t = randf_range(1.2, 3.0)
+	if _strafe_t <= -1.6:
+		_strafe_t = randf_range(0.8, 1.8)
 		_strafe_dir = -_strafe_dir if randf() < 0.65 else _strafe_dir
 	# Short stops between strafes to aim
 	return out.rotated(Vector3.UP, PI * 0.5) * _strafe_dir * STRAFE_SPEED if _strafe_t > 0.0 else Vector3.ZERO

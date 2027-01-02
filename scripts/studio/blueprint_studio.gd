@@ -722,7 +722,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or get_tree().paused:
 		return
 	if event.is_action_pressed("pause_menu"):
 		if _guide_backdrop != null and _guide_backdrop.visible:

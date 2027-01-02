@@ -7,6 +7,7 @@ extends Node3D
 
 class TrafficShip extends CharacterBody3D:
 	var ship_id: String = "xwing"
+	var model_path: String = ""
 	var display_name: String = "Patrol Craft"
 	var max_hull: float = 130.0
 	var hull: float = 130.0
@@ -49,11 +50,14 @@ class TrafficShip extends CharacterBody3D:
 		add_child(_col)
 
 		var mpath: String = str(spec_d.get("model_path", ""))
+		model_path = mpath
 		if mpath != "" and ResourceLoader.exists(mpath):
 			var ps := load(mpath) as PackedScene
 			if ps != null:
 				_model = ps.instantiate() as Node3D
 				add_child(_model)
+				SixDofShip.open_sfoils(_model)
+				ShipSystems.shut_model(_model, mpath)
 				for node in _model.find_children("*", "GeometryInstance3D", true, false):
 					(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				for node in _model.find_children("*", "CollisionObject3D", true, false):
@@ -115,8 +119,7 @@ class TrafficShip extends CharacterBody3D:
 		AudioDirector.play_sfx("ship_explosion", -3.0, 0.08)
 		var p_n: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else get_tree().root
 		if p_n != null:
-			VehicleCrashFX.spawn_impact_vfx(p_n, hit_pos, "catastrophic")
-			VehicleCrashFX.spawn_wreckage_breakup(p_n, global_transform, velocity, Color(0.48, 0.46, 0.44), 0.95)
+			FallingShip.spawn(p_n, model_path, global_transform, velocity)
 		if HolonetNet != null and not HolonetNet.active_hero.is_empty():
 			HolonetNet.grant_hero_reward(65, 30, {}, "space_combat")
 			GameEvents.toast_message.emit("%s downed · +65 XP · +30 cr" % display_name)

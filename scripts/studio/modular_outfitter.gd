@@ -112,7 +112,7 @@ func can_apply_current() -> Dictionary:
 				max_req = maxi(max_req, int(opt.get("req_level", 1)))
 				break
 	if not _is_unlocked(max_req):
-		return {"ok": false, "reason": "Preview only — requires Eng Lvl %d (or Dev Mode unlock)." % max_req}
+		return {"ok": false, "reason": "Preview only — requires Eng Lvl %d." % max_req}
 	return {"ok": true, "reason": ""}
 
 
@@ -591,7 +591,7 @@ func _snap_part_3d(slot_id: String, opt: Dictionary, target_pos: Vector3, normal
 	var attach_parent: Node3D = _base_mesh_node if (_base_mesh_node != null and is_instance_valid(_base_mesh_node)) else _preview_pivot
 	if style == "none" or attach_parent == null:
 		return
-	var part_node: Node3D = ModularCatalog.build_part_mesh(style)
+	var part_node: Node3D = ModularCatalog.build_part_mesh(style, active_template_id)
 	attach_parent.add_child(part_node)
 	_attached_part_nodes[slot_id] = part_node
 	_snap_count += 1

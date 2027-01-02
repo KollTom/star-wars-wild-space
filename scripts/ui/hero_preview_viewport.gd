@@ -361,10 +361,11 @@ func set_model_path(path: String) -> void:
 		(skels[0] as Skeleton3D).add_child(att)
 		_saber = Lightsaber.new()
 		att.add_child(_saber)
+		_saber.glow_light.omni_range = 0.6  # tints the hands, not the face
 		_saber.visible = _has_force
 		_saber.set_ignited(_has_force, true)
 
-		var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
+		var b_scene := load("res://assets/models/weapons/blaster_dl44.glb") as PackedScene
 		if b_scene != null:
 			_blaster = b_scene.instantiate() as Node3D
 			_blaster.rotation_degrees = Vector3(90.0, 0.0, 0.0)
@@ -420,7 +421,9 @@ func set_equipped_gear(equipped_gear: Dictionary) -> void:
 		hat.add_child(_preview_helmet)
 	HeroAppearance.set_helmet_hair_hidden(_model_root, has_helm, _current_app)
 	var a_rec: Dictionary = equipped_gear.get("armor", {}) if equipped_gear.get("armor", {}) is Dictionary else {}
-	if a_rec.has("modular_loadout") and a_rec["modular_loadout"] is Dictionary:
+	var has_armor: bool = a_rec.has("modular_loadout") and a_rec["modular_loadout"] is Dictionary
+	HeroAppearance.set_armor_worn(_model_root, has_armor)
+	if has_armor:
 		var aml: Dictionary = a_rec["modular_loadout"]
 		var a_parts: Dictionary = (aml.get("parts", {}) as Dictionary).duplicate(true)
 		var has_jp: bool = str(a_parts.get("back", "")) == "jetpack"

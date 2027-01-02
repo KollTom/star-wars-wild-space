@@ -87,7 +87,7 @@ func _run() -> void:
 	# 4. Fighter 1P Cockpit over Ignis Prime in high orbit (concept_04 check!)
 	scene.call("_spawn_active_ship", "xwing")
 	ship.set("is_landed", false)
-	ship.set("autopilot_enabled", true)
+	ship.set("holds_still", true)
 	ship.global_position = Vector3(0.0, 620.0, 260.0)
 	ship.rotation_degrees = Vector3(-18.0, 12.0, 0.0)
 	scene.set("_current_system_planet", "ignis")

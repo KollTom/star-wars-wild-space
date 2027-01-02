@@ -16,6 +16,8 @@ const COL_MUTED := FrontierTheme.COL_INK_MUTED
 const COL_ACCENT := FrontierTheme.COL_BRASS
 const COL_KEYCAP := Color(0.11, 0.145, 0.21, 0.96)
 
+const TAB_NAMES: PackedStringArray = ["Controls", "Keybindings", "Graphics & Camera", "Audio"]  # same order as GameSettings.SETTINGS_TABS
+
 var _tabs: TabContainer
 var _tab_buttons: Array[Button] = []
 var _active_tab: int = 0
@@ -24,7 +26,6 @@ var _active_tab: int = 0
 var _flight_sens_slider: HSlider
 var _flight_sens_lbl: Label
 var _invert_y_chk: CheckBox
-var _mouse_roll_chk: CheckBox
 var _auto_bank_chk: CheckBox
 var _ground_sens_slider: HSlider
 var _ground_sens_lbl: Label
@@ -47,8 +48,12 @@ var _flash_chk: CheckBox
 # Audio tab (all 6 buses)
 var _audio_sliders: Dictionary = {}  # key -> HSlider
 var _audio_labels: Dictionary = {}   # key -> Label
+var _ptt_chk: CheckBox
+var _mic_bar: HSlider  # how loud the microphone is right now
+var _mic_note: Label
 
 var _back_btn: Button
+var _reset_btn: Button
 var _syncing: bool = false
 var _confirm_overlay: ColorRect
 var _confirm_lbl: Label
@@ -79,6 +84,8 @@ func set_active_tab(idx: int) -> void:
 		var active: bool = (i == _active_tab)
 		var b: Button = _tab_buttons[i]
 		FrontierTheme.apply_button(b, active, 12, 6)
+	if _reset_btn != null:
+		_reset_btn.text = "Reset %s" % TAB_NAMES[_active_tab].to_lower()
 
 
 func _input(event: InputEvent) -> void:
@@ -165,10 +172,9 @@ func _build_ui() -> void:
 	var tab_row := HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 8)
 	root_v.add_child(tab_row)
-	var names: PackedStringArray = ["Controls", "Keybindings", "Graphics & Camera", "Audio"]
 	_tab_buttons.clear()
-	for i in names.size():
-		var tb := _make_btn(names[i], false)
+	for i in TAB_NAMES.size():
+		var tb := _make_btn(TAB_NAMES[i], false)
 		tb.custom_minimum_size = Vector2(0, 32)
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var idx_cap: int = i
@@ -191,19 +197,19 @@ func _build_ui() -> void:
 	_build_keybindings_tab()
 	_build_graphics_tab()
 	_build_audio_tab()
-	set_active_tab(0)
 
 	# Footer Actions
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 12)
 	root_v.add_child(btns)
 
-	var reset_btn := _make_btn("Reset all defaults", false)
-	reset_btn.custom_minimum_size = Vector2(180, 38)
-	reset_btn.pressed.connect(func() -> void:
+	_reset_btn = _make_btn("", false)
+	_reset_btn.custom_minimum_size = Vector2(210, 38)
+	_reset_btn.pressed.connect(func() -> void:
 		_listening_action = &""
-		_prompt_reset_confirm("all", "Reset all controls, keybindings, graphics, and audio to default settings?"))
-	btns.add_child(reset_btn)
+		_prompt_reset_confirm(GameSettings.SETTINGS_TABS[_active_tab], "Set everything under %s back to default? The other categories stay as they are." % TAB_NAMES[_active_tab]))
+	btns.add_child(_reset_btn)
+	set_active_tab(0)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -278,16 +284,12 @@ func _execute_confirmed_reset() -> void:
 	_confirm_pending_kind = ""
 	if _confirm_overlay != null:
 		_confirm_overlay.visible = false
-	if GameSettings == null:
+	if GameSettings == null or kind == "":
 		return
-	if kind == "keys":
-		GameSettings.reset_keybindings(true)
-		_refresh_binding_labels()
-		if _bind_status_lbl != null:
-			_bind_status_lbl.text = "Keybindings reset to defaults"
-	elif kind == "all":
-		GameSettings.reset_defaults()
-		sync_from_settings()
+	GameSettings.reset_defaults(kind)
+	sync_from_settings()
+	if kind == "keys" and _bind_status_lbl != null:
+		_bind_status_lbl.text = "Keybindings reset to defaults"
 
 
 func _make_scroll_tab(tab_name: String) -> VBoxContainer:
@@ -312,11 +314,9 @@ func _build_controls_tab() -> void:
 	_flight_sens_lbl = fs_row[1]
 	_flight_sens_slider.value_changed.connect(_on_changed)
 
-	_mouse_roll_chk = _make_checkbox("Mouse X rolls ship (Flight-Sim mode)", COL_INK)
-	v.add_child(_mouse_roll_chk)
 	_invert_y_chk = _make_checkbox("Invert flight pitch (Y-axis)", COL_INK)
 	v.add_child(_invert_y_chk)
-	_auto_bank_chk = _make_checkbox("Auto-bank into turns (classic mode)", COL_INK)
+	_auto_bank_chk = _make_checkbox("Lean into turns", COL_INK)
 	v.add_child(_auto_bank_chk)
 
 	v.add_child(_section_label("Ground controls"))
@@ -329,7 +329,7 @@ func _build_controls_tab() -> void:
 	v.add_child(_jetpack_flight_chk)
 
 	v.add_child(_section_label("Developer"))
-	_dev_mode_chk = _make_checkbox("Enable developer mode (cheats on F9)", COL_ACCENT)
+	_dev_mode_chk = _make_checkbox("Developer mode (cheats F9, free flying F10, right-click the map to teleport)", COL_ACCENT)
 	v.add_child(_dev_mode_chk)
 
 
@@ -346,16 +346,11 @@ func _build_keybindings_tab() -> void:
 	_bind_status_lbl.add_theme_color_override("font_color", COL_MUTED)
 	top_row.add_child(_bind_status_lbl)
 
-	var reset_keys := _make_btn("Reset keybindings", false)
-	reset_keys.custom_minimum_size = Vector2(148, 28)
-	reset_keys.pressed.connect(func() -> void:
-		_listening_action = &""
-		_prompt_reset_confirm("keys", "Reset all keybindings back to default keys?"))
-	top_row.add_child(reset_keys)
-
 	_bind_buttons.clear()
 	var last_group: String = ""
 	for entry in GameSettings.REBINDABLE_ACTIONS:
+		if entry["action"] == "droid_command" and not CompanionDroid.ENABLED:
+			continue
 		var grp: String = str(entry["group"])
 		if grp != last_group:
 			last_group = grp
@@ -396,7 +391,7 @@ func _build_graphics_tab() -> void:
 	v.add_child(prow)
 	_preset_buttons.clear()
 	for spec in [
-		["igpu",      "iGPU"],
+		["igpu",      "Potato"],
 		["balanced",  "Balanced"],
 		["cinematic", "Cinematic"],
 	]:
@@ -412,7 +407,7 @@ func _build_graphics_tab() -> void:
 		_preset_buttons[pid] = pb
 
 	var pnote := Label.new()
-	pnote.text = "iGPU lowers shadow atlas and disables MSAA for integrated laptops; Cinematic enables 4x MSAA and 4K shadows"
+	pnote.text = "Potato runs fastest, for computers without a separate graphics card. Balanced looks better. Cinematic looks best and needs a strong graphics card."
 	pnote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pnote.add_theme_font_size_override("font_size", 11)
 	pnote.add_theme_color_override("font_color", COL_MUTED)
@@ -428,9 +423,9 @@ func _build_graphics_tab() -> void:
 	v.add_child(_head_bob_chk)
 
 	v.add_child(_section_label("Accessibility"))
-	_shake_chk = _make_checkbox("Camera trauma shake", COL_INK)
+	_shake_chk = _make_checkbox("Camera shake on hits and explosions", COL_INK)
 	v.add_child(_shake_chk)
-	_flash_chk = _make_checkbox("Screen flash & hyperspace veil effects", COL_INK)
+	_flash_chk = _make_checkbox("Screen flashes, also during hyperspace jumps", COL_INK)
 	v.add_child(_flash_chk)
 
 
@@ -454,6 +449,26 @@ func _build_audio_tab() -> void:
 		sl.value_changed.connect(_on_changed)
 		_audio_sliders[key] = sl
 		_audio_labels[key] = lb
+
+	v.add_child(_section_label("Voice chat"))
+	_ptt_chk = _make_checkbox("Push-to-talk (off = your voice is sent when you speak)", COL_INK)
+	v.add_child(_ptt_chk)
+	var mic: Array = _slider_row(v, "Loud enough from", 0.0, 1.0, 0.05)
+	mic[0].value_changed.connect(_on_changed)
+	_audio_sliders["mic_threshold"] = mic[0]
+	_audio_labels["mic_threshold"] = mic[1]
+	_mic_bar = _slider_row(v, "You right now", 0.0, 1.0, 0.01)[0]
+	_mic_bar.editable = false
+	_mic_note = Label.new()
+	_mic_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mic_note.add_theme_font_size_override("font_size", 11)
+	_mic_note.add_theme_color_override("font_color", COL_MUTED)
+	v.add_child(_mic_note)
+
+
+func _process(_delta: float) -> void:
+	if _mic_bar.is_visible_in_tree():
+		_mic_bar.value = CommsVoice.level
 
 
 func _make_checkbox(text_val: String, color: Color) -> CheckBox:
@@ -515,7 +530,6 @@ func sync_from_settings() -> void:
 		return
 	_syncing = true
 	_flight_sens_slider.value = GameSettings.flight_sensitivity
-	_mouse_roll_chk.button_pressed = GameSettings.flight_mouse_roll
 	_invert_y_chk.button_pressed = GameSettings.flight_invert_y
 	_auto_bank_chk.button_pressed = GameSettings.flight_auto_bank
 	_ground_sens_slider.value = GameSettings.ground_sensitivity
@@ -525,6 +539,7 @@ func sync_from_settings() -> void:
 	_head_bob_chk.button_pressed = GameSettings.fp_head_bob
 	_shake_chk.button_pressed = GameSettings.camera_shake_enabled
 	_flash_chk.button_pressed = GameSettings.flash_effects_enabled
+	_ptt_chk.button_pressed = GameSettings.push_to_talk
 	for key in _audio_sliders.keys():
 		(_audio_sliders[key] as HSlider).value = float(GameSettings.get(key))
 	_refresh_preset_buttons()
@@ -560,6 +575,11 @@ func _update_labels() -> void:
 		var sl: HSlider = _audio_sliders[key]
 		var lb: Label = _audio_labels[key]
 		lb.text = "%d%%" % int(round(sl.value * 100.0))
+	(_audio_sliders["mic_threshold"] as HSlider).editable = not _ptt_chk.button_pressed
+	if _audio_sliders["mic_threshold"].value == 0.0:
+		_audio_labels["mic_threshold"].text = "Always"
+	_mic_note.text = ("Hold %s to talk." % GameSettings.get_action_binding_label(&"voice_ptt") if _ptt_chk.button_pressed \
+			else "The lower bar moves while you are in co-op. At 0 your voice is always sent. Headphones keep your friends from hearing themselves.")
 
 
 func _on_changed(_val: float) -> void:
@@ -579,19 +599,18 @@ func _apply_and_save() -> void:
 	if GameSettings == null:
 		return
 	GameSettings.flight_sensitivity = _flight_sens_slider.value
-	GameSettings.flight_mouse_roll = _mouse_roll_chk.button_pressed
 	GameSettings.flight_invert_y = _invert_y_chk.button_pressed
 	GameSettings.flight_auto_bank = _auto_bank_chk.button_pressed
 	GameSettings.ground_sensitivity = _ground_sens_slider.value
 	GameSettings.jetpack_flight_mode = _jetpack_flight_chk.button_pressed
 	GameSettings.dev_mode = _dev_mode_chk.button_pressed
 	if not GameSettings.dev_mode:
-		GameSettings.dev_unlock_all = false
-		GameSettings.dev_god_mode = false
+		GameSettings.clear_dev_toggles()
 	GameSettings.fov_deg = _fov_slider.value
 	GameSettings.fp_head_bob = _head_bob_chk.button_pressed
 	GameSettings.camera_shake_enabled = _shake_chk.button_pressed
 	GameSettings.flash_effects_enabled = _flash_chk.button_pressed
+	GameSettings.push_to_talk = _ptt_chk.button_pressed
 	for key in _audio_sliders.keys():
 		GameSettings.set(key, (_audio_sliders[key] as HSlider).value)
 	GameSettings.apply_audio()

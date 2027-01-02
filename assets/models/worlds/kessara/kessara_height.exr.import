@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://cysu1ed2kih5h"
+path="res://.godot/imported/kessara_height.exr-326a36a297ae56cf76a1a5422c796d67.image"
+
+[deps]
+
+source_file="res://assets/models/worlds/kessara/kessara_height.exr"
+dest_files=["res://.godot/imported/kessara_height.exr-326a36a297ae56cf76a1a5422c796d67.image"]
+
+[params]
+

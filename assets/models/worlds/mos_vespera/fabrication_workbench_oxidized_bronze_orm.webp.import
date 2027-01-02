@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c0moot5skyso8"
-path="res://.godot/imported/fabrication_workbench_oxidized_bronze_orm.webp-3048f410185460ea8f8bfef81dfe4b80.ctex"
+path.s3tc="res://.godot/imported/fabrication_workbench_oxidized_bronze_orm.webp-3048f410185460ea8f8bfef81dfe4b80.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "9e5533e2c32232606c5302e7a077d693"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/worlds/mos_vespera/fabrication_workbench_oxidized_bronze_orm.webp"
-dest_files=["res://.godot/imported/fabrication_workbench_oxidized_bronze_orm.webp-3048f410185460ea8f8bfef81dfe4b80.ctex"]
+dest_files=["res://.godot/imported/fabrication_workbench_oxidized_bronze_orm.webp-3048f410185460ea8f8bfef81dfe4b80.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

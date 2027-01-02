@@ -13,9 +13,31 @@ const DEFAULT_TARGET_SCENE := "res://scenes/worlds/kessara/mos_vespera.tscn"
 
 const SLIDE_PATHS: PackedStringArray = [
 	"res://assets/textures/ui/loading/slide_kessara_vista.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_harbor.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_spire.jpg",
 	"res://assets/textures/ui/loading/slide_virelia_vista.jpg",
+	"res://assets/textures/ui/loading/slide_kessara_drydock.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_wilds.jpg",
 	"res://assets/textures/ui/loading/slide_ignis_citadel.jpg",
-	"res://assets/textures/ui/loading/slide_ignis_volcanic.png",
+	"res://assets/textures/ui/loading/slide_ignis_wilds.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_terraces.jpg",
+	"res://assets/textures/ui/loading/slide_kessara_oasis.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_bastion.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_mistwood.jpg",
+	"res://assets/textures/ui/loading/slide_canyon_sunset.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_volcano.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_lagoon.jpg",
+	"res://assets/textures/ui/loading/slide_kessara_gorge.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_shipyard.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_vault.jpg",
+	"res://assets/textures/ui/loading/slide_kessara_bone_dunes.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_sanctum.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_monoliths.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_rider.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_refinery.jpg",
+	"res://assets/textures/ui/loading/slide_virelia_observatory.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_salvage.jpg",
+	"res://assets/textures/ui/loading/slide_ignis_lookout.jpg",
 ]
 
 const TIPS: PackedStringArray = [
@@ -149,18 +171,18 @@ func _build_ui() -> void:
 	art_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(art_clip)
 
+	_slide_idx = randi() % SLIDE_PATHS.size()
 	for i in SLIDE_PATHS.size():
 		var tr := TextureRect.new()
 		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		tr.pivot_offset = Vector2(640.0, 360.0)
-		tr.modulate.a = 1.0 if i == 0 else 0.0
+		tr.modulate.a = 1.0 if i == _slide_idx else 0.0
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if ResourceLoader.exists(SLIDE_PATHS[i]):
-			tr.texture = load(SLIDE_PATHS[i]) as Texture2D
 		art_clip.add_child(tr)
 		_slides.append(tr)
+	load_slide(_slides, _slide_idx)
 
 	# Calm bottom gradient scrim so typography & brass bar sit cleanly over any painted vista
 	var scrim_grad := Gradient.new()
@@ -247,6 +269,12 @@ func _build_ui() -> void:
 	btn_row.add_child(_cancel_btn)
 
 
+## Pictures are read when their turn comes, so many of them don't slow the start.
+static func load_slide(slides: Array[TextureRect], i: int) -> void:
+	if slides[i].texture == null:
+		slides[i].texture = load(SLIDE_PATHS[i]) as Texture2D
+
+
 func _process(delta: float) -> void:
 	# Smooth Ken Burns drift & crossfading painted slideshow
 	if not _slides.is_empty():
@@ -254,6 +282,7 @@ func _process(delta: float) -> void:
 		if _slide_timer >= 5.5 and _slides.size() > 1:
 			_slide_timer = 0.0
 			_slide_idx = (_slide_idx + 1) % _slides.size()
+			load_slide(_slides, _slide_idx)
 		for i in _slides.size():
 			var tr: TextureRect = _slides[i]
 			var target_a: float = 1.0 if i == _slide_idx else 0.0
@@ -266,6 +295,8 @@ func _process(delta: float) -> void:
 	if _tip_timer >= 5.0 and _tip_lbl != null:
 		_tip_timer = 0.0
 		_tip_idx = (_tip_idx + 1) % TIPS.size()
+		if TIPS[_tip_idx].contains("Force") and HolonetNet != null and not HolonetNet.active_hero.is_empty() and not HeroStats.dict_has_force_access(HolonetNet.active_hero):
+			_tip_idx = (_tip_idx + 1) % TIPS.size()
 		_tip_lbl.text = TIPS[_tip_idx]
 
 	if _done:

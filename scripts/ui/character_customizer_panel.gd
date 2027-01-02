@@ -61,7 +61,7 @@ func _build_ui() -> void:
 		title.add_theme_color_override("font_color", COL_INK)
 		head.add_child(title)
 		var sub := Label.new()
-		sub.text = "Updates 3P body, 1P gloves & co-op squadmates"
+		sub.text = "Changes how you look, for you and for your friends in co-op"
 		sub.add_theme_font_size_override("font_size", 11)
 		sub.add_theme_color_override("font_color", COL_MUTED)
 		head.add_child(sub)
@@ -104,7 +104,7 @@ func _build_ui() -> void:
 	_add_swatch_row(cols, "Eye Color", "eye_color", HeroAppearance.EYE_ORDER, HeroAppearance.EYE_SWATCHES)
 	_add_swatch_row(cols, "Outfit Primary", "outfit_primary", HeroAppearance.OUTFIT_PRIMARY_ORDER, HeroAppearance.OUTFIT_PRIMARY_SWATCHES)
 	_add_swatch_row(cols, "Outfit Accent / Poncho", "outfit_accent", HeroAppearance.OUTFIT_ACCENT_ORDER, HeroAppearance.OUTFIT_ACCENT_SWATCHES)
-	_add_swatch_row(cols, "Glove Leather (1P Hands)", "glove_color", HeroAppearance.GLOVE_ORDER, HeroAppearance.GLOVE_SWATCHES)
+	_add_swatch_row(cols, "Glove Leather", "glove_color", HeroAppearance.GLOVE_ORDER, HeroAppearance.GLOVE_SWATCHES)
 	_kyber_label = _add_swatch_row(cols, "Lightsaber Kyber", "kyber_id", HeroAppearance.KYBER_ORDER, HeroAppearance.KYBER_SWATCHES)
 
 	_poncho_chk = CheckButton.new()
@@ -229,12 +229,12 @@ func get_appearance() -> Dictionary:
 func set_has_force(has_force: bool) -> void:
 	_has_force = has_force
 	if _kyber_label != null:
-		_kyber_label.text = "Lightsaber Kyber" if has_force else "Lightsaber Kyber (requires Force access)"
+		_kyber_label.visible = has_force
 	if _swatch_buttons.has("kyber_id"):
 		for entry in _swatch_buttons["kyber_id"]:
 			var btn: Button = entry["btn"]
 			btn.disabled = not has_force
-			btn.modulate.a = 1.0 if has_force else 0.35
+			btn.visible = has_force
 	if _preview != null:
 		_preview.set_has_force(has_force)
 

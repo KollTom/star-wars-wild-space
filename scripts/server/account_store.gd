@@ -154,7 +154,7 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 	if clean_name.length() < 2 or clean_name.length() > 24:
 		return {"ok": false, "error": "Hero name must be 2–24 characters"}
 	if not VALID_ARCHETYPES.has(archetype):
-		return {"ok": false, "error": "Invalid origin archetype"}
+		return {"ok": false, "error": "Pick an origin role first"}
 	var clean_kyber: String = kyber_id if KYBER_COLORS.has(kyber_id) else "cobalt"
 
 	var resolved_attrs: Dictionary = HeroStats.default_attributes()
@@ -177,7 +177,8 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 	if heroes.size() >= MAX_HERO_SLOTS:
 		return {"ok": false, "error": "All %d hero slots are filled" % MAX_HERO_SLOTS}
 
-	var hero_id: String = "hero_%d_%d" % [int(Time.get_unix_time_from_system()), heroes.size() + 1]
+	# The random part keeps two friends who make a hero in the same second apart: a room lets every hero in only once
+	var hero_id: String = "hero_%d_%d_%d" % [int(Time.get_unix_time_from_system()), heroes.size() + 1, randi() % 1000000]
 	var starter_items: Array[String] = ["medkit_x2", "commlink_mk1"]
 	match archetype:
 		"Force Exile":
@@ -218,11 +219,14 @@ func create_locked_hero(username: String, hero_name: String, archetype: String, 
 		"unlocked_schematics": [],
 		"owned_ships": [],
 		"owned_vehicles": [],
+		"tamed_animals": [],
 		"force_trials": HeroStats.default_force_trials(),
 		"completed_missions": [],
 		"active_missions": [],
 		"discovered_lore": [],
+		"heard_talks": [],
 		"seen_intro_cutscene": false,
+		"taken_loot": {},
 		"slicer_spikes": 0,
 		"equipped_grenade": {},
 		"grenade_count": 0,
@@ -292,7 +296,7 @@ func soft_delete_hero(username: String, hero_id: String) -> Dictionary:
 			}
 			var wf := FileAccess.open(archive_path, FileAccess.WRITE)
 			if wf == null:
-				return {"ok": false, "error": "Could not archive hero backup"}
+				return {"ok": false, "error": "The hero was not deleted, because the game could not save to your disk. Check that there is free space, then try again."}
 			wf.store_string(JSON.stringify(payload, "\t"))
 			wf.close()
 			heroes.remove_at(i)
@@ -418,6 +422,8 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["blueprints"] = (delta["blueprints"] as Array).duplicate(true)
 			if delta.has("active_bounty") and delta["active_bounty"] is Dictionary:
 				h["active_bounty"] = (delta["active_bounty"] as Dictionary).duplicate(true)
+			if delta.has("bounty_log") and delta["bounty_log"] is Dictionary:
+				h["bounty_log"] = (delta["bounty_log"] as Dictionary).duplicate(true)
 			if delta.has("placed_structures") and delta["placed_structures"] is Dictionary:
 				h["placed_structures"] = (delta["placed_structures"] as Dictionary).duplicate(true)
 			if delta.has("has_companion_droid"):
@@ -450,6 +456,8 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["owned_ships"] = (delta["owned_ships"] as Array).duplicate(true)
 			if delta.has("owned_vehicles") and delta["owned_vehicles"] is Array:
 				h["owned_vehicles"] = (delta["owned_vehicles"] as Array).duplicate(true)
+			if delta.has("tamed_animals") and delta["tamed_animals"] is Array:
+				h["tamed_animals"] = (delta["tamed_animals"] as Array).duplicate(true)
 			if delta.has("force_trials") and delta["force_trials"] is Dictionary:
 				h["force_trials"] = (delta["force_trials"] as Dictionary).duplicate(true)
 			if delta.has("completed_missions") and delta["completed_missions"] is Array:
@@ -458,6 +466,10 @@ func save_hero_progress(username: String, hero_id: String, delta: Dictionary) ->
 				h["active_missions"] = (delta["active_missions"] as Array).duplicate(true)
 			if delta.has("discovered_lore") and delta["discovered_lore"] is Array:
 				h["discovered_lore"] = (delta["discovered_lore"] as Array).duplicate(true)
+			if delta.has("heard_talks") and delta["heard_talks"] is Array:
+				h["heard_talks"] = (delta["heard_talks"] as Array).duplicate(true)
+			if delta.has("taken_loot") and delta["taken_loot"] is Dictionary:
+				h["taken_loot"] = (delta["taken_loot"] as Dictionary).duplicate()
 			if delta.has("seen_intro_cutscene"):
 				h["seen_intro_cutscene"] = bool(delta["seen_intro_cutscene"])
 			if delta.has("slicer_spikes"):

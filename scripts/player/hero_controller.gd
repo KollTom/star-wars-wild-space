@@ -20,6 +20,11 @@ const MAX_STEP_HEIGHT: float = 0.58
 const CLIMB_UP_SPEED: float = 3.4
 const CLIMB_SHIMMY_SPEED: float = 2.4
 const CLIMB_WALL_OFFSET: float = 0.44
+const CLIMB_MAX_SLOPE_Y: float = 0.62  # 52 degrees, the same as floor_max_angle: whatever is too steep to walk on can be climbed
+const CLIMB_MAX_OVERHANG_Y: float = -0.5
+const AIR_JUMP_STAMINA: float = 14.0
+const LEAN_OFFSET: float = 0.45  # metres the camera and weapon move sideways
+const LEAN_ROLL: float = 9.0  # degrees
 const ROLL_SPEED: float = 11.8
 const JUMP_VEL: float = 7.4
 const DOUBLE_JUMP_VEL: float = 7.8
@@ -73,7 +78,6 @@ var _sprint_exhausted: bool = false
 var _stamina_regen_delay: float = 0.0
 var _force_push_bonus: float = 1.0
 var _blaster_cd_mult: float = 1.0
-var _sync_timer: float = 0.0
 var _revive_target_peer: int = -1
 var _revive_progress: float = 0.0
 var _last_revive_visible: bool = false
@@ -95,6 +99,17 @@ var _custom_weapon_name: String = ""
 var _custom_weapon_kind: String = ""  # "" | "blaster" | "lightsaber"
 var _custom_dps_mult: float = 1.0
 var _custom_fire_rate_mult: float = 1.0
+# The machine gun (see "repeater" in ModularCatalog): barrels spin up while the trigger is held, and too much fire overheats it
+const REPEATER_COOL_SEC: float = 3.2
+const REPEATER_LOCK_SEC: float = 2.4  # from overheated to cold, no shot before that
+var repeater: Dictionary = {}  # empty for every other weapon
+var repeater_heat: float = 0.0
+var repeater_overheated: bool = false
+var _repeater_heat_mult: float = 1.0
+var _repeater_spin: float = 0.0
+var _repeater_hold: float = 0.0
+var _repeater_guns: Array[RotaryBarrels] = []  # in the hero's hands and in front of the camera
+var _repeater_audio: AudioStreamPlayer
 var _custom_crit_bonus: float = 0.0
 var _custom_bolt_speed: float = 46.0
 var _custom_ads_fov: float = 64.0
@@ -125,7 +140,11 @@ var _cloak_timer: float = 0.0
 var _cloak_cooldown: float = 0.0
 var equipped_hud_chips: PackedStringArray = PackedStringArray()
 var equipped_gadgets: PackedStringArray = PackedStringArray()
-var studio_open: bool = false
+var studio_open: bool = false:
+	set(open):
+		studio_open = open
+		jump_locked = jump_locked or open
+var jump_locked: bool = false  # Space was used in a menu or dialogue: no jump until it is released
 
 var _yaw: float = 0.0
 var _pitch: float = -0.14
@@ -143,10 +162,12 @@ var _mantle_mid: Vector3 = Vector3.ZERO
 var _mantle_end: Vector3 = Vector3.ZERO
 var _mantle_t: float = 0.0
 var _mantle_dur: float = 0.44
-var _wall_climb_budget: float = 2.6
 var _climb_wall_normal: Vector3 = Vector3.FORWARD
 var _climb_wall_pos: Vector3 = Vector3.ZERO
 var _climb_ledge_top: Vector3 = Vector3.ZERO
+var _climb_lost_t: float = 0.0  # seconds without a surface in reach
+var _climb_jump_released: bool = true  # after letting go with jump, the key must come up before grabbing on again
+var _lean: float = 0.0  # -1 left .. 1 right
 var _climb_regrab_cd: float = 0.0
 var _climb_weapon_holstered: bool = false
 var _climb_saved_weapon: WeaponMode = WeaponMode.LIGHTSABER
@@ -218,6 +239,8 @@ var jetpack_fx: GPUParticles3D
 var _jetpack_mesh_node: Node3D
 var slide_fx: GPUParticles3D
 var grapple_beam: MeshInstance3D
+var fire: HeroFire
+var _tossed: float = 0.0  # seconds since something threw the hero through the air, 0 = on their own feet
 
 
 func _ready() -> void:
@@ -354,6 +377,10 @@ func _build_rig() -> void:
 	jetpack_audio.volume_db = -8.0
 	jetpack_audio.stream = AudioDirector.get_stream("jetpack_loop")
 	add_child(jetpack_audio)
+	_repeater_audio = AudioStreamPlayer.new()
+	_repeater_audio.bus = &"SFX"
+	_repeater_audio.stream = AudioDirector.get_stream("repeater_spin_loop")
+	add_child(_repeater_audio)
 
 	jetpack_fx = GPUParticles3D.new()
 	jetpack_fx.position = Vector3(0.0, 1.15, 0.22)
@@ -437,6 +464,11 @@ func _build_rig() -> void:
 	_grapple_cable_mi.material_override = cab_mat
 	_grapple_cable_mi.mesh = _grapple_cable_mesh
 	add_child(_grapple_cable_mi)
+
+	fire = HeroFire.new()
+	fire.health = health
+	fire.layers = 1 << 2
+	add_child(fire)
 
 	_apply_camera_mode()
 
@@ -533,7 +565,7 @@ func _load_hero_model(path: String) -> void:
 		bone_att.add_child(saber_3p)
 		saber_3p.set_ignited(true, true)
 
-		var b_scene := load("res://assets/models/weapons/blaster_frontier.glb") as PackedScene
+		var b_scene := load("res://assets/models/weapons/blaster_dl44.glb") as PackedScene
 		if b_scene != null:
 			blaster_3p = b_scene.instantiate() as Node3D
 			blaster_3p.name = "Blaster3P"
@@ -685,6 +717,8 @@ func _restore_modular_gear(cat: String, loadout: Dictionary, sd: Dictionary) -> 
 			if _custom_weapon_root_3p != null:
 				_custom_weapon_root_3p.queue_free(); _custom_weapon_root_3p = null
 			var tid: String = str(loadout.get("template_id", "dl44_pistol"))
+			_custom_fire_rate_mult = 1.0
+			_set_repeater(ModularCatalog.get_template("weapon", tid).get("repeater", {}), 0.65 if str(parts_d.get("barrel", "")) == "cryo_collar" else 1.0)
 			if model_root != null:
 				var skels := model_root.find_children("*", "Skeleton3D", true, false)
 				if not skels.is_empty():
@@ -698,6 +732,12 @@ func _restore_modular_gear(cat: String, loadout: Dictionary, sd: Dictionary) -> 
 						att_w.add_child(_custom_weapon_root_3p)
 			if fp_rig != null:
 				fp_rig.set_modular_weapon_node(ModularCatalog.build_assembled_mesh("weapon", tid, parts_d), kind, optic_id)
+			if not repeater.is_empty():
+				for gun: Node in [_custom_weapon_root_3p, fp_rig.modular_weapon_root if fp_rig != null else null]:
+					if gun != null:
+						_repeater_guns.append(gun.get_node("RotaryBarrels"))
+				if animator != null:
+					animator.hold_heavy_gun(_custom_weapon_root_3p)
 		"special":
 			_custom_grapple_reach_bonus = maxf(0.0, float(sd.get("reach_bonus", 0.0)))
 			_custom_grapple_cd_mult = clampf(float(sd.get("cooldown_mult", 1.0)), 0.3, 1.0)
@@ -899,7 +939,28 @@ func spend_stamina(amount: float) -> void:
 		_sprint_exhausted = true
 
 
+## Thrown through the air by something strong; until they land the hero can hardly steer
+func toss(speed: Vector3) -> void:
+	if climb_state != ClimbState.NONE:
+		_exit_climb()
+	if is_grappling:
+		_release_grapple()
+	if is_rolling:
+		is_rolling = false
+		health.invulnerable = GameSettings != null and GameSettings.dev_mode and GameSettings.dev_god_mode
+	if is_sliding:
+		_end_slide()
+	is_plunging = false
+	velocity = speed
+	_tossed = 0.001
+	if animator != null:
+		animator.play_fullbody_override(&"double_jump_flip", 0.44)
+
+
 func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
+	if fire != null:
+		fire.put_out()
+	_tossed = 0.0
 	var dest: Vector3 = target_pos if target_pos.is_finite() else _spawn_pos
 	if is_inside_tree() and get_world_3d() != null and dest.y < 260.0:
 		var q_g := PhysicsRayQueryParameters3D.create(dest + Vector3(0.0, 18.0, 0.0), dest + Vector3(0.0, -14.0, 0.0), 1 << 0, [get_rid()])
@@ -1013,6 +1074,43 @@ func _on_died() -> void:
 		GameEvents.toast_message.emit("Defeated — returning to plaza")
 
 
+func can_lean() -> bool:
+	return is_blocking and weapon_mode == WeaponMode.BLASTER and not _mounted_vehicle and not studio_open and not is_downed and climb_state == ClimbState.NONE
+
+
+# Q and E lean only while aiming a blaster; the press must then not swap the weapon or interact as well.
+func _input(event: InputEvent) -> void:
+	if visible and can_lean() and (event.is_action_pressed("lean_left") or event.is_action_pressed("lean_right")):
+		get_viewport().set_input_as_handled()
+
+
+func _tick_lean(delta: float) -> void:
+	var want: float = Input.get_axis("lean_left", "lean_right") if can_lean() else 0.0
+	if want != 0.0:
+		# Only as far as there is room next to the head
+		var from: Vector3 = head_pivot.global_position
+		var side: Vector3 = global_basis.x * signf(want)
+		var q := PhysicsRayQueryParameters3D.create(from, from + side * (LEAN_OFFSET + 0.2))
+		q.collision_mask = 1 << 0
+		q.exclude = [get_rid()]
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			want *= clampf((from.distance_to(hit["position"]) - 0.2) / LEAN_OFFSET, 0.0, 1.0)
+	_lean = lerpf(_lean, want, 1.0 - exp(-12.0 * delta))
+	if animator != null:
+		animator.set_lean(_lean)
+
+
+# The mouse wheel zooms while looking through a scope
+func _scope_wheel(event: InputEvent) -> bool:
+	var wheel := event as InputEventMouseButton
+	if wheel == null or not wheel.pressed or not is_scoping() or wheel.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		return false
+	_sniper_zoom_fov = clampf(_sniper_zoom_fov + (-3.5 if wheel.button_index == MOUSE_BUTTON_WHEEL_UP else 3.5), 9.0, 36.0)
+	get_viewport().set_input_as_handled()
+	return true
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
@@ -1047,6 +1145,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_end_block()
 		elif event.is_action_pressed("attack_primary") and not event.is_echo() and weapon_mode != WeaponMode.UNARMED and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			_handle_primary_attack()
+		else:
+			_scope_wheel(event)
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -1061,16 +1161,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_tk_hold_dist = clampf(_tk_hold_dist - 1.2, 3.2, 22.0)
 			get_viewport().set_input_as_handled()
 			return
-	if event is InputEventMouseButton and is_blocking and weapon_mode == WeaponMode.BLASTER and has_sniper_optic():
-		var mbs := event as InputEventMouseButton
-		if mbs.pressed and mbs.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_sniper_zoom_fov = clampf(_sniper_zoom_fov - 3.5, 9.0, 36.0)
-			get_viewport().set_input_as_handled()
-			return
-		elif mbs.pressed and mbs.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_sniper_zoom_fov = clampf(_sniper_zoom_fov + 3.5, 9.0, 36.0)
-			get_viewport().set_input_as_handled()
-			return
+	if _scope_wheel(event):
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		apply_look_delta((event as InputEventMouseMotion).screen_relative)
 		return
@@ -1188,7 +1280,7 @@ func has_equipped_blaster(slot: int = -1) -> bool:
 
 func switch_weapon(new_mode: WeaponMode) -> void:
 	if new_mode == WeaponMode.LIGHTSABER and (not has_force_access() or not has_equipped_saber()):
-		if stats != null and stats.hero_id != "":
+		if stats != null and stats.hero_id != "" and has_force_access():
 			GameEvents.toast_message.emit("No lightsaber equipped — craft one at a Fabrication Workbench")
 		new_mode = WeaponMode.UNARMED
 	elif new_mode == WeaponMode.BLASTER and not has_equipped_blaster():
@@ -1282,8 +1374,6 @@ func set_mounted_vehicle_pose(mounted: bool) -> void:
 
 func toggle_saber_ignition() -> void:
 	if saber_3p == null or not has_force_access():
-		if not has_force_access():
-			GameEvents.toast_message.emit("No Force access — lightsaber unavailable")
 		return
 	var next: bool = not saber_3p.ignited
 	saber_3p.set_ignited(next)
@@ -1528,10 +1618,16 @@ func get_aim_point(max_dist: float = 120.0) -> Vector3:
 	var cam: Camera3D = get_viewport().get_camera_3d() if (_mounted_vehicle and get_viewport() != null) else get_active_camera()
 	var origin: Vector3 = cam.global_position if cam != null else global_position + Vector3(0, 1.5, 0)
 	var dir: Vector3 = -cam.global_basis.z if cam != null else -global_basis.z
+	# A camera behind the hero must not aim at what stands between the two, or at the hero's own speeder
+	var start: Vector3 = origin
+	if cam != null and (_mounted_vehicle or not is_first_person):
+		start += dir * clampf((global_position + Vector3(0.0, 1.38, 0.0) - origin).dot(dir), 0.0, max_dist * 0.5)
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * max_dist)
+	var q := PhysicsRayQueryParameters3D.create(start, origin + dir * max_dist)
 	q.collision_mask = (1 << 0) | (1 << 3)
 	q.exclude = [get_rid()]
+	if _mounted_vehicle and get_parent() is CollisionObject3D:
+		q.exclude = [get_rid(), (get_parent() as CollisionObject3D).get_rid()]
 	var hit: Dictionary = space.intersect_ray(q)
 	if not hit.is_empty():
 		return hit["position"]
@@ -1617,41 +1713,129 @@ func try_deflect_bolt(bolt: BlasterBolt, hit_pos: Vector3) -> bool:
 	return true
 
 
+func _set_repeater(data: Dictionary, heat_mult: float = 1.0) -> void:
+	repeater = data
+	_repeater_heat_mult = heat_mult
+	_repeater_guns.clear()
+	if animator != null:
+		animator.hold_heavy_gun(null)
+	_repeater_spin = 0.0
+	_repeater_hold = 0.0
+
+
+func _tick_repeater(delta: float) -> void:
+	if animator != null:
+		animator.set_aim_pitch(_pitch)
+	# A hot gun cools down in the holster too, so swapping weapons does not reset it
+	if repeater_overheated:
+		repeater_heat = maxf(0.0, repeater_heat - delta / REPEATER_LOCK_SEC)
+		repeater_overheated = repeater_heat > 0.0
+	elif _repeater_hold <= 0.0:
+		repeater_heat = maxf(0.0, repeater_heat - delta / REPEATER_COOL_SEC)
+	_repeater_hold = maxf(0.0, _repeater_hold - delta) if weapon_mode == WeaponMode.BLASTER else 0.0
+	_repeater_spin = move_toward(_repeater_spin, 1.0 if _repeater_hold > 0.0 else 0.0, delta / (float(repeater["spin_up"]) if _repeater_hold > 0.0 else 1.3)) if not repeater.is_empty() else 0.0
+	for gun in _repeater_guns:
+		gun.spin = _repeater_spin
+		gun.heat = repeater_heat
+		gun.overheated = repeater_overheated
+	if _repeater_audio == null or _repeater_audio.stream == null:
+		return
+	if _repeater_audio.playing != (_repeater_spin > 0.02):
+		_repeater_audio.playing = _repeater_spin > 0.02
+	_repeater_audio.pitch_scale = lerpf(0.35, 1.0, _repeater_spin)
+	_repeater_audio.volume_db = lerpf(-34.0, -15.0, _repeater_spin)
+
+
+# The gun as the player sees it now: in front of the camera, or in the hero's hand
+func _gun_in_sight() -> Node3D:
+	var guns: Array = [_custom_weapon_root_3p, _custom_weapon_mesh, blaster_3p]
+	if fp_rig != null and is_first_person and not _mounted_vehicle:
+		guns = [fp_rig.modular_weapon_root, fp_rig.custom_weapon_node, fp_rig.blaster_node]
+	for g: Variant in guns:
+		if is_instance_valid(g) and (g as Node3D).is_visible_in_tree():
+			return g
+	return null
+
+
 func fire_blaster() -> void:
 	if weapon_mode != WeaponMode.BLASTER or _blaster_cooldown > 0.0:
 		return
+	if not repeater.is_empty():
+		if repeater_overheated:
+			return
+		_repeater_hold = 0.15
+		if _repeater_spin < 0.35:
+			return
 	var scene_root: Node = get_tree().current_scene if get_tree() != null else null
 	if scene_root == null:
 		return
+	var late: float = _blaster_cooldown
 	_blaster_cooldown = (0.20 * _blaster_cd_mult) / maxf(0.4, _custom_fire_rate_mult)
+	if not repeater.is_empty():
+		# what the last frame was late counts for the next shot, or the rate would jump with the frame rate
+		_blaster_cooldown = late + lerpf(0.17, float(repeater["interval"]), _repeater_spin) * _blaster_cd_mult
 	var cam: Camera3D = (get_viewport().get_camera_3d() if (_mounted_vehicle and get_viewport() != null) else get_active_camera())
 	var aim_p: Vector3 = get_aim_point(100.0)
 	var base_orig: Vector3
-	if _mounted_vehicle:
-		base_orig = cam.global_position if cam != null else (global_position + Vector3(0.0, 1.45, 0.0))
+	var eye: Vector3 = cam.global_position if is_first_person and cam != null and not _mounted_vehicle else global_position + Vector3(0.0, 1.38, 0.0)
+	if eye.distance_to(aim_p) < 1.5:
+		base_orig = eye  # anything further ahead could already be behind the wall
+	elif _mounted_vehicle:
+		base_orig = eye
+		if cam != null:  # on the line of sight, next to the rider and not back at the camera
+			base_orig = cam.global_position - cam.global_basis.z * maxf(0.0, (eye - cam.global_position).dot(-cam.global_basis.z))
 	elif is_first_person and cam != null:
 		base_orig = cam.global_position + (-cam.global_basis.z) * 0.65
 	else:
-		base_orig = global_position + Vector3(0.0, 1.38, 0.0) + (-global_basis.z) * 0.78
+		base_orig = global_position + Vector3(0.0, 1.38, 0.0) + (-global_basis.z) * 0.78 + global_basis.x * (_lean * LEAN_OFFSET)
 	var dir: Vector3 = (aim_p - base_orig).normalized()
-	var origin: Vector3 = base_orig + dir * (1.35 if _mounted_vehicle else 0.0)
+	if not repeater.is_empty():
+		var off: float = deg_to_rad(float(repeater["spread"])) * (0.35 if is_blocking else 1.0) * (0.7 if is_crouching else 1.0) * lerpf(0.5, 1.0, repeater_heat) * sqrt(randf())
+		var side: Vector3 = dir.cross(Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT).normalized()
+		dir = dir.rotated(side.rotated(dir, randf() * TAU), off)
+	var origin: Vector3 = base_orig + dir * (1.35 if _mounted_vehicle and base_orig != eye else 0.0)
 	var bolt := BlasterBolt.new()
 	var slide_crit: bool = (_slide_strike_timer > 0.0)
+	var lucky_crit: bool = randf() < float(stats.get_derived()["crit_chance"]) + _custom_crit_bonus
 	if slide_crit:
 		_slide_strike_timer = 0.0
 		GameEvents.toast_message.emit("Slide strike!")
-	var dmg_mult: float = _custom_dps_mult * (1.25 if _custom_overcharge else 1.0) * (1.35 if slide_crit else 1.0)
+	var dmg_mult: float = _custom_dps_mult * (1.25 if _custom_overcharge else 1.0) * (1.35 if slide_crit else 1.0) * (HeroStats.CRIT_DAMAGE_MULT if lucky_crit else 1.0)
 	bolt.is_stun = _custom_stun_bolts
-	bolt.is_crit_bolt = slide_crit or _custom_overcharge
+	bolt.is_crit_bolt = slide_crit or lucky_crit or _custom_overcharge
+	bolt.is_repeater = not repeater.is_empty()
+	if bolt.is_repeater:
+		dmg_mult *= float(repeater["shot"])
 	scene_root.add_child(bolt)
 	var shooter_excl: Node = get_parent() if (_mounted_vehicle and get_parent() != null and get_parent().has_method("get_rid")) else self
 	bolt.setup(origin, dir, false, 24.0 * dmg_mult, shooter_excl, maxf(38.0, _custom_bolt_speed))
+	var gun: Node3D = _gun_in_sight()
+	if gun != null:
+		bolt.leave_from(ModularCatalog.muzzle_of(gun))
 	if animator != null:
 		animator.play_action_oneshot(&"blaster_fire_recoil", false, 0.02, 0.10)
+	if not repeater.is_empty():
+		_after_repeater_shot()
+		return
 	if fp_rig != null and not _mounted_vehicle:
 		fp_rig.play_blaster_recoil()
 	AudioDirector.play_sfx("blaster_fire", -2.5, 0.05)
 	add_trauma(0.14)
+
+
+func _after_repeater_shot() -> void:
+	for gun in _repeater_guns:
+		gun.flash(0.45 if is_blocking and is_first_person else 1.0)  # small enough to see the target over the sights
+	if fp_rig != null and not _mounted_vehicle:
+		fp_rig.play_blaster_recoil(randf_range(0.16, 0.30))
+	AudioDirector.play_sfx("repeater_fire", -4.0, 0.05)
+	_trauma = maxf(_trauma, 0.30 if is_blocking else 0.38)
+	repeater_heat += float(repeater["interval"]) / float(repeater["heat_sec"]) * _repeater_heat_mult
+	if repeater_heat >= 1.0:
+		repeater_heat = 1.0
+		repeater_overheated = true
+		_repeater_hold = 0.0
+		AudioDirector.play_sfx("repeater_overheat", -3.0, 0.03)
 
 
 const FORCE_PUSH_ANIM_SPEED: float = 2.6
@@ -1660,7 +1844,6 @@ const FORCE_PUSH_REACH_TIME: float = 0.38  # when the "force_push" clip has the 
 
 func trigger_force_push() -> void:
 	if not has_force_access():
-		GameEvents.toast_message.emit("Force Push requires Force sensitivity")
 		return
 	var dev_unlock: bool = GameSettings != null and GameSettings.is_dev_unlock_active()
 	if not dev_unlock and stats != null and stats.hero_id != "" and stats.force_rank < 1:
@@ -1844,7 +2027,9 @@ func try_throw_grenade() -> bool:
 	var lp: Dictionary = _get_grenade_launch_params()
 	var g := GrenadeProjectile.new()
 	scene_root.add_child(g)
-	g.setup(lp["origin"], lp["vel"], equipped_grenade, self)
+	var spec: Dictionary = equipped_grenade.duplicate()
+	spec["damage"] = float(spec.get("damage", 72.0)) * _melee_mult
+	g.setup(lp["origin"], lp["vel"], spec, self)
 	if animator != null:
 		animator.play_action_oneshot(&"force_push", false, 0.04, 0.14)
 	AudioDirector.play_sfx("jump_whoosh", -3.0, 0.06, 1.15)
@@ -1911,7 +2096,6 @@ func refill_grenades(kind: String, pack_qty: int) -> int:
 
 func try_saber_throw() -> bool:
 	if not has_force_access():
-		GameEvents.toast_message.emit("Saber Throw requires Force sensitivity")
 		return false
 	var fspec: Dictionary = ForceTraining.get_mastery_profile(stats)
 	if not bool(fspec["saber_throw"]):
@@ -1940,6 +2124,7 @@ func try_saber_throw() -> bool:
 	# Hide lightsaber in player's hand while thrown
 	if saber_3p != null:
 		saber_3p.visible = false
+	_sync_weapon_visibility()
 	if fp_rig != null:
 		fp_rig.set_weapon_mode(int(WeaponMode.UNARMED))
 
@@ -1954,6 +2139,7 @@ func try_saber_throw() -> bool:
 	thrown.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	thrown.set_ignited(true, true)
 
+	FightSync.tell_shot("saber", origin, end_p)
 	var out_dur: float = clampf(actual_dist / 42.0, 0.14, 0.36)
 	var ret_dur: float = clampf(actual_dist / 45.0, 0.14, 0.34)
 	var tw := thrown.create_tween()
@@ -1964,6 +2150,7 @@ func try_saber_throw() -> bool:
 	tw.chain().tween_callback(func() -> void:
 		if not is_instance_valid(self) or not is_inside_tree() or get_tree() == null:
 			return
+		SaberCuts.throw_at(origin, fwd, actual_dist + 1.0, get_tree())
 		for node in get_tree().get_nodes_in_group("force_pushable"):
 			var t := node as Node3D
 			if not is_instance_valid(t) or t == self:
@@ -2046,6 +2233,17 @@ func has_sniper_optic() -> bool:
 	return _custom_weapon_kind == "blaster" and _custom_ads_fov <= 40.0
 
 
+func is_scoping() -> bool:
+	return is_blocking and weapon_mode == WeaponMode.BLASTER and has_sniper_optic() and not studio_open and not is_downed
+
+
+## How far the view zooms in while aiming a gun, 0 when not aiming. Speeders and riding animals ask for it too, their cameras show the view then.
+func aim_fov() -> float:
+	if is_scoping():
+		return _sniper_zoom_fov
+	return minf(GameSettings.fov_deg - 18.0, _custom_ads_fov) if is_blocking and weapon_mode == WeaponMode.BLASTER else 0.0
+
+
 ## Show the equipped winch option's hook on the flying cable.
 func _set_grapple_head(winch_id: String) -> void:
 	for ch in _grapple_claw.get_children():
@@ -2088,6 +2286,43 @@ func set_ship_gravity_frame(ship: Node3D) -> void:
 		rotation.y = _yaw
 
 
+func _jump_just_pressed() -> bool:
+	return not jump_locked and Input.is_action_just_pressed("jump")
+
+
+func _jump_held() -> bool:
+	return not jump_locked and Input.is_action_pressed("jump")
+
+
+func is_dev_flying() -> bool:
+	return GameSettings != null and GameSettings.dev_mode and GameSettings.dev_free_fly
+
+
+# Developer mode: fly where the camera looks. Walls still stop the hero, gravity doesn't.
+func _tick_dev_flight(delta: float) -> void:
+	if climb_state != ClimbState.NONE:
+		_exit_climb(false)
+	if is_grappling:
+		_release_grapple()
+	is_mantling = false
+	is_climbing = false
+	is_rolling = false
+	is_sliding = false
+	is_plunging = false
+	is_jetpacking = false
+	is_crouching = false
+	is_sprinting = false
+	var dir := Vector3.ZERO
+	if not studio_open:
+		var iv: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		dir = global_basis * Basis(Vector3.RIGHT, _pitch) * Vector3(iv.x, 0.0, iv.y)
+		dir += up_direction * (float(_jump_held()) - Input.get_action_strength("crouch"))
+	velocity = velocity.lerp(dir.limit_length() * (70.0 if Input.is_action_pressed("sprint") else 18.0), 1.0 - exp(-10.0 * delta))
+	move_and_slide()
+	_update_body_height_and_cam(delta)
+	_update_locomotion_anim(0.0, false)
+
+
 func _physics_process(delta: float) -> void:
 	if _gravity_ship != null and is_instance_valid(_gravity_ship):
 		up_direction = _gravity_ship.global_basis.y.normalized()
@@ -2100,6 +2335,11 @@ func _physics_process(delta: float) -> void:
 			rotation.x = 0.0
 			rotation.z = 0.0
 			rotation.y = _yaw
+
+	if not studio_open and not Input.is_action_pressed("jump") and not Input.is_action_just_pressed("jump"):
+		jump_locked = false
+	if not Input.is_action_pressed("jump"):
+		_climb_jump_released = true
 
 	# Timers
 	if _grapple_cooldown > 0.0:
@@ -2131,7 +2371,7 @@ func _physics_process(delta: float) -> void:
 	if _deflect_window_timer > 0.0:
 		_deflect_window_timer = maxf(0.0, _deflect_window_timer - delta)
 	if _blaster_cooldown > 0.0:
-		_blaster_cooldown = maxf(0.0, _blaster_cooldown - delta)
+		_blaster_cooldown -= delta
 	if _force_cooldown > 0.0:
 		_force_cooldown = maxf(0.0, _force_cooldown - delta)
 	if _saber_throw_cooldown > 0.0:
@@ -2161,6 +2401,9 @@ func _physics_process(delta: float) -> void:
 			_queued_attack = false
 			_execute_saber_swing()
 
+	if is_grappling or climb_state != ClimbState.NONE:
+		_tossed = 0.0
+
 	var up_n: Vector3 = up_direction.normalized()
 	if is_downed:
 		downed_timer -= delta
@@ -2172,7 +2415,10 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		if downed_timer <= 0.0:
 			respawn_at_start()
-		_tick_coop_sync(delta)
+		return
+
+	if is_dev_flying():
+		_tick_dev_flight(delta)
 		return
 
 	var input_vec: Vector2 = Vector2.ZERO if studio_open else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -2184,9 +2430,9 @@ func _physics_process(delta: float) -> void:
 		wish_dir = Vector3.ZERO
 	var want_crouch: bool = false if studio_open else Input.is_action_pressed("crouch")
 	var just_crouched: bool = false if studio_open else Input.is_action_just_pressed("crouch")
-	if _sprint_exhausted and stamina >= 16.0:
+	if not Input.is_action_pressed("sprint"):  # like BoostKey: an empty bar needs a new press
 		_sprint_exhausted = false
-	var want_sprint: bool = (not studio_open) and Input.is_action_pressed("sprint") and not is_blocking and not is_crouching and not _sprint_exhausted and input_vec.length_squared() > 0.04 and stamina > 0.5
+	var want_sprint: bool = (not studio_open) and Input.is_action_pressed("sprint") and not is_blocking and not is_crouching and not _sprint_exhausted and input_vec.length_squared() > 0.04 and stamina > 0.0 and _repeater_hold <= 0.0
 	is_sprinting = want_sprint and is_on_floor() and not is_rolling and not is_sliding and not is_mantling and not is_climbing
 
 	# Smooth Crouch (CTRL only — C triggers unified Slide / Evade!)
@@ -2199,21 +2445,18 @@ func _physics_process(delta: float) -> void:
 	if is_mantling or climb_state == ClimbState.LEDGE_MANTLE:
 		_tick_ledge_mantle(delta)
 		_update_body_height_and_cam(delta)
-		_tick_coop_sync(delta)
 		_update_locomotion_anim(0.0, false)
 		return
 
 	if climb_state == ClimbState.LEDGE_HANG:
 		_tick_ledge_hang(delta)
 		_update_body_height_and_cam(delta)
-		_tick_coop_sync(delta)
 		_update_locomotion_anim(0.0, false)
 		return
 
 	if climb_state == ClimbState.FREE_CLIMB:
 		_tick_free_climb(delta)
 		_update_body_height_and_cam(delta)
-		_tick_coop_sync(delta)
 		_update_locomotion_anim(0.0, false)
 		return
 
@@ -2221,7 +2464,7 @@ func _physics_process(delta: float) -> void:
 		is_climbing = false
 		_grapple_timer -= delta
 		_grapple_launch_t = minf(1.0, _grapple_launch_t + delta / 0.11)
-		if Input.is_action_just_pressed("jump"):
+		if _jump_just_pressed():
 			_release_grapple()
 			velocity.y = maxf(velocity.y, 7.6)
 		elif Input.is_action_just_pressed("crouch") or _grapple_timer <= 0.0:
@@ -2273,7 +2516,7 @@ func _physics_process(delta: float) -> void:
 		if not is_on_floor():
 			v_up_s -= GRAVITY * delta
 		velocity = slide_p * cur_spd + up_n * v_up_s
-		if Input.is_action_just_pressed("jump") and is_on_floor():
+		if _jump_just_pressed() and is_on_floor():
 			# Satisfying slide-jump momentum launch!
 			_end_slide()
 			velocity = slide_p * (cur_spd * 1.05) + up_n * (JUMP_VEL * 1.04)
@@ -2288,24 +2531,26 @@ func _physics_process(delta: float) -> void:
 	else:
 		if health != null and health.damage_mult != 1.0:
 			health.damage_mult = 1.0
-		var speed_tgt: float = (CROUCH_SPEED if is_crouching else (SPRINT_SPEED if want_sprint else WALK_SPEED)) * _move_speed_mult
+		var speed_tgt: float = (CROUCH_SPEED if is_crouching else (SPRINT_SPEED if want_sprint else WALK_SPEED)) * _move_speed_mult * (0.62 if _repeater_hold > 0.0 else 1.0)
 		if is_blocking:
 			speed_tgt *= 0.62
 		var v_up: float = velocity.dot(up_n)
 		var v_planar: Vector3 = velocity - up_n * v_up
 		var accel: float = 14.0 if is_on_floor() else 5.5
+		if _tossed > 0.0:
+			_tossed = 0.0 if is_on_floor() and _tossed > 0.15 or is_jetpacking else _tossed + delta
+			accel = 0.45
 		v_planar = v_planar.lerp(wish_dir * speed_tgt, 1.0 - exp(-accel * delta))
 		var jp_override_3d: bool = false
 
 		# Jump / Force Double Jump / Wall-Climb / Ledge-Mantle / Jetpack Flight
 		if is_on_floor():
 			is_climbing = false
-			_wall_climb_budget = 2.6
 			_air_jumps_left = int(ForceTraining.get_mastery_profile(stats)["air_jumps"])
 			double_jump_available = _air_jumps_left > 0
 			jetpack_fuel = minf(max_jetpack_fuel, jetpack_fuel + 36.0 * delta)
 			is_jetpacking = false
-			if Input.is_action_just_pressed("jump"):
+			if _jump_just_pressed():
 				v_up = JUMP_VEL
 				AudioDirector.play_sfx("jump_whoosh", -4.0, 0.05)
 				if animator != null:
@@ -2313,17 +2558,18 @@ func _physics_process(delta: float) -> void:
 			elif _gravity_ship != null:
 				v_up = maxf(v_up, -1.5)
 		else:
-			var want_climb: bool = (not studio_open) and Input.is_action_pressed("jump") and Input.is_action_pressed("move_forward")
+			var want_climb: bool = (not studio_open) and _climb_jump_released and _jump_held() and Input.is_action_pressed("move_forward")
 			if want_climb and _climb_regrab_cd <= 0.0 and try_ledge_mantle():
 				return
-			elif want_climb and _climb_regrab_cd <= 0.0 and _wall_climb_budget > 0.0 and stamina > 6.0 and try_enter_climb():
+			elif want_climb and _climb_regrab_cd <= 0.0 and stamina > 6.0 and try_enter_climb():
 				return
 			else:
 				is_climbing = false
 				var fprof: Dictionary = ForceTraining.get_mastery_profile(stats)
 				var has_djump: bool = bool(fprof["double_jump"])
-				if Input.is_action_just_pressed("jump"):
-					if _air_jumps_left > 0:
+				if _jump_just_pressed():
+					if _air_jumps_left > 0 and stamina >= AIR_JUMP_STAMINA:
+						spend_stamina(AIR_JUMP_STAMINA)
 						var is_triple: bool = bool(fprof["triple_jump"]) and _air_jumps_left == 1
 						_air_jumps_left -= 1
 						double_jump_available = _air_jumps_left > 0
@@ -2332,10 +2578,10 @@ func _physics_process(delta: float) -> void:
 						if animator != null:
 							animator.play_fullbody_override(&"double_jump_flip", 0.44)
 						ForceTraining.add_mastery(stats, 3.0)
-					elif not has_djump and _double_jump_hint_cd <= 0.0:
+					elif not has_djump and has_force_access() and _double_jump_hint_cd <= 0.0:
 						_double_jump_hint_cd = 4.0
 						GameEvents.toast_message.emit("Train Force Mastery to 200 (Hero Lvl 4) for Force Double Jump")
-				elif Input.is_action_pressed("jump") and _air_jumps_left <= 0 and jetpack_fuel > 4.0 and equipped_gadgets.has("jetpack"):
+				elif _jump_held() and (_air_jumps_left <= 0 or stamina < AIR_JUMP_STAMINA) and jetpack_fuel > 4.0 and equipped_gadgets.has("jetpack"):
 					is_jetpacking = true
 					var flight_mode: bool = (GameSettings == null or GameSettings.jetpack_flight_mode)
 					if flight_mode:
@@ -2371,7 +2617,8 @@ func _physics_process(delta: float) -> void:
 	# Stamina drain (sprinting) & delayed regeneration
 	if _stamina_regen_delay > 0.0:
 		_stamina_regen_delay = maxf(0.0, _stamina_regen_delay - delta)
-	if is_sprinting:
+	var air_sprint: bool = want_sprint and not is_on_floor() and not (is_rolling or is_sliding or is_plunging or is_jetpacking or is_grappling)
+	if is_sprinting or air_sprint:
 		spend_stamina(18.0 * delta)
 	elif not is_rolling and not is_sliding and not is_climbing and not is_blocking and _stamina_regen_delay <= 0.0:
 		var s_regen_mult: float = 1.15 if _stamina_buff_timer > 0.0 else 1.0
@@ -2389,10 +2636,9 @@ func _physics_process(delta: float) -> void:
 	_prev_vel_y = velocity.dot(up_n)
 	_update_body_height_and_cam(delta)
 	_tick_coop_revive(delta)
-	_tick_coop_sync(delta)
 
-	# Prevent falling out of canyon world (allow deep eastern gorge down to -32m)
-	if _gravity_ship == null and global_position.y < -42.0:
+	# Fell out of the world (the floor of Kessara's canyon, full of gas, lies at -58)
+	if _gravity_ship == null and global_position.y < -80.0:
 		respawn_at_start()
 
 	# Jetpack & Slide Dust FX
@@ -2487,6 +2733,7 @@ func _attach_modular_armor_3d(tid: String, parts: Dictionary) -> void:
 	for ch in _custom_armor_root_3p.find_children("*", "VisualInstance3D", true, false):
 		(ch as VisualInstance3D).layers = 1 << 2
 	att_a.add_child(_custom_armor_root_3p)
+	HeroAppearance.set_armor_worn(model_root, true)
 
 
 func swap_blaster_slot(target_slot: int = -1) -> void:
@@ -2522,6 +2769,7 @@ func _apply_blaster_record(rec: Dictionary) -> void:
 		_custom_ads_fov = 64.0
 		_custom_stun_bolts = false
 		_custom_overcharge = false
+		_set_repeater({})
 		if fp_rig != null:
 			fp_rig.set_custom_weapon_mesh(null, "")
 		_sync_weapon_visibility()
@@ -2721,6 +2969,10 @@ func add_item_to_inventory(item: Dictionary) -> void:
 	commit_hero_progress()
 
 
+func has_tool(tool: String) -> bool:
+	return stats != null and stats.gear_inventory.any(func(i: Dictionary) -> bool: return str(i.get("tool", "")) == tool)
+
+
 func equip_inventory_item(item_id: String) -> bool:
 	return equip_inventory_item_to_slot(item_id, "")
 
@@ -2786,7 +3038,7 @@ func strip_loaner_gear(reason: String = "") -> int:
 		GameEvents.inventory_changed.emit()
 		commit_hero_progress()
 		if reason != "":
-			GameEvents.toast_message.emit("Loaned gear expired (%s)" % reason)
+			GameEvents.toast_message.emit("Borrowed gear returned")
 	return removed
 
 
@@ -2836,6 +3088,7 @@ func unequip_gear_slot(slot: String) -> bool:
 				_custom_armor_mesh.queue_free(); _custom_armor_mesh = null
 			if _custom_armor_root_3p != null:
 				_custom_armor_root_3p.queue_free(); _custom_armor_root_3p = null
+			HeroAppearance.set_armor_worn(model_root, false)
 			equipped_gadgets = PackedStringArray()
 			_sync_jetpack_visual()
 			stats.remove_source("custom_armor")
@@ -2968,6 +3221,7 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 			_custom_armor_mesh.position = Vector3(0.0, 0.08, 0.0)
 			_custom_armor_mesh.layers = 1 << 2
 			att_a.add_child(_custom_armor_mesh)
+			HeroAppearance.set_armor_worn(model_root, true)
 			equipped_gadgets = stats_solved_gadgets(stats_dict)
 			_sync_jetpack_visual()
 			var bonus: float = float(stats_dict["armor_hp_bonus"])
@@ -2995,6 +3249,7 @@ func equip_custom_blueprint(bp_dict: Dictionary, track_in_inventory: bool = true
 			var wmods: PackedStringArray = stats_dict.get("weapon_mods", PackedStringArray())
 			_custom_stun_bolts = wmods.has("stun")
 			_custom_overcharge = wmods.has("overcharge")
+			_set_repeater({})
 			_custom_bolt_speed = maxf(38.0, float(stats_dict.get("bolt_speed", 46.0)))
 			_custom_ads_fov = 38.0 if float(stats_dict.get("crit_bonus", 0.0)) >= 0.16 else 64.0
 			var att_w := skel.get_node_or_null("WeaponSocketAttachment") as BoneAttachment3D
@@ -3110,7 +3365,7 @@ func _tick_coop_revive(delta: float) -> void:
 			GameEvents.revive_prompt_changed.emit(false, "", 0.0)
 		return
 	_last_revive_visible = true
-	if Input.is_action_pressed("interact"):
+	if Input.is_action_pressed("interact") and not can_lean():
 		if _revive_target_peer != found_peer:
 			_revive_target_peer = found_peer
 			_revive_progress = 0.0
@@ -3123,20 +3378,9 @@ func _tick_coop_revive(delta: float) -> void:
 	GameEvents.revive_prompt_changed.emit(true, found_name, _revive_progress)
 
 
-func _tick_coop_sync(delta: float) -> void:
-	if not HolonetNet.is_online_coop():
-		return
-	_sync_timer += delta
-	if _sync_timer < 0.05:
-		return
-	_sync_timer = 0.0
-	var loco: StringName = animator.get_current_state() if animator != null else &"idle_unarmed"
-	var ignited: bool = saber_3p != null and saber_3p.ignited
-	HolonetNet.send_state_snapshot(global_position, _yaw, _pitch, loco, int(weapon_mode), ignited, is_blocking, is_downed, health.hp)
-
-
 func _clear_active_weapon_meshes() -> void:
 	_custom_weapon_kind = ""
+	_set_repeater({})
 	if _custom_weapon_mesh != null:
 		_custom_weapon_mesh.queue_free()
 		_custom_weapon_mesh = null
@@ -3245,9 +3489,14 @@ func _update_locomotion_anim(h_speed: float, sprinting: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	_tick_lean(delta)
+	_tick_repeater(delta)
+	# Whoever fights leaves the flames alone
+	fire.calm = 1.0 if _attack_timer > 0.0 or is_blocking or is_climbing or is_mantling or is_downed else (0.5 if weapon_mode == WeaponMode.BLASTER else 0.0)
+	fire.screen = is_first_person and not _mounted_vehicle
 	if _mounted_vehicle:
 		if _blaster_cooldown > 0.0:
-			_blaster_cooldown = maxf(0.0, _blaster_cooldown - delta)
+			_blaster_cooldown -= delta
 		if _grenade_cd > 0.0:
 			_grenade_cd = maxf(0.0, _grenade_cd - delta)
 		if _attack_timer > 0.0:
@@ -3264,15 +3513,18 @@ func _process(delta: float) -> void:
 			var kick: Vector2 = fp_rig.get_camera_kick()
 			var bob_pos: Vector3 = fp_rig.get_camera_bob_offset()
 			var bob_roll: float = fp_rig.get_camera_bob_roll()
-			cam_1p.position = bob_pos
-			cam_1p.rotation = Vector3(kick.x, 0.0, kick.y + bob_roll)
+			cam_1p.position = bob_pos + Vector3(_lean * LEAN_OFFSET, -0.05 * absf(_lean), 0.0)
+			cam_1p.rotation = Vector3(kick.x, 0.0, kick.y + bob_roll - _lean * deg_to_rad(LEAN_ROLL))
+	if spring_arm != null:
+		# Leaning left also swaps the shoulder the camera looks over
+		spring_arm.position.x = 0.56 + _lean * (LEAN_OFFSET if _lean > 0.0 else 1.12)
 
 	# Dynamic FOV kick on sprint / slide / jetpack / grapple (driven by GameSettings.fov_deg!)
 	var base_fov_1p: float = GameSettings.fov_deg if GameSettings != null else 76.0
 	var base_fov_3p: float = clampf(base_fov_1p - 8.0, 56.0, 97.0)
 	var target_fov_3p: float = base_fov_3p + (10.0 if is_sliding else (7.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
 	var target_fov_1p: float = base_fov_1p + (11.0 if is_sliding else (8.0 if (h_speed > 7.5 or is_jetpacking or is_grappling) else 0.0))
-	var want_scope: bool = is_blocking and weapon_mode == WeaponMode.BLASTER and has_sniper_optic() and not studio_open and not is_downed
+	var want_scope: bool = is_scoping()
 	if want_scope:
 		target_fov_3p = _sniper_zoom_fov
 		target_fov_1p = _sniper_zoom_fov
@@ -3293,7 +3545,7 @@ func _process(delta: float) -> void:
 		if not _is_scoped_sniper:
 			GameEvents.sniper_scope_changed.emit(false, 1.0, -1.0)
 	if _is_scoped_sniper:
-		var act_cam: Camera3D = get_active_camera()
+		var act_cam: Camera3D = get_viewport().get_camera_3d() if _mounted_vehicle else get_active_camera()
 		var z_fov: float = act_cam.fov if act_cam != null else _sniper_zoom_fov
 		var zoom_x: float = 76.0 / maxf(8.0, z_fov)
 		var rng_m: float = get_eye_position().distance_to(get_aim_point(260.0))
@@ -3505,6 +3757,11 @@ func _unholster_after_climb() -> void:
 	_sync_weapon_visibility()
 
 
+func _is_climbable(normal: Vector3) -> bool:
+	return normal.y < CLIMB_MAX_SLOPE_Y and normal.y > CLIMB_MAX_OVERHANG_Y
+
+
+# Chest first, then waist, head and both shoulders, so one hole or bump in a rock doesn't lose the wall.
 func _probe_climb_wall(dist: float = 0.92, y_offset: float = 1.15) -> Dictionary:
 	if not is_inside_tree():
 		return {}
@@ -3512,19 +3769,22 @@ func _probe_climb_wall(dist: float = 0.92, y_offset: float = 1.15) -> Dictionary
 	fwd.y = 0.0
 	if fwd.length_squared() < 0.001:
 		return {}
-	fwd = fwd.normalized()
+	return _probe_climb_surface(fwd.normalized(), dist, y_offset)
+
+
+func _probe_climb_surface(fwd: Vector3, dist: float, y_offset: float) -> Dictionary:
+	var side: Vector3 = fwd.cross(Vector3.UP)
 	var space := get_world_3d().direct_space_state
-	var origin: Vector3 = global_position + Vector3(0.0, y_offset, 0.0)
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * dist)
-	q.collision_mask = 1 << 0
-	q.exclude = [get_rid()]
-	var hit: Dictionary = space.intersect_ray(q)
-	if hit.is_empty():
-		return {}
-	var wn: Vector3 = hit["normal"]
-	if absf(wn.y) >= 0.38:
-		return {}
-	return hit
+	for off: Vector3 in [Vector3.ZERO, Vector3.DOWN * 0.45, Vector3.UP * 0.45, side * 0.28, side * -0.28]:
+		var origin: Vector3 = global_position + Vector3(0.0, y_offset, 0.0) + off
+		# A slope leans away from the chest, so the upper rays reach further
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + fwd * (dist + maxf(0.0, off.y)))
+		q.collision_mask = 1 << 0
+		q.exclude = [get_rid()]
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty() and _is_climbable(hit["normal"]):
+			return hit
+	return {}
 
 
 func _probe_ledge_above(wall_hit: Dictionary) -> Dictionary:
@@ -3575,18 +3835,18 @@ func _has_wall_ahead(dist: float = 0.78) -> bool:
 
 
 func try_enter_climb() -> bool:
-	if is_downed or is_mantling or _climb_regrab_cd > 0.0 or stamina < 6.0 or _wall_climb_budget <= 0.0:
+	if is_downed or is_mantling or _climb_regrab_cd > 0.0 or stamina < 6.0:
 		return false
 	var wall_hit: Dictionary = _probe_climb_wall(0.95, 1.15)
 	if wall_hit.is_empty():
 		return false
 	_climb_wall_normal = Vector3((wall_hit["normal"] as Vector3).x, 0.0, (wall_hit["normal"] as Vector3).z).normalized()
 	_climb_wall_pos = wall_hit["position"]
+	_climb_lost_t = 0.0
 	_holster_for_climb()
 	is_climbing = true
 	is_jetpacking = false
 	velocity = Vector3.ZERO
-	_snap_to_climb_wall()
 	# If lip is immediately overhead, drop cleanly into LEDGE_HANG first!
 	var ledge: Dictionary = _probe_ledge_above(wall_hit)
 	if not ledge.is_empty():
@@ -3621,8 +3881,24 @@ func _exit_climb(kick_away: bool = false) -> void:
 			animator.play_fullbody_override(&"jump_start", 0.25)
 
 
+# Floating mode slides along steep and overhanging rock without treating any of it as floor
+func _climb_move(v: Vector3) -> void:
+	velocity = v
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	wall_min_slide_angle = 0.0
+	move_and_slide()
+	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
+
+
+func _let_go_with_jump(leap: bool) -> void:
+	_exit_climb(leap)
+	_climb_jump_released = false
+	if not leap:
+		velocity = _climb_wall_normal * 2.0
+
+
 func _tick_free_climb(delta: float) -> void:
-	if is_downed or stamina <= 1.0 or _wall_climb_budget <= 0.0:
+	if is_downed or stamina <= 1.0:
 		_exit_climb(false)
 		return
 	# Release climb if player turns the camera away from the wall (past ~105 deg)
@@ -3634,9 +3910,15 @@ func _tick_free_climb(delta: float) -> void:
 	if Input.is_action_just_pressed("crouch"):
 		_exit_climb(false)
 		return
-	if Input.is_action_just_pressed("jump") and iv.y > 0.2:
-		_exit_climb(true)
+	if _jump_just_pressed():
+		_let_go_with_jump(iv.y > 0.2)
 		return
+
+	# Turn towards the surface, which may bend while climbing
+	var face_yaw: float = atan2(_climb_wall_normal.x, _climb_wall_normal.z)
+	var turn: float = wrapf(face_yaw - rotation.y, -PI, PI) * (1.0 - exp(-6.0 * delta))
+	rotation.y += turn
+	_yaw += turn
 
 	# Wall-plane axes: right along wall surface, up vertical
 	var right_axis: Vector3 = Vector3.UP.cross(_climb_wall_normal).normalized()
@@ -3644,7 +3926,6 @@ func _tick_free_climb(delta: float) -> void:
 	var moving: bool = move_v.length_squared() > 0.04
 	if moving:
 		spend_stamina(18.0 * delta)
-		_wall_climb_budget = maxf(0.0, _wall_climb_budget - delta * 0.65)
 	else:
 		spend_stamina(4.0 * delta)
 
@@ -3658,7 +3939,7 @@ func _tick_free_climb(delta: float) -> void:
 		)
 		q_head.collision_mask = 1 << 0
 		q_head.exclude = [get_rid()]
-		if is_on_ceiling() or not space.intersect_ray(q_head).is_empty():
+		if not space.intersect_ray(q_head).is_empty():
 			for step_out in [0.28, 0.52, 0.78]:
 				var side_orig: Vector3 = global_position + _climb_wall_normal * float(step_out) + Vector3(0.0, 1.72, 0.0)
 				var q_up_clear := PhysicsRayQueryParameters3D.create(side_orig, side_orig + Vector3(0.0, 0.45, 0.0))
@@ -3673,7 +3954,7 @@ func _tick_free_climb(delta: float) -> void:
 				var upper_hit: Dictionary = space.intersect_ray(q_upper)
 				if not upper_hit.is_empty():
 					var un: Vector3 = upper_hit["normal"]
-					if absf(un.y) < 0.42:
+					if _is_climbable(un):
 						_climb_wall_normal = Vector3(un.x, 0.0, un.z).normalized()
 						_climb_wall_pos = upper_hit["position"]
 						global_position = global_position.lerp(global_position + _climb_wall_normal * float(step_out) + Vector3(0.0, 0.34, 0.0), clampf(delta * 10.0, 0.25, 1.0))
@@ -3685,11 +3966,7 @@ func _tick_free_climb(delta: float) -> void:
 					if not lip_probe.is_empty():
 						_begin_ledge_mantle(lip_probe["position"])
 						return
-	var probe_orig: Vector3 = global_position + Vector3(0.0, 1.15, 0.0) + move_v * delta
-	var q_wall := PhysicsRayQueryParameters3D.create(probe_orig, probe_orig - _climb_wall_normal * 1.18)
-	q_wall.collision_mask = 1 << 0
-	q_wall.exclude = [get_rid()]
-	var wall_hit: Dictionary = space.intersect_ray(q_wall)
+	var wall_hit: Dictionary = _probe_climb_surface(-_climb_wall_normal, 1.18, 1.15)
 	if wall_hit.is_empty():
 		# Check if climbing past the top lip -> hang/mantle!
 		var lip_check := _probe_climb_wall(1.1, 0.55)
@@ -3700,13 +3977,19 @@ func _tick_free_climb(delta: float) -> void:
 				climb_state = ClimbState.LEDGE_HANG
 				_climb_anim_state = &"ledge_hang"
 				return
-		_exit_climb(false)
+		# Over a rounded top: walk on. Across a gap or hollow: keep going for a moment before falling.
+		_climb_lost_t += delta
+		if _climb_lost_t > 0.35 or _ground_clearance() < 0.25:
+			_exit_climb(false)
+			velocity = -_climb_wall_normal * WALK_SPEED * float(iv.y < -0.15)
+			return
+		_climb_move(move_v - _climb_wall_normal * 2.5)
 		return
+	_climb_lost_t = 0.0
 	var wn: Vector3 = wall_hit["normal"]
-	if absf(wn.y) >= 0.42:
-		_exit_climb(false)
-		return
-	_climb_wall_normal = Vector3(wn.x, 0.0, wn.z).normalized()
+	var flat_n := Vector3(wn.x, 0.0, wn.z).normalized()
+	# Smoothed, so single rough faces don't throw the hero around
+	_climb_wall_normal = _climb_wall_normal.lerp(flat_n, 1.0 - exp(-12.0 * delta)).normalized()
 	_climb_wall_pos = wall_hit["position"]
 	if iv.y < -0.2:
 		var ledge_up := _probe_ledge_above(wall_hit)
@@ -3719,12 +4002,17 @@ func _tick_free_climb(delta: float) -> void:
 				if Input.is_action_pressed("move_forward"):
 					_begin_ledge_mantle(_climb_ledge_top)
 				return
-	velocity = move_v
-	move_and_slide()
-	if is_on_floor() and iv.y > 0.25:
-		_exit_climb(false)
-		return
-	_snap_to_climb_wall()
+	# Move along the surface itself, and let the collision slide the body over bumps instead of placing it
+	var up_axis: Vector3 = (Vector3.UP - wn * wn.y).normalized()
+	var side_v: Vector3 = right_axis * (iv.x * CLIMB_SHIMMY_SPEED)
+	var gap: float = (global_position - _climb_wall_pos).dot(_climb_wall_normal) - CLIMB_WALL_OFFSET
+	var pull: Vector3 = -_climb_wall_normal * clampf(gap * 10.0, -3.0, 3.0)
+	_climb_move(up_axis * (-iv.y * CLIMB_UP_SPEED) + side_v + pull)
+	if iv.y > 0.25:
+		for i in get_slide_collision_count():
+			if get_slide_collision(i).get_normal().y > CLIMB_MAX_SLOPE_Y:
+				_exit_climb(false)
+				return
 	if absf(iv.x) > absf(iv.y) and absf(iv.x) > 0.15:
 		_climb_anim_state = &"climb_shimmy_right" if iv.x > 0.0 else &"climb_shimmy_left"
 	elif absf(iv.y) > 0.15:
@@ -3744,10 +4032,13 @@ func _tick_ledge_hang(delta: float) -> void:
 	_snap_to_climb_wall()
 	_climb_anim_state = &"ledge_hang"
 	var iv: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if _jump_just_pressed():
+		_let_go_with_jump(iv.y > 0.2)
+		return
 	if Input.is_action_just_pressed("crouch") or iv.y > 0.55:
 		_exit_climb(false)
 		return
-	if Input.is_action_just_pressed("jump") or iv.y < -0.35:
+	if iv.y < -0.35:
 		_begin_ledge_mantle(_climb_ledge_top)
 		return
 	if absf(iv.x) > 0.25:
@@ -3802,7 +4093,6 @@ func _tick_ledge_mantle(delta: float) -> void:
 		is_climbing = false
 		climb_state = ClimbState.NONE
 		double_jump_available = true
-		_wall_climb_budget = 2.6
 		_yaw = rotation.y
 		_unholster_after_climb()
 
@@ -3882,9 +4172,6 @@ func _resolve_tk_candidate(node: Node) -> Dictionary:
 
 func try_begin_telekinesis(target_override: Node3D = null) -> Dictionary:
 	if not has_force_access():
-		if _tk_hint_cd <= 0.0:
-			_tk_hint_cd = 2.0
-			GameEvents.toast_message.emit("Force Telekinesis requires Force sensitivity")
 		return {"ok": false, "reason": "no_force"}
 	if stamina < 8.0:
 		return {"ok": false, "reason": "low_stamina"}
@@ -4052,7 +4339,7 @@ func _tick_force_telekinesis(delta: float) -> void:
 			var sh_tk := _tk_target as SixDofShip
 			if next_p.y > sh_tk.global_position.y + 0.01 or next_p.y > sh_tk.bottom_offset + 0.85:
 				sh_tk.is_landed = false
-				sh_tk.autopilot_enabled = false
+				sh_tk.holds_still = false
 		_tk_target.global_position = next_p
 	elif _tk_target is CharacterBody3D:
 		var cb := _tk_target as CharacterBody3D

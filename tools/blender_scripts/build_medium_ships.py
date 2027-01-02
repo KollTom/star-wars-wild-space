@@ -438,6 +438,73 @@ def workbench(bm, x, y, side, ln=2.0):
     add_box(bm, CONSOLE, (0.02, 0.38, 0.26), (x - side * 0.195, y - ln * 0.02, 1.24), bevel=0.0)
 
 
+def bacta_tank(bm, bx, by):
+    """Healing tank with its status screen on the -X side."""
+    add_cyl(bm, GUN, 0.74, 0.30, (bx, by, 0.36), segs=28, r2=0.66)
+    add_cyl(bm, GUN, 0.62, 0.32, (bx, by, 2.44), segs=28, r2=0.70)
+    add_cyl(bm, BACTA, 0.50, 1.80, (bx, by, 1.40), segs=28)
+    for z in (0.54, 0.92, 1.88, 2.26):
+        add_torus(bm, BRASS if z in (0.54, 2.26) else SLATE, 0.53, 0.035, (bx, by, z), maj_segs=28, min_segs=6)
+    for k in range(4):
+        a = math.radians(k * 90 + 45)
+        add_cyl(bm, SLATE, 0.04, 1.86, (bx + math.cos(a) * 0.58, by + math.sin(a) * 0.58, 1.40), segs=8)
+    add_box(bm, GUN, (0.10, 0.42, 0.52), (bx - 0.72, by, 1.05), (0, -14, 0), bevel=0.03)
+    add_box(bm, CONSOLE, (0.02, 0.36, 0.42), (bx - 0.78, by, 1.05), (0, -14, 0), bevel=0.0)
+
+
+def reactor(bm, hx, hy):
+    """Hyperdrive core behind cage doors, front toward -X."""
+    add_cyl(bm, GUN, 0.62, 0.32, (hx, hy, 0.36), segs=24, r2=0.52)
+    add_cyl(bm, GUN, 0.52, 0.34, (hx, hy, 2.42), segs=24, r2=0.62)
+    add_cyl(bm, CYAN, 0.30, 1.76, (hx, hy, 1.40), segs=20)
+    for z in (0.66, 0.96, 1.26, 1.56, 1.86, 2.16):
+        add_torus(bm, SLATE if z not in (0.66, 2.16) else BRASS, 0.44, 0.055, (hx, hy, z), maj_segs=24, min_segs=6)
+    for dy in (-0.72, 0.72):
+        add_box(bm, GUN, (0.10, 0.10, 2.3), (hx - 0.72, hy + dy, 1.36), bevel=0.02)
+        add_box(bm, GUN, (1.4, 0.06, 2.3), (hx, hy + dy * 1.03, 1.36), bevel=0.01)
+    for z in (0.32, 2.48):
+        add_box(bm, GUN, (0.10, 1.5, 0.12), (hx - 0.72, hy, z), bevel=0.02)
+    for k in range(1, 8):
+        add_cyl(bm, SLATE, 0.014, 2.1, (hx - 0.72, hy - 0.72 + k * 0.18, 1.40), segs=6)
+    for z in (0.9, 1.4, 1.9):
+        add_box(bm, SLATE, (0.03, 1.36, 0.03), (hx - 0.72, hy, z), bevel=0.0)
+
+
+def sabacc_lounge(bm, tx, ty):
+    """Curved tufted booth, pedestal table, rug."""
+    add_box(bm, RUG, (3.0, 2.7, 0.02), (tx - 0.25, ty + 0.10, 0.225), bevel=0.0)
+    for k in range(7):
+        deg = 64 + k * 19
+        a = math.radians(deg)
+        x, y = tx + math.cos(a) * 1.55, ty + math.sin(a) * 1.55
+        ca, sa = math.cos(a), math.sin(a)
+        add_box(bm, GUN, (0.58, 0.60, 0.24), (x, y, 0.34), (0, 0, deg - 90), bevel=0.02)
+        add_box(bm, LEATHER, (0.60, 0.62, 0.20), (x - ca * 0.02, y - sa * 0.02, 0.56), (0, 0, deg - 90), bevel=0.07, segs=2, smooth=True)
+        add_box(bm, LEATHER, (0.70, 0.18, 0.66), (x + ca * 0.32, y + sa * 0.32, 0.92), (0, 0, deg - 90), bevel=0.07, segs=2, smooth=True)
+        add_box(bm, BRASS, (0.72, 0.05, 0.04), (x + ca * 0.36, y + sa * 0.36, 1.26), (0, 0, deg - 90), bevel=0.01)
+    add_cyl(bm, GUN, 0.42, 0.06, (tx, ty, 0.25), segs=24)
+    add_cyl(bm, SLATE, 0.18, 0.62, (tx, ty, 0.58), segs=18, r2=0.26)
+    add_cyl(bm, GUN, 0.74, 0.10, (tx, ty, 0.93), segs=32)
+    add_torus(bm, BRASS, 0.74, 0.035, (tx, ty, 0.96), maj_segs=36, min_segs=6)
+    for k in range(16):  # checkered playfield
+        a = math.radians(k * 22.5)
+        add_box(bm, AMBER if k % 2 else RUBBER, (0.17, 0.12, 0.012), (tx + math.cos(a) * 0.52, ty + math.sin(a) * 0.52, 0.985), (0, 0, k * 22.5), bevel=0.0)
+        if k % 4 == 1:
+            add_cyl(bm, CYAN, 0.045, 0.20, (tx + math.cos(a) * 0.52, ty + math.sin(a) * 0.52, 1.10), segs=8, r2=0.015)
+    add_cyl(bm, SCREEN, 0.26, 0.012, (tx, ty, 0.985), segs=24)
+    for rot in ((22, 18, 0), (-55, 42, 0), (78, 12, 0)):
+        add_torus(bm, AMBER, 0.24, 0.005, (tx, ty, 1.42), rot, maj_segs=24, min_segs=4)
+    add_sphere(bm, AMBER, 0.045, (tx, ty, 1.42), segs=10, rings=8)
+
+
+def wardrobe(bm, x, y):
+    """Mirror on a port wall whose face is at x."""
+    add_box(bm, GUN, (0.20, 1.06, 2.0), (x + 0.10, y, 1.24), bevel=0.04)
+    add_box(bm, BRASS, (0.04, 0.92, 1.78), (x + 0.21, y, 1.24), bevel=0.01)
+    add_box(bm, MIRROR, (0.03, 0.82, 1.66), (x + 0.23, y, 1.24), bevel=0.0)
+    add_box(bm, AMBER, (0.05, 0.82, 0.04), (x + 0.24, y, 2.18), bevel=0.0)
+
+
 def turret_hatch(bm, x, y, ceil):
     """Gunner station: floor plate, ceiling hatch, retracted ladder kept above head height."""
     add_cyl(bm, SLATE, 0.46, 0.012, (x, y, FLOOR + 0.004), segs=24)
@@ -1110,67 +1177,18 @@ def build_yt1300():
         add_cyl(bm, BRASS if k % 2 else CRIMSON, 0.018, 0.16, (-0.12 + k * 0.08, 4.18, 0.78), (18, 0, 0), segs=8)
     add_box(bm, GUN, (0.52, 0.06, 0.40), (0, 5.035, 1.08), (-24, 0, 0), bevel=0.02)
 
-    # bacta tank
-    bx, by = 2.85, 2.40
-    add_cyl(bm, GUN, 0.74, 0.30, (bx, by, 0.36), segs=28, r2=0.66)
-    add_cyl(bm, GUN, 0.62, 0.32, (bx, by, 2.44), segs=28, r2=0.70)
-    add_cyl(bm, BACTA, 0.50, 1.80, (bx, by, 1.40), segs=28)
-    for z in (0.54, 0.92, 1.88, 2.26):
-        add_torus(bm, BRASS if z in (0.54, 2.26) else SLATE, 0.53, 0.035, (bx, by, z), maj_segs=28, min_segs=6)
-    for k in range(4):
-        a = math.radians(k * 90 + 45)
-        add_cyl(bm, SLATE, 0.04, 1.86, (bx + math.cos(a) * 0.58, by + math.sin(a) * 0.58, 1.40), segs=8)
-    add_box(bm, GUN, (0.10, 0.42, 0.52), (bx - 0.72, by, 1.05), (0, -14, 0), bevel=0.03)
-    add_box(bm, CONSOLE, (0.02, 0.36, 0.42), (bx - 0.78, by, 1.05), (0, -14, 0), bevel=0.0)
+    bacta_tank(bm, 2.85, 2.40)
     for y in (1.62, 3.28):
         add_cyl(bm, OLIVE, 0.12, 0.86, (3.52, y, 0.66), segs=14)
         add_sphere(bm, OLIVE, 0.12, (3.52, y, 1.09), segs=12, rings=8)
         add_cyl(bm, BRASS, 0.04, 0.10, (3.52, y, 1.24), segs=8)
 
-    # hyperdrive core behind cage doors; slicing desk is its control station
-    hx, hy = 3.0, -2.62
-    add_cyl(bm, GUN, 0.62, 0.32, (hx, hy, 0.36), segs=24, r2=0.52)
-    add_cyl(bm, GUN, 0.52, 0.34, (hx, hy, 2.42), segs=24, r2=0.62)
-    add_cyl(bm, CYAN, 0.30, 1.76, (hx, hy, 1.40), segs=20)
-    for z in (0.66, 0.96, 1.26, 1.56, 1.86, 2.16):
-        add_torus(bm, SLATE if z not in (0.66, 2.16) else BRASS, 0.44, 0.055, (hx, hy, z), maj_segs=24, min_segs=6)
-    for dy in (-0.72, 0.72):
-        add_box(bm, GUN, (0.10, 0.10, 2.3), (2.28, hy + dy, 1.36), bevel=0.02)
-        add_box(bm, GUN, (1.4, 0.06, 2.3), (3.0, hy + dy * 1.03, 1.36), bevel=0.01)
-    for z in (0.32, 2.48):
-        add_box(bm, GUN, (0.10, 1.5, 0.12), (2.28, hy, z), bevel=0.02)
-    for k in range(1, 8):
-        add_cyl(bm, SLATE, 0.014, 2.1, (2.28, hy - 0.72 + k * 0.18, 1.40), segs=6)
-    for z in (0.9, 1.4, 1.9):
-        add_box(bm, SLATE, (0.03, 1.36, 0.03), (2.28, hy, z), bevel=0.0)
+    # slicing desk is the control station of the hyperdrive core
+    reactor(bm, 3.0, -2.62)
     slicing_desk(bm, (CAB_X, -1.28 + 0.02), 1)
     holo_table(bm, 2.55, 0.35, 0.40)
 
-    # sabacc lounge: curved tufted booth, pedestal table, rug
-    tx, ty = -1.75, 1.35
-    add_box(bm, RUG, (3.0, 2.7, 0.02), (-2.0, 1.45, 0.225), bevel=0.0)
-    for k in range(7):
-        deg = 64 + k * 19
-        a = math.radians(deg)
-        x, y = tx + math.cos(a) * 1.55, ty + math.sin(a) * 1.55
-        ca, sa = math.cos(a), math.sin(a)
-        add_box(bm, GUN, (0.58, 0.60, 0.24), (x, y, 0.34), (0, 0, deg - 90), bevel=0.02)
-        add_box(bm, LEATHER, (0.60, 0.62, 0.20), (x - ca * 0.02, y - sa * 0.02, 0.56), (0, 0, deg - 90), bevel=0.07, segs=2, smooth=True)
-        add_box(bm, LEATHER, (0.70, 0.18, 0.66), (x + ca * 0.32, y + sa * 0.32, 0.92), (0, 0, deg - 90), bevel=0.07, segs=2, smooth=True)
-        add_box(bm, BRASS, (0.72, 0.05, 0.04), (x + ca * 0.36, y + sa * 0.36, 1.26), (0, 0, deg - 90), bevel=0.01)
-    add_cyl(bm, GUN, 0.42, 0.06, (tx, ty, 0.25), segs=24)
-    add_cyl(bm, SLATE, 0.18, 0.62, (tx, ty, 0.58), segs=18, r2=0.26)
-    add_cyl(bm, GUN, 0.74, 0.10, (tx, ty, 0.93), segs=32)
-    add_torus(bm, BRASS, 0.74, 0.035, (tx, ty, 0.96), maj_segs=36, min_segs=6)
-    for k in range(16):  # checkered playfield
-        a = math.radians(k * 22.5)
-        add_box(bm, AMBER if k % 2 else RUBBER, (0.17, 0.12, 0.012), (tx + math.cos(a) * 0.52, ty + math.sin(a) * 0.52, 0.985), (0, 0, k * 22.5), bevel=0.0)
-        if k % 4 == 1:
-            add_cyl(bm, CYAN, 0.045, 0.20, (tx + math.cos(a) * 0.52, ty + math.sin(a) * 0.52, 1.10), segs=8, r2=0.015)
-    add_cyl(bm, SCREEN, 0.26, 0.012, (tx, ty, 0.985), segs=24)
-    for rot in ((22, 18, 0), (-55, 42, 0), (78, 12, 0)):
-        add_torus(bm, AMBER, 0.24, 0.005, (tx, ty, 1.42), rot, maj_segs=24, min_segs=4)
-    add_sphere(bm, AMBER, 0.045, (tx, ty, 1.42), segs=10, rings=8)
+    sabacc_lounge(bm, -1.75, 1.35)
 
     # engineering bench, stools, wardrobe mirror
     workbench(bm, -CAB_X, -1.95, -1, 2.2)
@@ -1178,10 +1196,7 @@ def build_yt1300():
         add_cyl(bm, GUN, 0.17, 0.04, (-2.55, y, 0.24), segs=16)
         add_cyl(bm, BRASS, 0.03, 0.46, (-2.55, y, 0.48), segs=8)
         add_cyl(bm, LEATHER, 0.19, 0.09, (-2.55, y, 0.74), segs=20)
-    add_box(bm, GUN, (0.20, 1.06, 2.0), (-CAB_X + 0.10, -3.62, 1.24), bevel=0.04)
-    add_box(bm, BRASS, (0.04, 0.92, 1.78), (-CAB_X + 0.21, -3.62, 1.24), bevel=0.01)
-    add_box(bm, MIRROR, (0.03, 0.82, 1.66), (-CAB_X + 0.23, -3.62, 1.24), bevel=0.0)
-    add_box(bm, AMBER, (0.05, 0.82, 0.04), (-CAB_X + 0.24, -3.62, 2.18), bevel=0.0)
+    wardrobe(bm, -CAB_X, -3.62)
     crate(bm, 2.35, -4.35, (0.7, 0.7, 0.55))
     crate(bm, 2.35, -4.35, (0.46, 0.46, 0.36), TAN, FLOOR + 0.54)
 

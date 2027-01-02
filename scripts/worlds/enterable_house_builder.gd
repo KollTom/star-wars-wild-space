@@ -195,24 +195,19 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 		_box(root, Vector3(0.14, 0.80, 0.78), Vector3(-w * 0.24 + lx, 0.44, -d * 0.24), wood_mat, Vector3.ZERO, true, batches, false)
 
 	# Solid frontier bunk / storage chest (right wall)
-	_box(root, Vector3(1.15, 0.58, 2.05), Vector3(w * 0.30, 0.39, -0.35), metal_mat, Vector3.ZERO, true, batches, false)
-	_append_colored_box(vc_solid_st, Vector3(1.04, 0.16, 1.92), Vector3(w * 0.30, 0.74, -0.35), Vector3.ZERO, Color(0.76, 0.68, 0.54))
+	var bed := _box_collider(root, Vector3(1.15, 0.72, 2.05), Vector3(w * 0.30, 0.46, -0.35))
+	_prop(root, "Bed", Vector3(w * 0.30, 0.10, -0.35))
+	if interact_kind == "wardrobe":
+		bed.name = "ExileQuartersBed"
+		_tag_interactable(bed, "Rest in your bed", "bed")
 
 	# Interactive interior terminal / supply locker / Wardrobe Mirror (center back wall!)
 	var locker_pos := Vector3(0.0, 0.92, -d * 0.5 + 0.78)
 	var locker_sb: StaticBody3D
 	if interact_kind == "wardrobe":
-		locker_sb = _box(root, Vector3(1.42, 2.22, 0.52), Vector3(0.0, 1.11, -d * 0.5 + 0.72), metal_mat, Vector3.ZERO, true, batches, false)
+		locker_sb = _box_collider(root, Vector3(1.42, 2.22, 0.52), Vector3(0.0, 1.11, -d * 0.5 + 0.72))
 		locker_sb.name = "ExileQuartersWardrobeMirror"
-		var w_brass := Color(0.78, 0.58, 0.28)
-		_append_colored_box(vc_solid_st, Vector3(1.56, 0.16, 0.64), Vector3(0.0, 0.08, -d * 0.5 + 0.74), Vector3.ZERO, metal_mat.albedo_color if metal_mat is StandardMaterial3D else Color(0.20, 0.21, 0.24))
-		_append_colored_box(vc_solid_st, Vector3(1.56, 0.14, 0.64), Vector3(0.0, 2.24, -d * 0.5 + 0.76), Vector3.ZERO, metal_mat.albedo_color if metal_mat is StandardMaterial3D else Color(0.20, 0.21, 0.24))
-		for sx in [-0.56, 0.56]:
-			_append_colored_box(vc_solid_st, Vector3(0.10, 1.88, 0.12), Vector3(sx, 1.16, -d * 0.5 + 0.98), Vector3.ZERO, w_brass)
-		_append_colored_box(vc_solid_st, Vector3(1.22, 0.10, 0.12), Vector3(0.0, 2.05, -d * 0.5 + 0.98), Vector3.ZERO, w_brass)
-		_append_colored_box(vc_solid_st, Vector3(1.22, 0.10, 0.12), Vector3(0.0, 0.26, -d * 0.5 + 0.98), Vector3.ZERO, w_brass)
-		_append_colored_box(vc_unshaded_st, Vector3(1.00, 1.68, 0.05), Vector3(0.0, 1.16, -d * 0.5 + 1.00), Vector3.ZERO, Color(0.24, 0.76, 0.94))
-		_append_colored_box(vc_unshaded_st, Vector3(0.92, 0.10, 0.20), Vector3(0.0, 2.34, -d * 0.5 + 0.92), Vector3.ZERO, Color(1.0, 0.78, 0.36))
+		_prop(root, "WardrobeMirror", Vector3(0.0, 0.10, -d * 0.5 + 0.72))
 	elif interact_kind == "relay":
 		# Imperial relay console: wide black control desk in front of a tall crest wall, lit in red
 		var back_z: float = -d * 0.5 + 0.55
@@ -238,8 +233,8 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 			_append_colored_box(vc_unshaded_st, Vector3(0.36, 0.08, 0.02), Vector3(0.0, 1.78, back_z + 0.06) + spoke * 0.40, Vector3(0.0, 0.0, -a), Color(0.92, 0.94, 0.98))
 		_append_colored_box(vc_unshaded_st, Vector3(0.20, 0.20, 0.02), Vector3(0.0, 1.78, back_z + 0.07), Vector3(0.0, 0.0, 45.0), Color(0.92, 0.94, 0.98))
 	else:
-		locker_sb = _box(root, Vector3(1.1, 1.65, 0.55), locker_pos, metal_mat, Vector3.ZERO, true, batches, false)
-		_append_colored_box(vc_unshaded_st, Vector3(0.72, 0.44, 0.06), Vector3(0.0, 1.24, -d * 0.5 + 1.08), Vector3.ZERO, Color(0.95, 0.68, 0.24))
+		locker_sb = _box_collider(root, Vector3(1.1, 1.65, 0.55), locker_pos)
+		_prop(root, "SupplyLocker", Vector3(0.0, 0.10, locker_pos.z))
 
 	# Commit batched ArrayMesh MeshInstance3Ds grouped by Material
 	_commit_batch_dict(root, "ExtShadow", batches["ext_shadow"], GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 220.0)
@@ -257,11 +252,21 @@ static func build_house(parent: Node3D, variant: String, pos: Vector3, yaw_deg: 
 	_commit_st_mesh(root, "EmissiveScreens", vc_unshaded_st, vc_unshaded_mat, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 55.0)
 
 	# Tag metadata so mos_vespera wires [E] interaction seamlessly!
-	locker_sb.add_to_group("house_interactables")
-	locker_sb.set_meta("house_label", house_label)
-	locker_sb.set_meta("house_kind", interact_kind)
-	locker_sb.set_meta("house_cooldown", 0.0)
+	_tag_interactable(locker_sb, house_label, interact_kind)
 	return root
+
+
+static func _tag_interactable(body: StaticBody3D, label: String, kind: String) -> void:
+	body.add_to_group("house_interactables")
+	body.set_meta("house_label", label)
+	body.set_meta("house_kind", kind)
+
+
+static func _prop(parent: Node3D, prop: String, pos: Vector3) -> void:
+	var mi := PropModels.make(prop)
+	mi.position = pos
+	mi.visibility_range_end = 55.0
+	parent.add_child(mi)
 
 
 static func _get_st(bucket: Dictionary, mat: Material) -> SurfaceTool:

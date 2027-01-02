@@ -18,6 +18,9 @@ var _bob_clock: float = 0.0
 var _scan_ring: MeshInstance3D
 
 
+const ENABLED: bool = false  # switched off for now, true brings companion droids back
+
+
 func _ready() -> void:
 	if GameEvents != null and not GameEvents.player_damaged_target.is_connected(_on_player_damaged_target):
 		GameEvents.player_damaged_target.connect(_on_player_damaged_target)

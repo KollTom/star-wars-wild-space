@@ -11,6 +11,7 @@ var blast_radius: float = 8.0
 var fuse_time: float = 1.8
 var impact_fuse: bool = false
 var thrower: Node = null
+var is_copy: bool = false  # co-op: thrown in another game, can only hurt this player
 
 var _age: float = 0.0
 var _detonated: bool = false
@@ -28,6 +29,7 @@ func setup(origin: Vector3, launch_vel: Vector3, spec: Dictionary, owner_node: N
 	global_position = origin
 	linear_velocity = launch_vel
 	angular_velocity = Vector3(randf_range(-8.0, 8.0), randf_range(-8.0, 8.0), randf_range(-8.0, 8.0))
+	FightSync.tell_grenade(self)
 
 
 func _ready() -> void:
@@ -45,6 +47,11 @@ func _ready() -> void:
 	col.shape = sp
 	add_child(col)
 
+	_dress()
+	CurvedWorldHelper.apply_recursive(self)
+
+
+func _dress() -> void:
 	var shell := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = 0.135
@@ -89,8 +96,6 @@ func _ready() -> void:
 	led.position = Vector3(0.0, 0.135, 0.0)
 	add_child(led)
 
-	CurvedWorldHelper.apply_recursive(self)
-
 
 func _kind_color() -> Color:
 	match grenade_kind:
@@ -98,6 +103,8 @@ func _kind_color() -> Color:
 			return Color(0.22, 0.86, 1.0)
 		"cryo":
 			return Color(0.60, 0.90, 1.0)
+		"lava":
+			return Color(1.0, 0.45, 0.10)
 		_:
 			return Color(1.0, 0.36, 0.14)
 
@@ -152,6 +159,17 @@ func detonate() -> void:
 	AudioDirector.play_sfx_3d("ship_explosion", blast_pos, -1.5, 0.08)
 
 	if is_inside_tree() and get_tree() != null:
+		var hero := get_tree().get_first_node_in_group("player") as HeroController
+		if is_instance_valid(thrower) and (thrower is FrontierNPC or thrower is Creature) and hero != null and hero.health != null:
+			var away: Vector3 = hero.global_position + Vector3.UP - blast_pos
+			if away.length() < blast_radius:
+				var near: float = 1.0 - away.length() / blast_radius * 0.65
+				hero.health.take_damage(blast_damage * near, false, hero.global_position + Vector3.UP, "grenade")
+				hero.velocity += (away.normalized() + Vector3.UP * 0.5) * 9.0 * near
+				hero.add_trauma(0.7)
+		if is_copy:
+			queue_free()
+			return
 		var seen: Dictionary = {}
 		for grp in ["force_pushable", "enemy_turrets", "targetable_ships", "force_telekinesis_props"]:
 			for node in get_tree().get_nodes_in_group(grp):

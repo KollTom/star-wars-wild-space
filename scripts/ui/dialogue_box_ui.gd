@@ -21,6 +21,9 @@ var _continue_btn: Button
 var _portrait_medallion: _PortraitMedallion
 var _diamond_pip: _ContinueDiamond
 var _pulse_t: float = 0.0
+var _answers: PackedStringArray = PackedStringArray()
+var _picked: Callable = Callable()
+var _answer_box: VBoxContainer
 
 
 class _PortraitMedallion extends Control:
@@ -111,9 +114,9 @@ func _build_ui() -> void:
 
 	var bottom_anchor := Control.new()
 	bottom_anchor.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom_anchor.offset_left = -388.0
-	bottom_anchor.offset_right = 388.0
-	bottom_anchor.offset_top = -182.0
+	bottom_anchor.offset_left = -458.0
+	bottom_anchor.offset_right = 458.0
+	bottom_anchor.offset_top = -210.0
 	bottom_anchor.offset_bottom = -22.0
 	bottom_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bottom_anchor)
@@ -121,7 +124,7 @@ func _build_ui() -> void:
 	# Main slate-navy & hammered-brass chamfered dialogue box body
 	var main_box := PanelContainer.new()
 	main_box.position = Vector2(54.0, 26.0)
-	main_box.size = Vector2(716.0, 128.0)
+	main_box.size = Vector2(856.0, 156.0)
 	main_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	main_box.add_theme_stylebox_override("panel", FrontierTheme.panel_style(true, 24, 18, Color(0.055, 0.082, 0.122, 0.96)))
 	main_box.gui_input.connect(func(ev: InputEvent) -> void:
@@ -148,7 +151,7 @@ func _build_ui() -> void:
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_lbl.add_theme_font_override("font", book_font)
-	_body_lbl.add_theme_font_size_override("font_size", 17)
+	_body_lbl.add_theme_font_size_override("font_size", 22)
 	_body_lbl.add_theme_color_override("font_color", FrontierTheme.COL_INK)
 	_body_lbl.add_theme_constant_override("line_spacing", 3)
 	text_margin.add_child(_body_lbl)
@@ -160,10 +163,11 @@ func _build_ui() -> void:
 
 	_continue_btn = Button.new()
 	_continue_btn.name = "DialogueContinueButton"
-	_continue_btn.text = "[E] Continue"
+	_continue_btn.text = "[Space] Continue"
 	_continue_btn.flat = true
+	_continue_btn.focus_mode = Control.FOCUS_NONE  # or Space would click it after a mouse click, and the hero would jump
 	_continue_btn.add_theme_font_override("font", book_font)
-	_continue_btn.add_theme_font_size_override("font_size", 14)
+	_continue_btn.add_theme_font_size_override("font_size", 16)
 	_continue_btn.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
 	_continue_btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	_continue_btn.pressed.connect(advance)
@@ -172,6 +176,16 @@ func _build_ui() -> void:
 	_diamond_pip = _ContinueDiamond.new()
 	_diamond_pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	foot.add_child(_diamond_pip)
+
+	# Ready-made answers, above the box on the right
+	_answer_box = VBoxContainer.new()
+	_answer_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_answer_box.offset_left = -80.0
+	_answer_box.offset_right = 452.0
+	_answer_box.offset_bottom = -194.0
+	_answer_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_answer_box.add_theme_constant_override("separation", 6)
+	add_child(_answer_box)
 
 	# Raised engraved Nameplate Ribbon overlapping the top-left border!
 	var ribbon := PanelContainer.new()
@@ -184,7 +198,7 @@ func _build_ui() -> void:
 	_speaker_lbl.name = "DialogueSpeakerLabel"
 	_speaker_lbl.text = "Speaker"
 	_speaker_lbl.add_theme_font_override("font", title_font)
-	_speaker_lbl.add_theme_font_size_override("font_size", 17)
+	_speaker_lbl.add_theme_font_size_override("font_size", 20)
 	_speaker_lbl.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
 	ribbon.add_child(_speaker_lbl)
 
@@ -198,9 +212,12 @@ func is_open() -> bool:
 	return visible
 
 
-func open_dialogue(speaker: String, role: String, lines: PackedStringArray) -> void:
+func open_dialogue(speaker: String, role: String, lines: PackedStringArray, answers: PackedStringArray = PackedStringArray(), picked: Callable = Callable()) -> void:
 	if lines.is_empty():
 		return
+	_answers = answers
+	_picked = picked
+	_clear_answers()
 	_lines = lines
 	_line_idx = 0
 	var header: String = ("%s  ·  %s" % [speaker, role]) if role != "" else speaker
@@ -226,7 +243,51 @@ func _update_prompt_label() -> void:
 	if _continue_btn == null:
 		return
 	var is_last: bool = (_line_idx >= _lines.size() - 1)
-	_continue_btn.text = "[E] Close" if is_last else "[E] Continue"
+	_continue_btn.text = "[Space] Close" if is_last else "[Space] Continue"
+	var asks: bool = is_last and not _answers.is_empty()
+	_continue_btn.visible = not asks
+	_diamond_pip.visible = not asks
+
+
+func _show_answers() -> void:
+	for i in _answers.size():
+		var b := Button.new()
+		b.text = "%d    %s" % [i + 1, _answers[i]]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.focus_mode = Control.FOCUS_NONE
+		FrontierTheme.apply_button(b, false, 20, 9)
+		b.add_theme_font_override("font", FrontierTheme.make_book_font())
+		b.pressed.connect(pick.bind(i))
+		_answer_box.add_child(b)
+
+
+func _clear_answers() -> void:
+	for b in _answer_box.get_children():
+		_answer_box.remove_child(b)
+		b.queue_free()
+
+
+func pick(i: int) -> void:
+	if i >= _answer_box.get_child_count():
+		return
+	var then: Callable = _picked
+	close_dialogue()
+	if then.is_valid():
+		then.call(i)
+
+
+# Number keys choose an answer, before anything else can use them
+func _input(event: InputEvent) -> void:
+	if not visible or get_tree().paused or _answer_box.get_child_count() == 0:
+		return
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	for i in _answers.size():
+		if key.physical_keycode == KEY_1 + i or key.physical_keycode == KEY_KP_1 + i:
+			pick(i)
+			get_viewport().set_input_as_handled()
+			return
 
 
 func advance() -> void:
@@ -239,7 +300,7 @@ func advance() -> void:
 		return
 	if _line_idx + 1 < _lines.size():
 		_start_line(_line_idx + 1)
-	else:
+	elif _answers.is_empty():  # an answer needs a choice, so that Space never picks one by accident
 		close_dialogue()
 
 
@@ -248,6 +309,8 @@ func close_dialogue() -> void:
 	_lines = PackedStringArray()
 	_line_idx = 0
 	_reveal_done = true
+	_answers = PackedStringArray()
+	_clear_answers()
 	dialogue_finished.emit()
 
 
@@ -265,3 +328,5 @@ func _process(delta: float) -> void:
 			_reveal_done = true
 		else:
 			_body_lbl.visible_characters = int(_visible_chars)
+	elif _line_idx == _lines.size() - 1 and not _answers.is_empty() and _answer_box.get_child_count() == 0:
+		_show_answers()

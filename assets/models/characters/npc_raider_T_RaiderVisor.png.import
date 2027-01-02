@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bul8jhselxd8w"
-path="res://.godot/imported/npc_raider_T_RaiderVisor.png-0375fdf268bb6f02ba290b3b253ad4a4.ctex"
+path.s3tc="res://.godot/imported/npc_raider_T_RaiderVisor.png-0375fdf268bb6f02ba290b3b253ad4a4.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "f28c4f294973c23de71b2f5697241eaf"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/characters/npc_raider_T_RaiderVisor.png"
-dest_files=["res://.godot/imported/npc_raider_T_RaiderVisor.png-0375fdf268bb6f02ba290b3b253ad4a4.ctex"]
+dest_files=["res://.godot/imported/npc_raider_T_RaiderVisor.png-0375fdf268bb6f02ba290b3b253ad4a4.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -5,6 +5,7 @@ extends RefCounted
 # for both SixDofShip starfighters/freighters and HoverVehicle repulsor speeders.
 
 const MAX_ACTIVE_CHUNKS: int = 10
+static var _puff_mat: StandardMaterial3D
 static var _active_wreck_chunks: Array[RigidBody3D] = []
 static var _cached_ember_mat: StandardMaterial3D
 static var _cached_outer_mats: Dictionary = {}
@@ -55,16 +56,8 @@ static func spawn_impact_vfx(parent_node: Node, hit_pos: Vector3, severity: Stri
 	pm.initial_velocity_max = 24.0 if is_cat else (15.0 if is_hard else 10.0)
 	pm.gravity = Vector3(0.0, -9.8, 0.0)
 	burst.process_material = pm
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.42, 0.42, 0.42) if is_cat else (Vector3(0.24, 0.24, 0.24) if is_hard else Vector3(0.14, 0.14, 0.14))
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.56, 0.16) if is_cat else Color(1.0, 0.72, 0.28)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.38, 0.08) if is_cat else Color(1.0, 0.58, 0.18)
-	mat.emission_energy_multiplier = 5.0 if is_cat else 3.6
-	bm.material = mat
-	burst.draw_pass_1 = bm
+	pm.color_ramp = _fade_ramp(Color(1.0, 0.62, 0.18), Color(1.0, 0.26, 0.04, 0.0))
+	burst.draw_pass_1 = _puff_mesh(0.62 if is_cat else (0.4 if is_hard else 0.24))
 	parent_node.add_child(burst)
 	burst.global_position = hit_pos
 	burst.emitting = true
@@ -128,14 +121,10 @@ static func spawn_impact_vfx(parent_node: Node, hit_pos: Vector3, severity: Stri
 			spm.initial_velocity_max = 6.5
 			spm.gravity = Vector3(0.0, 1.5, 0.0)
 			smoke.process_material = spm
-			var sbm := BoxMesh.new()
-			sbm.size = Vector3(0.85, 0.85, 0.85)
-			var skmat := StandardMaterial3D.new()
-			skmat.albedo_color = Color(0.14, 0.13, 0.12, 0.72)
-			skmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			skmat.roughness = 0.98
-			sbm.material = skmat
-			smoke.draw_pass_1 = sbm
+			spm.scale_min = 0.7
+			spm.scale_max = 1.3
+			spm.color_ramp = _fade_ramp(Color(0.1, 0.09, 0.09, 0.75), Color(0.2, 0.18, 0.17, 0.0))
+			smoke.draw_pass_1 = _puff_mesh(2.4)
 			parent_node.add_child(smoke)
 			smoke.global_position = hit_pos
 			smoke.emitting = true
@@ -166,16 +155,8 @@ static func attach_fire_plume(target: Node3D, local_offset: Vector3 = Vector3(0.
 	fpm.initial_velocity_max = 3.8
 	fpm.gravity = Vector3(0.0, 2.2, 0.0)
 	flame.process_material = fpm
-	var fbm := BoxMesh.new()
-	fbm.size = Vector3(0.28, 0.34, 0.28)
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color(1.0, 0.48, 0.10)
-	fmat.emission_enabled = true
-	fmat.emission = Color(1.0, 0.38, 0.06)
-	fmat.emission_energy_multiplier = 4.0
-	fbm.material = fmat
-	flame.draw_pass_1 = fbm
+	fpm.color_ramp = _fade_ramp(Color(1.0, 0.58, 0.16, 0.8), Color(0.85, 0.18, 0.04, 0.0))
+	flame.draw_pass_1 = _puff_mesh(0.8)
 	root.add_child(flame)
 
 	var smoke := GPUParticles3D.new()
@@ -188,14 +169,10 @@ static func attach_fire_plume(target: Node3D, local_offset: Vector3 = Vector3(0.
 	spm.initial_velocity_max = 3.5
 	spm.gravity = Vector3(0.0, 1.8, 0.0)
 	smoke.process_material = spm
-	var sbm := BoxMesh.new()
-	sbm.size = Vector3(0.42, 0.42, 0.42)
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.12, 0.12, 0.12, 0.65)
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smat.roughness = 0.96
-	sbm.material = smat
-	smoke.draw_pass_1 = sbm
+	spm.scale_min = 0.7
+	spm.scale_max = 1.3
+	spm.color_ramp = _fade_ramp(Color(0.1, 0.09, 0.09, 0.75), Color(0.2, 0.18, 0.17, 0.0))
+	smoke.draw_pass_1 = _puff_mesh(1.3)
 	root.add_child(smoke)
 
 	var fire_lgt := OmniLight3D.new()
@@ -224,16 +201,8 @@ static func spawn_local_fire_node(target: Node3D, local_offset: Vector3, scale_m
 	fpm.initial_velocity_max = 4.2 * scale_mult
 	fpm.gravity = Vector3(0.0, 2.4, 0.0)
 	flame.process_material = fpm
-	var fbm := BoxMesh.new()
-	fbm.size = Vector3(0.32, 0.40, 0.32) * scale_mult
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.albedo_color = Color(1.0, 0.50, 0.12)
-	fmat.emission_enabled = true
-	fmat.emission = Color(1.0, 0.36, 0.06)
-	fmat.emission_energy_multiplier = 4.4
-	fbm.material = fmat
-	flame.draw_pass_1 = fbm
+	fpm.color_ramp = _fade_ramp(Color(1.0, 0.58, 0.16, 0.8), Color(0.85, 0.18, 0.04, 0.0))
+	flame.draw_pass_1 = _puff_mesh(0.95 * scale_mult)
 	root.add_child(flame)
 
 	var smoke := GPUParticles3D.new()
@@ -246,14 +215,10 @@ static func spawn_local_fire_node(target: Node3D, local_offset: Vector3, scale_m
 	spm.initial_velocity_max = 3.4 * scale_mult
 	spm.gravity = Vector3(0.0, 1.9, 0.0)
 	smoke.process_material = spm
-	var sbm := BoxMesh.new()
-	sbm.size = Vector3(0.46, 0.46, 0.46) * scale_mult
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.11, 0.11, 0.12, 0.62)
-	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	smat.roughness = 0.96
-	sbm.material = smat
-	smoke.draw_pass_1 = sbm
+	spm.scale_min = 0.7
+	spm.scale_max = 1.3
+	spm.color_ramp = _fade_ramp(Color(0.1, 0.09, 0.09, 0.75), Color(0.2, 0.18, 0.17, 0.0))
+	smoke.draw_pass_1 = _puff_mesh(1.7 * scale_mult)
 	root.add_child(smoke)
 
 	var lgt := OmniLight3D.new()
@@ -263,6 +228,72 @@ static func spawn_local_fire_node(target: Node3D, local_offset: Vector3, scale_m
 	lgt.shadow_enabled = false
 	root.add_child(lgt)
 	return root
+
+
+# Soft round billboard; the particle's own colour tints it
+# A trail of dark smoke that stays behind in the air. secs is how long a puff hangs there.
+static func attach_smoke(target: Node3D, local_offset: Vector3, scale_mult: float = 1.0, secs: float = 2.4) -> Node3D:
+	var smoke := GPUParticles3D.new()
+	smoke.name = "DamageSmoke"
+	smoke.position = local_offset
+	smoke.amount = 90
+	smoke.fixed_fps = 60  # keeps the trail closed behind a fast ship
+	smoke.lifetime = secs
+	smoke.visibility_aabb = AABB(Vector3.ONE * -120.0, Vector3.ONE * 240.0)
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3.UP
+	pm.spread = 16.0
+	pm.initial_velocity_min = 1.2 * scale_mult
+	pm.initial_velocity_max = 2.2 * scale_mult
+	pm.gravity = Vector3(0.4, 0.5, 0.0)
+	pm.scale_min = 0.6
+	pm.scale_max = 1.2
+	var grow := Curve.new()
+	grow.max_value = 3.0
+	grow.add_point(Vector2(0.0, 0.6))
+	grow.add_point(Vector2(1.0, 3.0))
+	pm.scale_curve = CurveTexture.new()
+	(pm.scale_curve as CurveTexture).curve = grow
+	pm.color_ramp = _fade_ramp(Color(0.09, 0.08, 0.08, 0.8), Color(0.22, 0.2, 0.19, 0.0))
+	smoke.process_material = pm
+	smoke.draw_pass_1 = _puff_mesh(1.5 * scale_mult)
+	target.add_child(smoke)
+	return smoke
+
+
+static func _puff_mesh(size: float) -> QuadMesh:
+	if _puff_mat == null:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.7), Color(1, 1, 1, 0)])
+		var tex := GradientTexture2D.new()
+		tex.gradient = g
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		_puff_mat = StandardMaterial3D.new()
+		_puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_puff_mat.vertex_color_use_as_albedo = true
+		_puff_mat.albedo_texture = tex
+		_puff_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		# Never fill the screen when the camera stands in the smoke
+		_puff_mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		_puff_mat.distance_fade_min_distance = 2.0
+		_puff_mat.distance_fade_max_distance = 9.0
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * size
+	quad.material = _puff_mat
+	return quad
+
+
+static func _fade_ramp(from: Color, to: Color) -> GradientTexture1D:
+	var g := Gradient.new()
+	g.set_color(0, from)
+	g.set_color(1, to)
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = g
+	return ramp
 
 
 static func _prune_wreck_pool() -> void:
@@ -384,10 +415,8 @@ static func spawn_wreckage_breakup(parent_node: Node, origin_xform: Transform3D,
 			fpm.initial_velocity_max = 3.2
 			fpm.gravity = Vector3(0.0, 1.4, 0.0)
 			flame.process_material = fpm
-			var fbm := BoxMesh.new()
-			fbm.size = Vector3(0.24, 0.24, 0.24) * clampf(scale_mult, 0.7, 1.5)
-			fbm.material = _cached_ember_mat
-			flame.draw_pass_1 = fbm
+			fpm.color_ramp = _fade_ramp(Color(1.0, 0.58, 0.16, 0.8), Color(0.85, 0.18, 0.04, 0.0))
+			flame.draw_pass_1 = _puff_mesh(0.5 * clampf(scale_mult, 0.7, 1.5))
 			flame.position = Vector3(0.0, sz.y * 0.45, 0.0)
 			rb.add_child(flame)
 

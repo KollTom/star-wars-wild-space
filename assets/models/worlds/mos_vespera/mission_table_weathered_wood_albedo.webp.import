@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bgnnmng1w6v4p"
-path="res://.godot/imported/mission_table_weathered_wood_albedo.webp-e4aa63ec40912217df5e6b68e7373cd3.ctex"
+path.s3tc="res://.godot/imported/mission_table_weathered_wood_albedo.webp-e4aa63ec40912217df5e6b68e7373cd3.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "b50df83a8e74f972d5bcf197a89e250a"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/worlds/mos_vespera/mission_table_weathered_wood_albedo.webp"
-dest_files=["res://.godot/imported/mission_table_weathered_wood_albedo.webp-e4aa63ec40912217df5e6b68e7373cd3.ctex"]
+dest_files=["res://.godot/imported/mission_table_weathered_wood_albedo.webp-e4aa63ec40912217df5e6b68e7373cd3.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -2,17 +2,19 @@ class_name SalvageCrate
 extends StaticBody3D
 
 # World-gathered salvage crate for Mos Vespera & Frontier zones.
-# Press E within reach to collect alloys, circuits, credits, and +35 XP. Respawns after 45s.
+# Press E within reach to collect alloys, circuits, credits, and +35 XP. Comes back after respawn_delay, see WorldLoot.
 
 @export var crate_label: String = "Salvage crate"
 @export var interact_radius: float = 3.0
-@export var respawn_delay: float = 1500.0
+@export var respawn_delay: float = WorldLoot.LOOT_SECONDS
 @export var loot_credits: int = 15
 @export var loot_xp: int = 22
 @export var loot_tier: int = 0  # 0 common alloys, 1 rare (beskar/kyber chance)
 @export var managed_by_world: bool = false
 
-var _available: bool = true
+var _key: String
+var _shown: bool = true
+var _solid := CollisionShape3D.new()
 var _player_near: bool = false
 var _mesh: MeshInstance3D
 var _beacon: OmniLight3D
@@ -22,37 +24,14 @@ func _ready() -> void:
 	add_to_group("salvage_crates")
 	collision_layer = 1 | (1 << 5)
 	collision_mask = 0
-	var col := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = Vector3(1.1, 0.72, 0.76)
-	col.shape = bs
-	col.position = Vector3(0.0, 0.36, 0.0)
-	add_child(col)
+	_solid.shape = bs
+	_solid.position = Vector3(0.0, 0.36, 0.0)
+	add_child(_solid)
 
-	_mesh = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.06, 0.68, 0.72)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.56, 0.38, 0.22) if loot_tier == 0 else Color(0.36, 0.44, 0.50)
-	mat.metallic = 0.55 if loot_tier > 0 else 0.28
-	mat.roughness = 0.52
-	bm.material = mat
-	_mesh.mesh = bm
-	_mesh.position = Vector3(0.0, 0.34, 0.0)
-	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mesh = PropModels.make("CrateRare" if loot_tier > 0 else "CrateCommon")
 	add_child(_mesh)
-
-	var strip := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(0.76, 0.08, 0.75)
-	var smat := StandardMaterial3D.new()
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.albedo_color = Color(0.95, 0.72, 0.24) if loot_tier == 0 else Color(0.30, 0.86, 1.0)
-	sm.material = smat
-	strip.mesh = sm
-	strip.position = Vector3(0.0, 0.24, 0.0)
-	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_mesh.add_child(strip)
 
 	_beacon = OmniLight3D.new()
 	_beacon.position = Vector3(0.0, 0.85, 0.0)
@@ -66,11 +45,18 @@ func _ready() -> void:
 	_beacon.shadow_enabled = false
 	add_child(_beacon)
 
+	_key = WorldLoot.key_of(self, crate_label)
+	var t := Timer.new()
+	t.wait_time = 3.0
+	t.autostart = true
+	t.timeout.connect(_refresh)
+	add_child(t)
+
 
 func _process(_delta: float) -> void:
 	if managed_by_world:
 		return
-	if not _available:
+	if not is_available():
 		if _player_near:
 			_player_near = false
 			GameEvents.interact_prompt_changed.emit(false, "")
@@ -90,25 +76,29 @@ func _process(_delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if managed_by_world:
 		return
-	if _available and _player_near and event.is_action_pressed("interact"):
+	if is_available() and _player_near and event.is_action_pressed("interact"):
 		loot()
 		get_viewport().set_input_as_handled()
 
 
 func is_available() -> bool:
-	return _available
+	return WorldLoot.is_ready(self, _key)
+
+
+func _refresh() -> void:
+	if is_available() == _shown:
+		return
+	_shown = not _shown
+	_mesh.visible = _shown
+	_solid.set_deferred("disabled", not _shown)  # not the layer: that is switched with the planet
 
 
 func loot() -> Dictionary:
-	if not _available:
+	if not is_available():
 		return {}
-	_available = false
+	WorldLoot.take(self, _key, Time.get_unix_time_from_system() + respawn_delay)
+	_refresh()
 	_player_near = false
-	if _mesh != null:
-		_mesh.visible = false
-	if _beacon != null:
-		_beacon.light_energy = 0.0
-	collision_layer = 0
 	GameEvents.interact_prompt_changed.emit(false, "")
 
 	var drop: Dictionary = {
@@ -131,16 +121,4 @@ func loot() -> Dictionary:
 	if player != null and player.has_method("grant_reward"):
 		player.call("grant_reward", loot_xp, loot_credits, drop, "salvage")
 
-	get_tree().create_timer(respawn_delay).timeout.connect(func() -> void:
-		if is_instance_valid(self):
-			_respawn())
 	return drop
-
-
-func _respawn() -> void:
-	_available = true
-	if _mesh != null:
-		_mesh.visible = true
-	if _beacon != null:
-		_beacon.light_energy = 1.1
-	collision_layer = 1 | (1 << 5)

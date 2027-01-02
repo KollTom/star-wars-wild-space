@@ -1,21 +1,13 @@
 class_name IgnisTerrainBuilder
 extends RefCounted
 
-# Gold-Bar Volcanic Foundry Planet Builder — IGNIS PRIME (1440m × 1440m seamless wrap-around!).
-# Hub "Cinderforge Citadel" (0,0) is built 1:1 from concept_ignis_cinderforge:
-#   - Foreground paved basalt plaza w/ parapet lanterns & 2 dark-iron market stalls on West
-#   - Industrial sloped-roof Foundry Hall (enterable, Sabacc table + bar + glowing hearth)
-#   - Arched riveted durasteel bridge spanning the animated molten lava canal
-#   - Towering central Cinderforge Blast-Furnace Spire w/ vertical blue plasma vents & catwalk
-#   - Cantilevered durasteel landing pad + gantry crane on East cliff + volcanic magma waterfalls
-# Plus 2 living secondary towns (Slag Harbor & Ashfall Refinery) with NPCs & Vehicle Spawners!
+# Ignis Prime, a seamless 1440 m wrap-around world: land, places, people. The models come from
+# tools/blender_scripts/ignis/, positions that others use are in ignis_places.gd.
 
 const WRAP_HALF: float = 720.0
 const WORLD_SIZE: float = 1440.0
-const CHUNKS_PER_AXIS: int = 4
-const QUADS_PER_CHUNK: int = 20
-const GRID_N: int = CHUNKS_PER_AXIS * QUADS_PER_CHUNK
-const NATURE_CELLS_PER_AXIS: int = 4
+const CELLS: int = 4  # per axis
+const LAVA_LEVEL_Y: float = -6.0  # river and bays; the basin of Cinderforge lies deeper
 const NPC_SCENE := preload("res://scenes/npcs/frontier_npc.tscn")
 const KIT_BASE := "res://assets/models/worlds/ignis/"
 
@@ -29,96 +21,44 @@ const REGIONS: Dictionary = {
 	"sulfur_watch":     {"name": "Sulfur Ridge Lookout",  "pos": Vector2(260.0, 360.0),  "kind": "tower",    "target_y": 11.0, "flat_r": 26.0, "blend_r": 80.0, "desc": "High volcanic overlook with iron beacon & frontier scout outpost."},
 }
 
-const LAVA_LEVEL_Y: float = -4.2
+# Modelled places of ignis_places.glb and where they stand
+const PLACES: Dictionary = {
+	"cinderforge": Vector2(0.0, 0.0), "slag_harbor": Vector2(-280.0, -260.0), "obsidian_citadel": Vector2(320.0, -280.0), "caldera_spire": Vector2(-40.0, -490.0),
+	"ash_refinery": Vector2(400.0, 120.0), "cinder_canyon": Vector2(-340.0, 320.0), "sulfur_watch": Vector2(260.0, 360.0),
+	"forge": Vector2(150.0, -390.0), "sanctum": Vector2(-150.0, -600.0), "drydock": Vector2(10.0, 292.0), "prison_pier": Vector2(-430.0, -42.0),
+}
 
-
-static func _qstep(e0: float, e1: float, x: float) -> float:
-	var t: float = clampf((x - e0) / maxf(0.0001, e1 - e0), 0.0, 1.0)
-	return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
-
-
-static func lava_channel_z(x: float) -> float:
-	# Periodic lava river curving from NW (-280, -210) through Cinderforge canal (0, -28) to SE (+400, +65)
-	var k: float = TAU / WORLD_SIZE
-	return -28.0 + sin(x * k * 1.0) * 145.0 * 0.45 + sin(x * k * 2.0 + 0.5) * 42.0
+static var _height: PackedFloat32Array
 
 
 static func sample_height(x: float, z: float) -> float:
-	var k: float = TAU / WORLD_SIZE
-	var px: float = x * k
-	var pz: float = z * k
-	var h: float = 5.8
-	h += sin(px * 1.0 + 0.7) * cos(pz * 1.0 - 0.5) * 6.2
-	h += sin(px * 2.0 + pz * 1.0 - 0.9) * 3.8
-	h += cos(px * 3.0 - pz * 2.0 + 0.4) * 2.4
-	h += sin(px * 5.0 + pz * 4.0) * 1.2
-
-	# Sculpted continuous glowing lava river canyon!
-	var river_z: float = lava_channel_z(x)
-	var dz_r: float = absf(wrapf(z - river_z, -WRAP_HALF, WRAP_HALF))
-	var r_mask: float = 1.0 - _qstep(11.0, 32.0, dz_r)
-	h = lerpf(h, -7.2, r_mask)
-
-	# Blend smoothly to all 7 named towns/regions
-	for rid in REGIONS.keys():
-		var r: Dictionary = REGIONS[rid]
-		var rp: Vector2 = r["pos"]
-		var dx: float = wrapf(x - rp.x, -WRAP_HALF, WRAP_HALF)
-		var dz: float = wrapf(z - rp.y, -WRAP_HALF, WRAP_HALF)
-		var d: float = sqrt(dx * dx + dz * dz)
-		var fr: float = float(r["flat_r"])
-		var br: float = float(r["blend_r"])
-		if d < br:
-			var w: float = 1.0 - _qstep(fr, br, d)
-			h = lerpf(h, float(r["target_y"]), w)
-
-	# Carve Cinderforge central molten canal cleanly RIGHT UNDER the arched bridge at Z = -28!
-	var cdx: float = wrapf(x, -WRAP_HALF, WRAP_HALF)
-	var cdz: float = wrapf(z - (-28.0), -WRAP_HALF, WRAP_HALF)
-	if absf(cdx) < 42.0 and absf(cdz) < 16.0:
-		var cmask: float = (1.0 - _qstep(28.0, 42.0, absf(cdx))) * (1.0 - _qstep(8.5, 16.0, absf(cdz)))
-		h = lerpf(h, -6.8, cmask)
-
-	return h
-
-
-static func _biome_color(x: float, z: float, y: float, n: Vector3) -> Color:
-	var obsidian := Color(0.14, 0.11, 0.12)
-	var volcanic_ash := Color(0.26, 0.19, 0.17)
-	var rust_ridge := Color(0.38, 0.18, 0.12)
-	var scorch_glow := Color(0.66, 0.24, 0.08)
-	var c: Color = obsidian.lerp(volcanic_ash, clampf(smoothstep(0.5, 10.0, y), 0.0, 1.0))
-	c = c.lerp(rust_ridge, clampf((1.0 - n.y) * 2.4, 0.0, 0.72))
-	if y < -4.0:
-		c = c.lerp(scorch_glow, clampf(smoothstep(-4.0, -6.8, y) * 0.78, 0.0, 0.78))
-	return c
+	if _height.is_empty():
+		_height = KessaraTerrainBuilder.read_height_map(KIT_BASE + "ignis_height.exr")
+	return KessaraTerrainBuilder.height_at(_height, x, z)
 
 
 static func get_vehicle_terminals() -> Array[Dictionary]:
-	return [
-		{"planet": "ignis", "label": "Cinderforge Citadel",   "term_pos": Vector3(-10.0, 0.0, 8.0),      "bay_pos": Vector3(-6.2, 0.85, 8.0)},
-		{"planet": "ignis", "label": "Slag Harbor Town",      "term_pos": Vector3(-272.0, 4.0, -252.0),  "bay_pos": Vector3(-267.5, 4.85, -252.0)},
-		{"planet": "ignis", "label": "Ashfall Ore Refinery",  "term_pos": Vector3(392.0, 2.0, 128.0),    "bay_pos": Vector3(396.5, 2.85, 128.0)},
-	]
-
-
-const IGNIS_CAPITAL_DOCK_POS := Vector3(165.0, 0.0, -52.0)
-const IGNIS_CAPITAL_TERM_POS := Vector3(96.0, 0.0, -52.0)
+	var out: Array[Dictionary] = []
+	for s: Array in IgnisPlaces.SPEEDER_STOPS:
+		var t: Vector2 = s[1]
+		var b: Vector2 = s[2]
+		out.append({"planet": "ignis", "label": s[0], "term_pos": Vector3(t.x, sample_height(t.x, t.y), t.y), "bay_pos": Vector3(b.x, sample_height(b.x, b.y) + 0.85, b.y)})
+	return out
 
 
 static func get_interactive_stations() -> Array[Dictionary]:
 	return [
-		{"id": "sabacc",          "pos": Vector3(-14.0, 0.0, 2.0),    "radius": 3.4, "prompt": "Play Corellian Sabacc (Foundry Hall)"},
-		{"id": "vendor",          "pos": Vector3(-8.8, 0.0, 1.5),     "radius": 3.1, "prompt": "Foundry Alloy & Parts Stall"},
-		{"id": "munitions_stall", "pos": Vector3(-4.2, 0.0, 5.2),     "radius": 3.1, "prompt": "Munitions & Grenade Quartermaster"},
-		{"id": "food_stall",      "pos": Vector3(-8.8, 0.0, -4.5),    "radius": 3.1, "prompt": "Smoked Rations Stall"},
-		{"id": "shipyard_broker", "pos": Vector3(13.2, 0.0, 10.5),    "radius": 3.2, "prompt": "Shipyard & Speeder Broker"},
-		{"id": "bounties",        "pos": Vector3(-9.5, 0.0, -9.2),    "radius": 3.0, "prompt": "Bounty Guild Board"},
-		{"id": "wardrobe_plaza",  "pos": Vector3(-7.2, 0.0, 12.2),    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
-		{"id": "slicing_terminal","pos": Vector3(6.8, 0.0, -11.5),    "radius": 3.0, "prompt": "Open Slicing Console"},
-		{"id": "mission_table",   "pos": Vector3(4.5, 0.0, -5.5),     "radius": 3.0, "prompt": "Open Mission Table"},
-		{"id": "terminal",        "pos": Vector3(16.5, 0.0, 10.5),    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
-		{"id": "capital_terminal","pos": IGNIS_CAPITAL_TERM_POS,      "radius": 4.2, "prompt": "Open Ignis Drydock Terminal (Capital Ships)"},
+		{"id": "sabacc",          "pos": IgnisPlaces.CITY["sabacc"],    "radius": 3.4, "prompt": "Play Corellian Sabacc (Foundry Hall)"},
+		{"id": "vendor",          "pos": IgnisPlaces.CITY["vendor"],     "radius": 3.1, "prompt": "Foundry Alloy & Parts Stall"},
+		{"id": "munitions_stall", "pos": IgnisPlaces.CITY["munitions_stall"],     "radius": 3.1, "prompt": "Munitions & Grenade Quartermaster"},
+		{"id": "food_stall",      "pos": IgnisPlaces.CITY["food_stall"],    "radius": 3.1, "prompt": "Smoked Rations Stall"},
+		{"id": "shipyard_broker", "pos": IgnisPlaces.CITY["shipyard_broker"],    "radius": 3.2, "prompt": "Shipyard & Speeder Broker"},
+		{"id": "bounties",        "pos": IgnisPlaces.CITY["bounties"],    "radius": 3.0, "prompt": "Bounty Guild Board"},
+		{"id": "wardrobe_plaza",  "pos": IgnisPlaces.CITY["wardrobe_plaza"],    "radius": 2.9, "prompt": "Customize Appearance (Wardrobe Mirror)"},
+		{"id": "slicing_terminal","pos": IgnisPlaces.CITY["slicing_terminal"],    "radius": 3.0, "prompt": "Open Slicing Console"},
+		{"id": "mission_table",   "pos": IgnisPlaces.CITY["mission_table"],     "radius": 3.0, "prompt": "Open Mission Table"},
+		{"id": "terminal",        "pos": IgnisPlaces.CITY["terminal"],    "radius": 3.6, "prompt": "Open Shipyard Terminal"},
+		{"id": "capital_terminal","pos": IgnisPlaces.CAPITAL_TERMINAL,      "radius": 4.2, "prompt": "Open Ignis Drydock Terminal (Capital Ships)"},
 	]
 
 
@@ -128,149 +68,19 @@ static func build_ignis_world(parent: Node3D) -> Dictionary:
 	parent.add_child(root)
 	var wrap_entries: Array[Dictionary] = []
 
-	# 1. Fast curved-world volcanic terrain shader (NO inverse(MODEL_MATRIX)!)
-	var t_sh := Shader.new()
-	t_sh.code = """
-shader_type spatial;
-varying vec3 v_wp;
-varying vec3 v_wn;
-float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-float vnoise(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); vec2 u=f*f*(3.0-2.0*f);
-	return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),u.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+vec2(1.0,1.0)),u.x),u.y); }
-void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	v_wp = wp;
-	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-void fragment() {
-	float n = vnoise(v_wp.xz * 0.05) * 0.65 + vnoise(v_wp.xz * 0.14) * 0.35;
-	float strata = sin(v_wp.y * 0.9 + n * 2.5) * 0.5 + 0.5;
-	vec3 col = COLOR.rgb * (0.86 + 0.24 * n);
-	col = mix(col, col * vec3(1.18, 0.85, 0.72) * (0.8 + 0.3 * strata), clamp((1.0 - v_wn.y) * 2.0, 0.0, 0.65));
-	ALBEDO = col;
-	ROUGHNESS = 0.92;
-	METALLIC = 0.06;
-}
-"""
-	var terr_mat := ShaderMaterial.new()
-	terr_mat.shader = t_sh
+	await _build_land(root, wrap_entries)
 
-	# 2. Precompute periodic heights, normals & colors
-	var stride: int = GRID_N + 1
-	var step_sz: float = WORLD_SIZE / float(GRID_N)
-	var chunk_sz: float = WORLD_SIZE / float(CHUNKS_PER_AXIS)
-	var heights := PackedFloat32Array(); heights.resize(stride * stride)
-	for iz in stride:
-		var pz: float = -WRAP_HALF + float(iz) * step_sz
-		var roff: int = iz * stride
-		for ix in stride:
-			heights[roff + ix] = sample_height(-WRAP_HALF + float(ix) * step_sz, pz)
-
-	var normals := PackedVector3Array(); normals.resize(stride * stride)
-	var colors := PackedColorArray(); colors.resize(stride * stride)
-	for iz in stride:
-		var pz: float = -WRAP_HALF + float(iz) * step_sz
-		var zm: int = (iz - 1 + GRID_N) % GRID_N
-		var zp: int = (iz + 1) % GRID_N
-		var roff: int = iz * stride
-		for ix in stride:
-			var px: float = -WRAP_HALF + float(ix) * step_sz
-			var xm: int = (ix - 1 + GRID_N) % GRID_N
-			var xp: int = (ix + 1) % GRID_N
-			var n := Vector3(heights[roff + xm] - heights[roff + xp], step_sz * 2.0, heights[zm * stride + ix] - heights[zp * stride + ix]).normalized()
-			normals[roff + ix] = n
-			colors[roff + ix] = _biome_color(px, pz, heights[roff + ix], n)
-
-	for cz in CHUNKS_PER_AXIS:
-		for cx in CHUNKS_PER_AXIS:
-			var gx0: int = cx * QUADS_PER_CHUNK
-			var gz0: int = cz * QUADS_PER_CHUNK
-			var cx_mid: float = -WRAP_HALF + (float(cx) + 0.5) * chunk_sz
-			var cz_mid: float = -WRAP_HALF + (float(cz) + 0.5) * chunk_sz
-			var cn := Node3D.new()
-			cn.name = "IgnisChunk_%d_%d" % [cx, cz]
-			cn.position = Vector3(cx_mid, 0.0, cz_mid)
-			root.add_child(cn)
-
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			var faces := PackedVector3Array(); faces.resize(QUADS_PER_CHUNK * QUADS_PER_CHUNK * 6)
-			var fi: int = 0
-			for iz in QUADS_PER_CHUNK:
-				var giz: int = gz0 + iz
-				var lz0: float = -chunk_sz * 0.5 + float(iz) * step_sz
-				var lz1: float = lz0 + step_sz
-				var r0: int = giz * stride
-				var r1: int = (giz + 1) * stride
-				for ix in QUADS_PER_CHUNK:
-					var gix: int = gx0 + ix
-					var lx0: float = -chunk_sz * 0.5 + float(ix) * step_sz
-					var lx1: float = lx0 + step_sz
-					var i00: int = r0 + gix; var i10: int = r0 + gix + 1
-					var i01: int = r1 + gix; var i11: int = r1 + gix + 1
-					var p00 := Vector3(lx0, heights[i00], lz0); var p10 := Vector3(lx1, heights[i10], lz0)
-					var p01 := Vector3(lx0, heights[i01], lz1); var p11 := Vector3(lx1, heights[i11], lz1)
-					st.set_normal(normals[i00]); st.set_color(colors[i00]); st.add_vertex(p00)
-					st.set_normal(normals[i10]); st.set_color(colors[i10]); st.add_vertex(p10)
-					st.set_normal(normals[i01]); st.set_color(colors[i01]); st.add_vertex(p01)
-					st.set_normal(normals[i10]); st.set_color(colors[i10]); st.add_vertex(p10)
-					st.set_normal(normals[i11]); st.set_color(colors[i11]); st.add_vertex(p11)
-					st.set_normal(normals[i01]); st.set_color(colors[i01]); st.add_vertex(p01)
-					faces[fi] = p00; faces[fi + 1] = p10; faces[fi + 2] = p01
-					faces[fi + 3] = p10; faces[fi + 4] = p11; faces[fi + 5] = p01
-					fi += 6
-
-			var mi := MeshInstance3D.new()
-			mi.mesh = st.commit()
-			mi.material_override = terr_mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.extra_cull_margin = 0.0
-			cn.add_child(mi)
-
-			var sb := StaticBody3D.new()
-			sb.collision_layer = 1 << 0
-			var cs := CollisionShape3D.new()
-			var conc := ConcavePolygonShape3D.new()
-			conc.backface_collision = true
-			conc.set_faces(faces)
-			cs.shape = conc
-			sb.add_child(cs)
-			cn.add_child(sb)
-			wrap_entries.append({"node": cn, "base_xz": Vector2(cx_mid, cz_mid)})
-
-	# 3. Animated molten lava river plane spanning the planet's carved lava trench!
-	var lava_sh := load("res://assets/shaders/lava_river.gdshader") as Shader
-	if lava_sh != null:
-		var lmat := ShaderMaterial.new()
-		lmat.shader = lava_sh
-		for seg_i in range(4):
-			var lx: float = -WRAP_HALF + (float(seg_i) + 0.5) * (WORLD_SIZE / 4.0)
-			var lnode := Node3D.new()
-			lnode.name = "IgnisLavaSeg_%d" % seg_i
-			lnode.position = Vector3(lx, 0.0, 0.0)
-			root.add_child(lnode)
-			var lmi := MeshInstance3D.new()
-			var pm := PlaneMesh.new()
-			pm.size = Vector2(WORLD_SIZE / 4.0 + 4.0, 340.0)
-			pm.subdivide_width = 16
-			pm.subdivide_depth = 16
-			lmi.mesh = pm
-			lmi.material_override = lmat
-			lmi.position = Vector3(0.0, LAVA_LEVEL_Y, lava_channel_z(lx) * 0.55 - 12.0)
-			lmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			lmi.extra_cull_margin = 0.0
-			lnode.add_child(lmi)
-			wrap_entries.append({"node": lnode, "base_xz": Vector2(lx, 0.0)})
-
-	# 4. Cinderforge Citadel Hub (1:1 match to concept_ignis_cinderforge!)
-	var hub := _make_region(root, "Region_cinderforge", Vector2.ZERO, wrap_entries)
-	_build_cinderforge_hub(hub)
-
-	# 5. Outer Living Towns & Landmarks (6 rich regions — zero empty wasteland!)
-	_build_outer_regions(root, wrap_entries)
-
-	# 6. Wrappable Volcanic Nature Cells (16 cells of basalt spires & glowing magma fissures)
-	_build_nature_cells(root, wrap_entries)
+	await _build_places(root, wrap_entries)
+	_build_cinderforge_hub(root.get_node("Region_cinderforge"))
+	DailyLife.start("cinderforge", root.get_node("Region_cinderforge"))
+	await PlanetSurfaceBuilder.breathe()
+	await _build_scatter(root, wrap_entries)
+	var ores := KessaraOres.new()
+	ores.name = "Ores"
+	ores.spots = IgnisPlaces.ORE_SPOTS
+	ores.kinds = IgnisPlaces.ORES
+	root.add_child(ores)
+	ores.setup(wrap_entries)
 
 	return {
 		"regions": REGIONS,
@@ -291,7 +101,7 @@ static func _make_region(parent: Node3D, nm: String, base_xz: Vector2, wrap_entr
 
 
 static func _place_glb(parent: Node3D, fn: String, pos: Vector3, yaw_deg: float = 0.0, scale_v: Vector3 = Vector3.ONE, collide: bool = true, cast_sh: bool = true) -> Node3D:
-	var path: String = KIT_BASE + fn
+	var path: String = fn if fn.begins_with("res://") else KIT_BASE + fn
 	if not ResourceLoader.exists(path):
 		return null
 	var ps := load(path) as PackedScene
@@ -360,136 +170,30 @@ static func _spawn_npc(parent: Node3D, pos: Vector3, role: FrontierNPC.Role, var
 
 
 static func _build_cinderforge_hub(hub: Node3D) -> void:
-	# Paved basalt main plaza & low canyon parapet overlooking the glowing lava canal!
-	_solid_box(hub, Vector3(36.0, 0.6, 36.0), Vector3(-2.0, -0.3, 2.0), Color(0.20, 0.17, 0.18), 0.12, 0.88)
-	# Parapet wall along the lava river north edge (leaving wide bridge entrance at X in [-3.5..+3.5]!)
-	_solid_box(hub, Vector3(16.0, 1.15, 0.9), Vector3(-11.8, 0.55, -16.0), Color(0.25, 0.21, 0.22), 0.25, 0.82)
-	_solid_box(hub, Vector3(12.0, 1.15, 0.9), Vector3(10.0, 0.55, -16.0), Color(0.25, 0.21, 0.22), 0.25, 0.82)
-	# Glowing parapet forge-lantern beacons
-	for lx in [-6.0, 6.0, -14.0]:
-		_solid_box(hub, Vector3(0.28, 2.6, 0.28), Vector3(lx, 1.3, -15.9), Color(0.16, 0.15, 0.16), 0.6, 0.6)
-		_solid_box(hub, Vector3(0.42, 0.52, 0.42), Vector3(lx, 2.7, -15.9), Color(1.0, 0.66, 0.22), 0.0, 0.3, 3.2)
-
-	# 1. Signature Arched Riveted Bridge spanning the lava canal (0, -28)
-	_place_glb(hub, "foundry_bridge_arch.glb", Vector3(0.0, -0.15, -25.0), 0.0, Vector3.ONE, true, true)
-	# 2. Towering Central Blast-Furnace Spire with vertical blue plasma vents (0, -44) — Concept Art #1 Hero!
-	_place_glb(hub, "foundry_blast_spire.glb", Vector3(0.0, -3.2, -42.5), 0.0, Vector3(1.18, 1.18, 1.18), true, true)
-	# 3. Enterable Sloped-Roof Industrial Foundry Hall on West Plaza (facing East toward plaza!)
-	_place_glb(hub, "foundry_hall.glb", Vector3(-16.5, 0.0, 2.0), 90.0, Vector3.ONE, true, true)
-	# 4. Dark-Iron Covered Market Stalls framing the West promenade
-	_place_glb(hub, "foundry_market_stall.glb", Vector3(-9.2, 0.0, 1.5), 90.0, Vector3.ONE, true, false)
-	_place_glb(hub, "foundry_market_stall.glb", Vector3(-9.2, 0.0, -4.5), 90.0, Vector3.ONE, true, false)
-	# 5. Cantilevered Durasteel Starport Landing Pad + Gantry Crane on East Cliff (26, 0, 10.5)
-	_solid_box(hub, Vector3(24.0, 0.65, 24.0), Vector3(26.0, -0.25, 10.5), Color(0.28, 0.27, 0.29), 0.65, 0.56)
-	_solid_box(hub, Vector3(14.0, 0.55, 10.0), Vector3(12.0, -0.25, 10.5), Color(0.24, 0.22, 0.24), 0.60, 0.62)
-	_solid_box(hub, Vector3(1.0, 1.0, 22.0), Vector3(37.6, 0.05, 10.5), Color(1.0, 0.48, 0.14), 0.0, 0.4, 2.4)
-	_solid_box(hub, Vector3(22.0, 1.0, 0.35), Vector3(26.0, 0.05, -1.2), Color(1.0, 0.48, 0.14), 0.0, 0.4, 2.4)
-	_place_glb(hub, "foundry_pad_crane.glb", Vector3(33.5, 0.0, 1.2), -145.0, Vector3.ONE, true, true)
-	# Glowing Shipyard Terminal & Wardrobe Mirror & Bounty Board
-	_solid_box(hub, Vector3(1.1, 1.75, 0.7), Vector3(16.5, 0.88, 10.5), Color(0.20, 0.24, 0.28), 0.6, 0.5)
-	_solid_box(hub, Vector3(0.76, 0.46, 0.08), Vector3(16.0, 1.28, 10.5), Color(0.28, 0.88, 1.0), 0.0, 0.2, 2.8)
-	_solid_box(hub, Vector3(1.4, 2.2, 0.65), Vector3(-7.2, 1.1, 12.2), Color(0.24, 0.20, 0.18), 0.5, 0.5)
-	_solid_box(hub, Vector3(1.0, 1.4, 0.08), Vector3(-7.2, 1.2, 11.84), Color(0.88, 0.62, 0.26), 0.0, 0.2, 1.6)
-	_solid_box(hub, Vector3(1.8, 2.1, 0.35), Vector3(-9.5, 1.05, -9.2), Color(0.22, 0.18, 0.16), 0.5, 0.6)
-	_solid_box(hub, Vector3(1.4, 1.0, 0.08), Vector3(-9.5, 1.25, -9.0), Color(0.95, 0.36, 0.18), 0.0, 0.2, 2.2)
-	# Imperial Relay
-	_solid_box(hub, Vector3(0.85, 1.85, 0.65), Vector3(11.5, 0.92, -14.5), Color(0.18, 0.22, 0.28), 0.6, 0.5)
-	_solid_box(hub, Vector3(0.65, 0.42, 0.08), Vector3(11.5, 1.25, -14.12), Color(0.28, 0.84, 1.0), 0.0, 0.2, 2.4)
-	# Holonet Slicing Console
-	_solid_box(hub, Vector3(0.95, 1.55, 0.62), Vector3(6.8, 0.78, -11.5), Color(0.14, 0.20, 0.19), 0.62, 0.46)
-	_solid_box(hub, Vector3(0.72, 0.42, 0.08), Vector3(6.8, 1.18, -11.16), Color(0.32, 0.94, 0.62), 0.0, 0.2, 2.6)
-
-	# Ignis Prime Orbital Drydock plateau outside Cinderforge Citadel (mirrors Mos Vespera Badlands Drydock!)
-	var idock := Node3D.new()
-	idock.name = "IgnisCapitalFleetDock"
-	idock.set_meta("no_curve", true)
-	idock.position = IGNIS_CAPITAL_DOCK_POS
-	hub.add_child(idock)
-	_solid_box(idock, Vector3(180.0, 1.8, 120.0), Vector3(0.0, -0.9, 0.0), Color(0.22, 0.21, 0.23), 0.62, 0.58)
-	_solid_box(idock, Vector3(1.2, 1.85, 0.75), Vector3(-69.0, 0.92, 0.0), Color(0.18, 0.20, 0.24), 0.65, 0.48)
-	_solid_box(idock, Vector3(0.12, 0.50, 0.78), Vector3(-69.62, 1.28, 0.0), Color(0.28, 0.88, 1.0), 0.0, 0.2, 3.0)
-	idock.set_meta("terminal_world_pos", IGNIS_CAPITAL_TERM_POS)
-	for gx in [-76.0, 76.0]:
-		for gz in [-50.0, 50.0]:
-			_solid_box(idock, Vector3(3.0, 18.0, 3.0), Vector3(gx, 9.0, gz), Color(0.18, 0.17, 0.20), 0.68, 0.52)
-			_solid_box(idock, Vector3(2.0, 0.6, 2.0), Vector3(gx, 18.2, gz), Color(1.0, 0.48, 0.14), 0.0, 0.3, 2.6)
-
-	# 6. Dramatic Flanking Basalt Cliff Ring + Dedicated Molten Lava Canal under Bridge + Recessed Lava Waterfalls!
-	var lava_sh_hub := load("res://assets/shaders/lava_river.gdshader") as Shader
-	var lmat_hub: ShaderMaterial = null
-	if lava_sh_hub != null:
-		lmat_hub = ShaderMaterial.new()
-		lmat_hub.shader = lava_sh_hub
-		# Fiery molten lava canal shining directly underneath foundry_bridge_arch.glb!
-		var canal_mi := MeshInstance3D.new()
-		var cpm := PlaneMesh.new()
-		cpm.size = Vector2(96.0, 28.0)
-		cpm.subdivide_width = 18
-		cpm.subdivide_depth = 8
-		canal_mi.mesh = cpm
-		canal_mi.material_override = lmat_hub
-		canal_mi.position = Vector3(0.0, -3.6, -26.5)
-		canal_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		canal_mi.extra_cull_margin = 0.0
-		hub.add_child(canal_mi)
-
-	for bp in [
-		[Vector3(-34.0, -5.0, -52.0), 25.0, Vector3(2.4, 2.8, 2.4)],
-		[Vector3(-22.0, -5.0, -60.0), -12.0, Vector3(2.2, 2.6, 2.2)],
-		[Vector3(0.0, -6.0, -64.0), 8.0, Vector3(2.6, 3.0, 2.4)],
-		[Vector3(24.0, -5.0, -58.0), 42.0, Vector3(2.4, 2.8, 2.2)],
-		[Vector3(38.0, -5.0, -48.0), -35.0, Vector3(2.4, 2.9, 2.4)],
-		[Vector3(54.0, -4.0, -24.0), 12.0, Vector3(2.2, 2.5, 2.2)],
-		[Vector3(-48.0, -4.0, -24.0), -20.0, Vector3(2.0, 2.4, 2.0)],
-		[Vector3(48.0, -5.0, -38.0), 65.0, Vector3(2.0, 2.6, 2.0)],
-	]:
-		_place_glb(hub, "basalt_cliff_pillar.glb", bp[0], bp[1], bp[2], true, false)
-
-	# 3 Animated molten magma waterfalls poured snugly out of backing basalt cliff pillars (never floating above horizon!)
-	for back_wf in [
-		[Vector3(-28.0, -5.0, -54.0), 18.0, Vector3(2.2, 2.5, 2.0), Vector3(-28.0, 5.2, -50.2), Vector2(3.2, 18.5), Vector3(82.0, 18.0, 0.0)],
-		[Vector3(30.0, -5.0, -52.0),  -26.0, Vector3(2.2, 2.6, 2.0), Vector3(29.0, 5.5, -48.2), Vector2(3.6, 19.5), Vector3(82.0, -24.0, 0.0)],
-		[Vector3(48.0, -4.0, -26.0),  -55.0, Vector3(2.0, 2.2, 1.9), Vector3(44.8, 4.6, -24.2), Vector2(2.8, 16.5), Vector3(80.0, -56.0, 0.0)],
-	]:
-		_place_glb(hub, "basalt_cliff_pillar.glb", back_wf[0], back_wf[1], back_wf[2], true, false)
-		if lmat_hub != null:
-			var wf_mi := MeshInstance3D.new()
-			var wpm := PlaneMesh.new()
-			wpm.size = back_wf[4]
-			wpm.subdivide_width = 4
-			wpm.subdivide_depth = 10
-			wf_mi.mesh = wpm
-			wf_mi.material_override = lmat_hub
-			wf_mi.position = back_wf[3]
-			wf_mi.rotation_degrees = back_wf[5]
-			wf_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			hub.add_child(wf_mi)
-
-	# 7. Resources & Interactive Forge Lighting
-	# Mission Table (weathered brass holo-parchment table, clear of Slicing Console)
-	_solid_box(hub, Vector3(2.2, 0.88, 1.3), Vector3(4.5, 0.44, -5.5), Color(0.26, 0.19, 0.14), 0.35, 0.72)
-	_solid_box(hub, Vector3(1.85, 0.06, 0.98), Vector3(4.5, 0.91, -5.5), Color(0.90, 0.78, 0.52), 0.05, 0.60, 0.35)
-	for info in [
-		[Vector3(-3.0, 0.0, 14.0), "beskar"],
-		[Vector3(8.5, 0.0, -8.5), "tibanna"],
-		[Vector3(4.5, 0.0, -48.5), "beskar"],
-	]:
-		var rn := ResourceNode.new(); rn.resource_type = info[1]; rn.position = info[0]; hub.add_child(rn)
-
-	_add_light(hub, Vector3(0.0, 8.5, -24.0), Color(1.0, 0.40, 0.12), 3.6, 46.0)
-	_add_light(hub, Vector3(-13.5, 3.2, 2.0), Color(1.0, 0.72, 0.28), 2.8, 18.0)
-	_add_light(hub, Vector3(0.0, 12.0, -39.0), Color(0.45, 0.80, 1.0), 2.8, 24.0)
+	# Consoles a hero uses; the city itself is part of ignis_places.glb
+	for spec: Array in [["terminal", -90.0], ["relay", 0.0], ["slicing_terminal", 0.0]]:
+		var body := _solid_box(hub, Vector3(1.1, 1.85, 0.75), IgnisPlaces.CITY[spec[0]] + Vector3(0.0, 0.92, -0.45 if spec[1] == 0.0 else 0.0), Color.WHITE)
+		body.name = "Station_" + String(spec[0])
+		body.rotation_degrees.y = spec[1]
+		KessaraScenery.console(body)
+		(body.get_node("Landmark_console") as Node3D).position.y = -0.92
+	TownStations.booths(hub, IgnisPlaces.BOOTHS)
+	TownStations.mirror(hub, Vector3(-3.0, 0.0, 19.8), 0.0)
+	TownStations.mission_table(hub, "ignis", IgnisPlaces.CITY["mission_table"], 0.0, Color(0.62, 0.52, 0.50))
+	for at: Vector3 in [Vector3(-20.0, -6.0, -32.0), Vector3(34.0, -6.0, -36.0), Vector3(2.0, -6.0, -88.0), Vector3(36.0, -6.5, -4.0), Vector3(4.0, -6.0, -27.0)]:
+		_add_light(hub, at, Color(1.0, 0.40, 0.12), 5.0, 44.0)  # the lava lights the rock from below
+	_add_light(hub, Vector3(1.0, 26.0, -43.0), Color(0.45, 0.80, 1.0), 2.8, 24.0)
 
 	# 8. Rising Volcanic Ember Particles (lightweight GPU pass)
 	var embers := GPUParticles3D.new()
 	embers.name = "IgnisEmbers"
-	embers.position = Vector3(0.0, 2.0, -26.0)
-	embers.amount = 64
-	embers.lifetime = 5.0
-	embers.visibility_aabb = AABB(Vector3(-42, -8, -32), Vector3(84, 34, 64))
+	embers.position = Vector3(6.0, -7.0, -52.0)
+	embers.amount = 160
+	embers.lifetime = 9.0
+	embers.visibility_aabb = AABB(Vector3(-60, -8, -60), Vector3(120, 60, 120))
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(36.0, 3.0, 20.0)
+	pm.emission_box_extents = Vector3(48.0, 3.0, 46.0)
 	pm.gravity = Vector3(0.8, 2.2, -0.3)
 	pm.initial_velocity_min = 0.6; pm.initial_velocity_max = 1.8
 	pm.color = Color(1.0, 0.56, 0.14, 0.9)
@@ -502,8 +206,8 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 	qm.material = emat; embers.draw_pass_1 = qm
 	hub.add_child(embers)
 
-	# 9. Living Cinderforge Citizens, Merchants, Droids & Garrison! (Safe outfit tints, zero rig edits!)
-	var n_arm := _spawn_npc(hub, Vector3(-7.6, 0.1, 1.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Foundry Armorer", Color(0.55, 0.24, 0.14, 0.68), "ignis", [], 90.0)
+	# People of the city
+	var n_arm := _spawn_npc(hub, Vector3(-16.9, 0.1, 11.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Foundry Armorer", Color(0.55, 0.24, 0.14, 0.68), "ignis", [], 90.0)
 	n_arm.can_talk = true
 	n_arm.npc_role_title = "Cinderforge Master Smith"
 	n_arm.mission_hook_id = "q_ignis_forge"
@@ -511,178 +215,261 @@ static func _build_cinderforge_hub(hub: Node3D) -> void:
 		"The lava canals run hot tonight, off-worlder. If you want true Beskar, earn it past the Ashfall ridges.",
 		"Check the Mission Table when you're ready to push the raiders back from the refinery.",
 	])
-	var n_rat := _spawn_npc(hub, Vector3(-7.6, 0.1, -4.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Rations Quartermaster", Color(0.36, 0.28, 0.20, 0.62), "ignis", [], 90.0)
+	var n_rat := _spawn_npc(hub, Vector3(-16.9, 0.1, 17.0), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Rations Quartermaster", Color(0.36, 0.28, 0.20, 0.62), "ignis", [], 90.0)
 	n_rat.can_talk = true
 	n_rat.npc_role_title = "Citadel Quartermaster"
 	n_rat.dialogue_lines = PackedStringArray([
 		"Smoked rations keep the heat off your lungs down on the smelter decks.",
 		"Step up to the booth if you need stims or travel packs.",
 	])
-	var n_smelt := _spawn_npc(hub, Vector3(-16.0, 0.45, 2.0), FrontierNPC.Role.CANTINA_PATRON, "scout", "Smelter Boss", Color(0.68, 0.34, 0.16, 0.65), "ignis", [], 90.0)
+	var n_smelt := _spawn_npc(hub, Vector3(-52.4, 6.15, -22.3), FrontierNPC.Role.CANTINA_PATRON, "scout", "Smelter Boss", Color(0.68, 0.34, 0.16, 0.65), "ignis", [], 55.0)
 	n_smelt.can_talk = true
 	n_smelt.npc_role_title = "Refinery Foreman"
 	n_smelt.dialogue_lines = PackedStringArray([
 		"Imperial armor patrols swept past the Obsidian Sanctum an hour ago.",
 		"Don't go looking for trouble up north unless you're ready for a legend.",
 	])
-	_spawn_npc(hub, Vector3(0.5, 0.1, -6.5), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Forge Worker", Color(0.28, 0.24, 0.24, 0.72), "ignis", [Vector3(-4.0, 0.0, 2.0), Vector3(5.0, 0.0, 3.0), Vector3(0.0, 0.0, -7.0)])
+	# Sellers and guests of the market: place, yaw, look, name, colour, what they say
+	for p: Array in [
+		[Vector3(-13.0, -3.4, -9.4), 180.0, "merchant", "Lamp Seller", Color(0.62, 0.40, 0.16, 0.62), "Every lamp here was blown over the basin. The glass never quite forgets the heat."],
+		[Vector3(4.6, -3.4, -9.4), 180.0, "scout", "Coolant Trader", Color(0.22, 0.38, 0.40, 0.62), "Coolant, fresh coolant! Down here it is worth more than spice."],
+		[Vector3(10.4, -3.4, -9.4), 180.0, "merchant", "Scrap Dealer", Color(0.46, 0.30, 0.20, 0.66), "Half of this came off a cruiser that never flew again. Don't ask which half."],
+		[Vector3(-17.5, 0.1, 5.2), 90.0, "scout", "Filter Seller", Color(0.30, 0.36, 0.34, 0.64), "Change your mask filter before an ash storm, not after. People keep learning that the hard way."],
+		[Vector3(-1.8, 0.1, 9.6), 0.0, "merchant", "Spice Cook", Color(0.66, 0.44, 0.18, 0.62), "I roast everything over a lava vent. Two breaths and it's done, three and it's coal."],
+		[Vector3(3.6, 0.1, 9.6), 0.0, "merchant", "Rope Maker", Color(0.58, 0.24, 0.18, 0.64), "Iron rope, cinder-proof. The crane crews hang their lives on it."],
+		[Vector3(-1.8, 0.1, 14.6), 180.0, "scout", "Cloth Trader", Color(0.40, 0.20, 0.34, 0.62), "This weave sheds sparks. Ordinary cloth lasts about an hour in Cinderforge."],
+		[Vector3(3.6, 0.1, 14.6), 180.0, "merchant", "Tool Grinder", Color(0.26, 0.36, 0.38, 0.62), "Bring me a dull blade and I bring you back a sharp one. Slow days, I sharpen spoons."],
+		[Vector3(-15.8, -3.4, -15.6), 180.0, "scout", "Off-shift Smelter", Color(0.62, 0.32, 0.18, 0.66), "Look at it long enough and the lava starts to breathe."],
+		[Vector3(-14.8, -3.4, -15.5), 205.0, "merchant", "Old Caster", Color(0.34, 0.30, 0.30, 0.64), "My grandmother poured the first ring of that tower. It still stands straight."],
+		[Vector3(16.6, -3.4, -14.9), 215.0, "scout", "Crane Hand", Color(0.52, 0.36, 0.20, 0.66), "See that platform? Nothing under it but iron, air and lava."],
+		[Vector3(-7.4, 0.1, -2.2), -60.0, "merchant", "Hungry Hauler", Color(0.44, 0.30, 0.22, 0.64), "Sit down, the coals are free. The food isn't."],
+		[Vector3(-1.2, 0.1, 11.7), 170.0, "scout", "Market Guest", Color(0.36, 0.34, 0.42, 0.62), "I came for one bolt. That was three stalls ago."],
+		[Vector3(4.6, 0.1, 12.6), -10.0, "merchant", "Haggling Smith", Color(0.56, 0.26, 0.16, 0.66), "Forty credits for that? The handle alone is older than you!"],
+	]:
+		var guest := _spawn_npc(hub, p[0], FrontierNPC.Role.CANTINA_PATRON, p[2], p[3], p[4], "ignis", [], p[1])
+		guest.can_talk = true
+		guest.npc_role_title = "Cinderforge"
+		guest.dialogue_lines = PackedStringArray([p[5]])
+	_spawn_npc(hub, Vector3(-4.0, -3.4, -13.4), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Water Carrier", Color(0.24, 0.32, 0.36, 0.66), "ignis", [Vector3(-13.0, 0.0, 0.0), Vector3(0.0, 0.0, 0.5), Vector3(16.0, 0.0, 0.8)])
+	_spawn_npc(hub, Vector3(0.5, 0.1, -3.5), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Forge Worker", Color(0.28, 0.24, 0.24, 0.72), "ignis", [Vector3(-4.0, 0.0, 1.0), Vector3(5.0, 0.0, 2.0), Vector3(0.0, 0.0, 9.0)])
 	_spawn_npc(hub, Vector3(-2.5, 0.1, 1.5), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Foundry Courier", Color(0.42, 0.26, 0.20, 0.64), "ignis", [Vector3(0.0, 0.0, 0.0), Vector3(6.0, 0.0, -3.0), Vector3(2.0, 0.0, 5.0)])
 	_spawn_npc(hub, Vector3(3.2, 0.1, 4.5), FrontierNPC.Role.ASTROMECH_DROID, "", "R5-C9 Foundry Unit", Color(0, 0, 0, 0), "ignis", [Vector3(4.5, 0.0, 0.0), Vector3(-2.5, 0.0, 3.5)])
 	_spawn_npc(hub, Vector3(-2.6, 0.1, 5.2), FrontierNPC.Role.GONK_DROID, "", "GNK-4 Power Core", Color(0, 0, 0, 0), "ignis", [Vector3(-2.5, 0.0, -2.5), Vector3(2.0, 0.0, 1.5)])
-	_spawn_npc(hub, Vector3(0.0, 0.1, -54.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Magma Trooper", Color(0.24, 0.22, 0.22, 0.70), "ignis", [], 0.0, true)
+	_spawn_npc(hub, Vector3(34.0, sample_height(34.0, -132.0) + 0.2, -132.0), FrontierNPC.Role.RAIDER_ENEMY, "magma_trooper", "Imperial Magma Trooper", Color(0, 0, 0, 0), "ignis", [], 0.0, true)
 
 
-static func _build_outer_regions(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
-	# 1. Slag Harbor Mining Town (-280, -260) — full secondary living town w/ Vehicle Spawner!
-	var sh_xz: Vector2 = REGIONS["slag_harbor"]["pos"]
-	var sh_y: float = sample_height(sh_xz.x, sh_xz.y)
-	var sh := _make_region(root, "Region_slag_harbor", sh_xz, wrap_entries)
-	_solid_box(sh, Vector3(34.0, 0.6, 30.0), Vector3(0.0, sh_y - 0.25, 0.0), Color(0.22, 0.19, 0.19), 0.2, 0.88)
-	# Low iron perimeter retaining walls & 4 warm forge lanterns
-	for wx in [Vector3(-16.5, sh_y + 0.55, 0.0), Vector3(16.5, sh_y + 0.55, 0.0)]:
-		_solid_box(sh, Vector3(0.8, 1.2, 28.0), wx, Color(0.26, 0.22, 0.22), 0.4, 0.80)
-	_solid_box(sh, Vector3(34.0, 1.2, 0.8), Vector3(0.0, sh_y + 0.55, -14.5), Color(0.26, 0.22, 0.22), 0.4, 0.80)
-	for lp in [Vector3(-12.0, sh_y, 11.0), Vector3(12.0, sh_y, 11.0), Vector3(-12.0, sh_y, -11.0), Vector3(12.0, sh_y, -11.0)]:
-		_solid_box(sh, Vector3(0.26, 2.8, 0.26), lp + Vector3(0, 1.4, 0), Color(0.16, 0.15, 0.16), 0.6, 0.6)
-		_solid_box(sh, Vector3(0.40, 0.50, 0.40), lp + Vector3(0, 2.9, 0), Color(1.0, 0.66, 0.22), 0.0, 0.3, 3.0)
-	_place_glb(sh, "foundry_hall.glb", Vector3(-7.5, sh_y, -6.5), 25.0, Vector3(0.95, 0.95, 0.95), true, false)
-	_place_glb(sh, "foundry_hall.glb", Vector3(9.5, sh_y, -7.0), -110.0, Vector3(0.75, 0.72, 0.75), true, false)
-	_place_glb(sh, "foundry_market_stall.glb", Vector3(5.5, sh_y, 2.0), -155.0, Vector3.ONE, true, false)
-	_place_glb(sh, "foundry_market_stall.glb", Vector3(-3.5, sh_y, 6.5), 20.0, Vector3.ONE, true, false)
-	_place_glb(sh, "foundry_pad_crane.glb", Vector3(-12.5, sh_y, 7.5), 40.0, Vector3(0.9, 0.9, 0.9), true, false)
-	for cp in [[Vector3(-22.0, sh_y - 1.5, -16.0), 15.0, Vector3(1.2, 1.4, 1.2)], [Vector3(22.0, sh_y - 1.5, -14.0), -40.0, Vector3(1.3, 1.5, 1.3)]]:
-		_place_glb(sh, "basalt_cliff_pillar.glb", cp[0], cp[1], cp[2], true, false)
-	# Cargo crate clusters
-	for cr in [Vector3(1.5, sh_y + 0.45, -10.5), Vector3(2.8, sh_y + 0.45, -10.0), Vector3(-10.5, sh_y + 0.45, 3.5)]:
-		_solid_box(sh, Vector3(1.2, 0.9, 1.0), cr, Color(0.36, 0.24, 0.16), 0.25, 0.78)
-	_spawn_npc(sh, Vector3(1.5, sh_y + 0.1, 1.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Slag Miner", Color(0.62, 0.28, 0.14, 0.65), "ignis", [Vector3(-3.0, 0.0, 2.0), Vector3(4.0, 0.0, -2.0)])
-	_spawn_npc(sh, Vector3(4.2, sh_y + 0.1, 2.2), FrontierNPC.Role.CANTINA_PATRON, "scout", "Harbor Factor", Color(0.32, 0.28, 0.26, 0.65), "ignis", [], -155.0)
-	_spawn_npc(sh, Vector3(-2.5, sh_y + 0.1, 5.2), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Ingot Trader", Color(0.56, 0.36, 0.18, 0.62), "ignis", [], 20.0)
-	_spawn_npc(sh, Vector3(-4.0, sh_y + 0.1, -1.5), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Smelter Guard", Color(0.38, 0.22, 0.18, 0.68), "ignis", [Vector3(3.0, 0.0, 1.0), Vector3(-2.0, 0.0, 3.5)])
-	_spawn_npc(sh, Vector3(-1.5, sh_y + 0.1, 8.5), FrontierNPC.Role.ASTROMECH_DROID, "", "R2-S7 Ore Scanner", Color(0, 0, 0, 0), "ignis", [Vector3(3.0, 0.0, 0.0)])
-	var sh_rn := ResourceNode.new(); sh_rn.resource_type = "beskar"; sh_rn.position = Vector3(12.5, sh_y, 7.5); sh.add_child(sh_rn)
-	_add_light(sh, Vector3(0.0, sh_y + 5.0, -2.0), Color(1.0, 0.56, 0.18), 3.0, 26.0)
+# All modelled places, the people outside the city, and the two mission buildings that always stand.
+static func _build_places(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
+	var models := (load(KIT_BASE + "ignis_places.glb") as PackedScene).instantiate()
+	var at: Dictionary = {}  # place -> its node, moved up to the ground
+	for id: String in PLACES:
+		var xz: Vector2 = PLACES[id]
+		var reg := _make_region(root, "Region_" + id, xz, wrap_entries)
+		KessaraScenery.mark(reg, id, models)
+		at[id] = reg
+		await PlanetSurfaceBuilder.breathe()
+	_dock_terminal(at["drydock"])
+	for s: Array in IgnisPlaces.SPEEDER_STOPS:
+		var reg := _make_region(root, "SpeederStop_" + String(s[0]).to_snake_case(), s[2], wrap_entries)
+		var plate := Node3D.new()
+		plate.position.y = sample_height(s[2].x, s[2].y) + 0.12
+		reg.add_child(plate)
+		_copy_mark(plate, "speeder_stop", models)
+		await PlanetSurfaceBuilder.breathe()
+	models.free()
 
-	# 2. Ashfall Ore Refinery Town (400, 120) — full industrial outpost town w/ Vehicle Spawner!
-	var ar_xz: Vector2 = REGIONS["ash_refinery"]["pos"]
-	var ar_y: float = sample_height(ar_xz.x, ar_xz.y)
-	var ar := _make_region(root, "Region_ash_refinery", ar_xz, wrap_entries)
-	_solid_box(ar, Vector3(34.0, 0.6, 30.0), Vector3(0.0, ar_y - 0.25, 0.0), Color(0.22, 0.20, 0.20), 0.2, 0.88)
-	for wx in [Vector3(-16.5, ar_y + 0.55, 0.0), Vector3(16.5, ar_y + 0.55, 0.0)]:
-		_solid_box(ar, Vector3(0.8, 1.2, 28.0), wx, Color(0.26, 0.22, 0.22), 0.4, 0.80)
-	for lp in [Vector3(-12.0, ar_y, 11.0), Vector3(12.0, ar_y, 11.0), Vector3(-12.0, ar_y, -11.0), Vector3(12.0, ar_y, -11.0)]:
-		_solid_box(ar, Vector3(0.26, 2.8, 0.26), lp + Vector3(0, 1.4, 0), Color(0.16, 0.15, 0.16), 0.6, 0.6)
-		_solid_box(ar, Vector3(0.40, 0.50, 0.40), lp + Vector3(0, 2.9, 0), Color(1.0, 0.66, 0.22), 0.0, 0.3, 3.0)
-	_place_glb(ar, "foundry_hall.glb", Vector3(7.5, ar_y, -6.5), -25.0, Vector3(0.92, 0.92, 0.92), true, false)
-	_place_glb(ar, "foundry_hall.glb", Vector3(-9.5, ar_y, -6.5), 110.0, Vector3(0.75, 0.72, 0.75), true, false)
-	_place_glb(ar, "foundry_market_stall.glb", Vector3(-5.5, ar_y, 2.5), 90.0, Vector3.ONE, true, false)
-	_place_glb(ar, "foundry_market_stall.glb", Vector3(4.5, ar_y, 6.5), -25.0, Vector3.ONE, true, false)
-	_place_glb(ar, "foundry_pad_crane.glb", Vector3(12.5, ar_y, 6.5), -110.0, Vector3(0.9, 0.9, 0.9), true, false)
-	for cp in [[Vector3(-21.0, ar_y - 1.5, -16.0), 30.0, Vector3(1.2, 1.4, 1.2)], [Vector3(21.0, ar_y - 1.5, -14.0), -25.0, Vector3(1.2, 1.5, 1.2)]]:
-		_place_glb(ar, "basalt_cliff_pillar.glb", cp[0], cp[1], cp[2], true, false)
-	_spawn_npc(ar, Vector3(0.0, ar_y + 0.1, 2.0), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Refinery Tech", Color(0.42, 0.26, 0.18, 0.65), "ignis", [Vector3(-4.0, 0.0, 0.0), Vector3(4.0, 0.0, 3.0)])
-	_spawn_npc(ar, Vector3(-4.2, ar_y + 0.1, 2.5), FrontierNPC.Role.CANTINA_PATRON, "merchant", "Ore Clerk", Color(0.55, 0.34, 0.20, 0.62), "ignis", [], 90.0)
-	_spawn_npc(ar, Vector3(3.5, ar_y + 0.1, 5.2), FrontierNPC.Role.CANTINA_PATRON, "scout", "Foreman", Color(0.64, 0.32, 0.16, 0.66), "ignis", [], -25.0)
-	_spawn_npc(ar, Vector3(1.5, ar_y + 0.1, -2.5), FrontierNPC.Role.CITIZEN_PATROL, "merchant", "Hauler Pilot", Color(0.32, 0.28, 0.24, 0.65), "ignis", [Vector3(-2.5, 0.0, 2.0), Vector3(2.5, 0.0, -1.5)])
-	_spawn_npc(ar, Vector3(-2.0, ar_y + 0.1, 8.0), FrontierNPC.Role.GONK_DROID, "", "GNK-6 Refinery Core", Color(0, 0, 0, 0), "ignis", [Vector3(2.5, 0.0, 0.0)])
-	var ar_rn := ResourceNode.new(); ar_rn.resource_type = "tibanna"; ar_rn.position = Vector3(-12.5, ar_y, 7.5); ar.add_child(ar_rn)
-	_add_light(ar, Vector3(0.0, ar_y + 5.0, -1.0), Color(1.0, 0.52, 0.16), 2.8, 26.0)
+	var people := func(place: String, x: float, z: float, role: FrontierNPC.Role, look: String, title: String, tint: Color, yaw: float = 0.0, way: Array[Vector3] = [], imperial: bool = false) -> void:
+		var xz: Vector2 = PLACES[place]
+		await PlanetSurfaceBuilder.breathe()
+		_spawn_npc(at[place], Vector3(x, sample_height(xz.x + x, xz.y + z) + 0.2, z), role, look, title, tint, "ignis", way, yaw, imperial)
+	const WALK := FrontierNPC.Role.CITIZEN_PATROL
+	const STAND := FrontierNPC.Role.CANTINA_PATRON
+	const FOE := FrontierNPC.Role.RAIDER_ENEMY
+	const NONE := Color(0, 0, 0, 0)
 
-	# 3. Imperial Magma Bastion (320, -280)
-	var ob_xz: Vector2 = REGIONS["obsidian_citadel"]["pos"]
-	var ob_y: float = sample_height(ob_xz.x, ob_xz.y)
-	var ob := _make_region(root, "Region_obsidian_citadel", ob_xz, wrap_entries)
-	_solid_box(ob, Vector3(24.0, 0.5, 24.0), Vector3(0.0, ob_y - 0.1, 0.0), Color(0.18, 0.18, 0.20), 0.5, 0.65)
-	_place_glb(ob, "foundry_blast_spire.glb", Vector3(0.0, ob_y - 2.2, -10.0), 180.0, Vector3(0.65, 0.65, 0.65), true, false)
-	for ix in [-5.0, 5.0]:
-		_spawn_npc(ob, Vector3(ix, ob_y + 0.2, 4.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Imperial Trooper", Color(0.24, 0.24, 0.26, 0.7), "ignis", [], 0.0, true)
+	await people.call("slag_harbor", 1.5, -4.0, WALK, "merchant", "Slag Miner", Color(0.62, 0.28, 0.14, 0.65), 0.0, [Vector3(-3.0, 0.0, 2.0), Vector3(4.0, 0.0, -2.0)] as Array[Vector3])
+	await people.call("slag_harbor", 5.6, 2.3, STAND, "scout", "Harbor Factor", Color(0.32, 0.28, 0.26, 0.65), -155.0)
+	await people.call("slag_harbor", -3.6, 6.2, STAND, "merchant", "Ingot Trader", Color(0.56, 0.36, 0.18, 0.62), 20.0)
+	await people.call("slag_harbor", -8.0, -3.5, WALK, "scout", "Smelter Guard", Color(0.38, 0.22, 0.18, 0.68), 0.0, [Vector3(3.0, 0.0, 1.0), Vector3(-2.0, 0.0, 3.5)] as Array[Vector3])
+	await people.call("slag_harbor", -1.5, 12.5, FrontierNPC.Role.ASTROMECH_DROID, "", "R2-S7 Ore Scanner", NONE, 0.0, [Vector3(3.0, 0.0, 0.0)] as Array[Vector3])
 
-	# 4. Caldera Crucible Force Shrine (-40, -490)
-	var cs_xz: Vector2 = REGIONS["caldera_spire"]["pos"]
-	var cs_y: float = sample_height(cs_xz.x, cs_xz.y)
-	var cs_reg := _make_region(root, "Region_caldera_spire", cs_xz, wrap_entries)
+	for p: Array in [[-13.5, 23.0, 80.0, "merchant", "Bolt Seller"], [13.5, 24.0, -80.0, "scout", "Net Mender"], [-9.0, 38.0, 60.0, "scout", "Ember Cook"], [8.6, 38.0, -60.0, "merchant", "Ingot Buyer"], [-3.0, 30.0, 40.0, "merchant", "Dock Hand"], [-1.8, 30.6, -140.0, "scout", "Barge Pilot"]]:
+		await people.call("slag_harbor", p[0], p[1], STAND, p[3], p[4], Color(0.50, 0.32, 0.20, 0.64), p[2])
+
+	await people.call("ash_refinery", 0.0, 2.0, WALK, "merchant", "Refinery Tech", Color(0.42, 0.26, 0.18, 0.65), 0.0, [Vector3(-4.0, 0.0, 0.0), Vector3(4.0, 0.0, 3.0)] as Array[Vector3])
+	await people.call("ash_refinery", -6.9, 2.5, STAND, "merchant", "Ore Clerk", Color(0.55, 0.34, 0.20, 0.62), 90.0)
+	await people.call("ash_refinery", 5.6, 8.3, STAND, "scout", "Foreman", Color(0.64, 0.32, 0.16, 0.66), -155.0)
+	await people.call("ash_refinery", 1.5, -6.5, WALK, "merchant", "Hauler Pilot", Color(0.32, 0.28, 0.24, 0.65), 0.0, [Vector3(-2.5, 0.0, 2.0), Vector3(2.5, 0.0, -1.5)] as Array[Vector3])
+	await people.call("ash_refinery", -2.0, 13.0, FrontierNPC.Role.GONK_DROID, "", "GNK-6 Refinery Core", NONE, 0.0, [Vector3(2.5, 0.0, 0.0)] as Array[Vector3])
+
+	await people.call("obsidian_citadel", -13.0, 6.0, FOE, "magma_trooper", "Imperial Magma Trooper", NONE, 0.0, [] as Array[Vector3], true)
+	await people.call("obsidian_citadel", -4.0, 2.0, FOE, "officer", "Bastion Commander", NONE, 0.0, [] as Array[Vector3], true)
+
 	var shrine := ForceShrine.new()
 	shrine.shrine_name = "Caldera Crucible Shrine"
 	shrine.planet_id = "ignis"
-	shrine.position = Vector3(0.0, cs_y + 0.1, 0.0)
-	cs_reg.add_child(shrine)
-	for a in 4:
-		var ang: float = a * TAU * 0.25 + 0.4
-		_place_glb(cs_reg, "basalt_cliff_pillar.glb", Vector3(cos(ang)*14.0, cs_y - 1.5, sin(ang)*14.0), rad_to_deg(ang), Vector3(0.7, 0.9, 0.7), true, false)
+	shrine.position.y = -0.55
+	(at["caldera_spire"] as Node3D).add_child(shrine)
 
-	# 5. Cinder Rift Wreckage (-340, 320) & Sulfur Watch (260, 360)
-	var cc_xz: Vector2 = REGIONS["cinder_canyon"]["pos"]
-	var cc_y: float = sample_height(cc_xz.x, cc_xz.y)
-	var cc := _make_region(root, "Region_cinder_canyon", cc_xz, wrap_entries)
-	_place_glb(cc, "basalt_cliff_pillar.glb", Vector3(-12.0, cc_y - 1.0, -8.0), 40.0, Vector3(1.1, 1.3, 1.1), true, false)
-	_spawn_npc(cc, Vector3(2.0, cc_y + 0.2, 2.0), FrontierNPC.Role.RAIDER_ENEMY, "raider", "Ash Scavenger", Color(0.45, 0.20, 0.14, 0.68), "ignis")
-	var cc_rn := ResourceNode.new(); cc_rn.resource_type = "beskar"; cc_rn.position = Vector3(-4.0, cc_y, 5.0); cc.add_child(cc_rn)
+	await people.call("cinder_canyon", 26.0, -14.0, FOE, "scavenger", "Ash Scavenger", Color(0.45, 0.20, 0.14, 0.45))
+	await people.call("sulfur_watch", 2.0, 2.0, WALK, "scout", "Ridge Scout", Color(0.58, 0.30, 0.14, 0.66), 0.0, [Vector3(-3.0, 0.0, 2.0), Vector3(3.0, 0.0, -2.0)] as Array[Vector3])
 
-	var sw_xz: Vector2 = REGIONS["sulfur_watch"]["pos"]
-	var sw_y: float = sample_height(sw_xz.x, sw_xz.y)
-	var sw := _make_region(root, "Region_sulfur_watch", sw_xz, wrap_entries)
-	_place_glb(sw, "foundry_pad_crane.glb", Vector3(0.0, sw_y, -4.0), 25.0, Vector3(0.95, 1.15, 0.95), true, false)
-	_spawn_npc(sw, Vector3(4.0, sw_y + 0.2, 4.0), FrontierNPC.Role.CITIZEN_PATROL, "scout", "Ridge Scout", Color(0.58, 0.30, 0.14, 0.66), "ignis", [Vector3(-3.0, 0.0, 2.0), Vector3(3.0, 0.0, -2.0)])
+	# The missions play around these two; they stand here for everybody
+	for spec: Array in [["forge", "beskar_forge"], ["sanctum", "obsidian_sanctum"]]:
+		var xz: Vector2 = PLACES[spec[0]]
+		_place_glb(at[spec[0]], "res://assets/models/missions/%s.glb" % spec[1], Vector3(0.0, sample_height(xz.x, xz.y), 0.0), 0.0, Vector3.ONE, true, true)
 
 
-static func _build_nature_cells(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
-	var ps := load(KIT_BASE + "basalt_cliff_pillar.glb") as PackedScene
-	if ps == null:
-		return
-	var tmp := ps.instantiate() as Node3D
-	var found := tmp.find_children("*", "MeshInstance3D", true, false)
-	var src_mesh: Mesh = (found[0] as MeshInstance3D).mesh if not found.is_empty() else null
-	tmp.queue_free()
-	if src_mesh == null:
-		return
+static func _copy_mark(parent: Node3D, key: String, models: Node) -> void:
+	var set_ := Node3D.new()
+	for n in models.get_children():
+		if String(n.name).begins_with("mark_%s_" % key):
+			set_.add_child(n.duplicate())
+	KessaraScenery.mark(parent, key, set_)
+	set_.free()
 
+
+static func _dock_terminal(dock: Node3D) -> void:
+	dock.set_meta("no_curve", true)
+	dock.set_meta("terminal_world_pos", IgnisPlaces.CAPITAL_TERMINAL)
+	var xz := IgnisPlaces.CAPITAL_TERMINAL - IgnisPlaces.CAPITAL_DOCK
+	var term := _solid_box(dock, Vector3(1.2, 1.85, 0.75), Vector3(xz.x, 0.92, xz.z), Color.WHITE)
+	term.name = "Station_capital_terminal"
+	term.rotation_degrees.y = -90.0
+	KessaraScenery.console(term)
+	(term.get_node("Landmark_console") as Node3D).position.y = -0.92
+
+
+# Modelled land: 16 cells of ground, cliffs and lava, each solid and wrapping on its own.
+static func _build_land(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
+	var land := (load(KIT_BASE + "ignis_land.glb") as PackedScene).instantiate()
+	var cell: float = WORLD_SIZE / float(CELLS)
+	for cz in CELLS:
+		for cx in CELLS:
+			var chunk := _make_region(root, "IgnisChunk_%d_%d" % [cx, cz], Vector2((cx + 0.5) * cell - WRAP_HALF, (cz + 0.5) * cell - WRAP_HALF), wrap_entries)
+			for kind: String in {"Ground": "ground", "Cliff": "rock", "Lava": "lava"}:
+				var mi := land.get_node_or_null("%s_%d_%d" % [kind, cx, cz]) as MeshInstance3D
+				if mi == null:
+					continue
+				land.remove_child(mi)
+				mi.owner = null
+				mi.material_override = IgnisLook.material({"Ground": "ground", "Cliff": "rock", "Lava": "lava"}[kind])
+				if kind != "Cliff":
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				chunk.add_child(mi)
+				var body := StaticBody3D.new()
+				body.name = kind + "Body"
+				body.collision_mask = 0
+				if kind == "Lava":
+					body.set_meta("lava", true)  # burns a hero, see mos_vespera.gd
+				var shape := mi.mesh.create_trimesh_shape()
+				shape.backface_collision = true
+				var cs := CollisionShape3D.new()
+				cs.shape = shape
+				body.add_child(cs)
+				chunk.add_child(body)
+				await PlanetSurfaceBuilder.breathe()
+	land.free()
+
+
+# Basalt columns, blades, vents, dead trees and road marks at the spots chosen by tools/blender_scripts/ignis/build_scatter.py
+static func _build_scatter(root: Node3D, wrap_entries: Array[Dictionary]) -> void:
+	var data: Dictionary = (load(KIT_BASE + "ignis_bits.json") as JSON).data
+	var models := (load(KIT_BASE + "ignis_bits.glb") as PackedScene).instantiate()
+	var cells: Array[Node3D] = []
+	var cell_sz: float = WORLD_SIZE / float(CELLS)
+	for i in CELLS * CELLS:
+		cells.append(_make_region(root, "NatureCell_%d_%d" % [i % CELLS, i / CELLS], Vector2((i % CELLS + 0.5) * cell_sz - WRAP_HALF, (i / CELLS + 0.5) * cell_sz - WRAP_HALF), wrap_entries))
+	for kind: String in data["spots"]:
+		await PlanetSurfaceBuilder.breathe()
+		var spots: Array = data["spots"][kind]
+		var xforms: Dictionary = {}
+		var box: AABB = (models.get_node(kind + ("__metal" if kind == "wreck" else "__stone")) as MeshInstance3D).mesh.get_aabb()
+		var shape: ConcavePolygonShape3D = null
+		if kind != "snag":  # nobody should hang in the thin branches of a dead tree
+			shape = (models.get_node(kind + ("__metal" if kind == "wreck" else "__stone")) as MeshInstance3D).mesh.create_trimesh_shape()
+			shape.backface_collision = true
+		for i in range(0, spots.size(), 4):
+			var x: float = spots[i]
+			var z: float = spots[i + 1]
+			var size: float = spots[i + 3]
+			var c: Vector2i = KessaraTerrainBuilder._nature_cell_index(x, z)
+			var k: int = c.y * CELLS + c.x
+			var at := Vector3(x, sample_height(x, z) - 0.15 * size, z) - cells[k].position
+			if not xforms.has(k):
+				xforms[k] = [] as Array[Transform3D]
+			(xforms[k] as Array[Transform3D]).append(Transform3D(Basis(Vector3.UP, float(spots[i + 2])).scaled(Vector3.ONE * size), at))
+			var body := cells[k].get_node_or_null("BasaltPillarsCol") as StaticBody3D
+			if body == null:
+				body = StaticBody3D.new()
+				body.name = "BasaltPillarsCol"
+				body.collision_mask = 0
+				cells[k].add_child(body)
+			var cs := CollisionShape3D.new()
+			if shape != null:
+				cs.shape = shape
+				cs.transform = (xforms[k] as Array[Transform3D])[-1]
+			else:
+				var trunk := CylinderShape3D.new()
+				trunk.radius = 0.25 * size
+				trunk.height = box.end.y * size * 0.9
+				cs.shape = trunk
+				cs.position = at + Vector3.UP * trunk.height * 0.5
+			body.add_child(cs)
+		for k: int in xforms:
+			for mat: String in ["stone", "glow", "metal"]:
+				var model := models.get_node_or_null("%s__%s" % [kind, mat]) as MeshInstance3D
+				if model == null:
+					continue
+				KessaraTerrainBuilder._add_mm(cells[k], "%s__%s" % [kind, mat], model.mesh, xforms[k])
+				var mm := cells[k].get_child(-1) as MultiMeshInstance3D
+				mm.material_override = IgnisLook.material(mat)
+				if mat != "glow":
+					mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var near := GroundDetail.new()
+	near.name = "GroundDetail"
+	var slopes := KessaraTerrainBuilder.read_height_map(KIT_BASE + "ignis_slopes.exr")
+	near.height = func(px: float, pz: float) -> float: return KessaraTerrainBuilder.height_at(slopes, px, pz)
+	near.map = Marshalls.base64_to_raw(data["detail"])
+	for m: Array in [["pebbles_a", "stone", 8, [1.0, 0.1, 0.0], 4], ["pebbles_b", "stone", 8, [0.1, 1.0, 0.0], 4], ["pebbles_c", "stone", 5, [0.0, 0.0, 1.0], 4],
+			["plates", "stone", 3, [0.8, 0.25, 0.3], 9], ["rock_a", "stone", 3, [0.9, 0.2, 0.5], 9], ["rock_b", "stone", 3, [0.0, 0.8, 0.0], 9],
+			["brush_a", "leaf", 4, [0.6, 0.2, 0.1], 6], ["brush_b", "leaf", 5, [0.1, 0.9, 0.4], 6]]:
+		var model := models.get_node("near_%s__%s" % [m[0], m[1]]) as MeshInstance3D
+		near.models.append([model.mesh, IgnisLook.material(m[1]), m[2], m[3], m[4], m[1] == "stone" and not String(m[0]).begins_with("pebbles")])
+	root.add_child(near)
+	models.free()
+	await PlanetSurfaceBuilder.breathe()
+	_build_smoke(cells, data["smoke"])
+
+
+# Smoke over vents, pools and the volcano: one quad per puff, all of a cell in one draw.
+static func _build_smoke(cells: Array[Node3D], spots: Array) -> void:
+	const PUFFS := 7
+	var per_cell: Dictionary = {}
+	for s: Array in spots:
+		var c: Vector2i = KessaraTerrainBuilder._nature_cell_index(s[0], s[1])
+		per_cell.get_or_add(c.y * CELLS + c.x, []).append(s)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 6401
-	var cell_sz: float = WORLD_SIZE / float(NATURE_CELLS_PER_AXIS)
-	for cz in NATURE_CELLS_PER_AXIS:
-		for cx in NATURE_CELLS_PER_AXIS:
-			var mid_x: float = -WRAP_HALF + (float(cx) + 0.5) * cell_sz
-			var mid_z: float = -WRAP_HALF + (float(cz) + 0.5) * cell_sz
-			var cell := _make_region(root, "IgnisNature_%d_%d" % [cx, cz], Vector2(mid_x, mid_z), wrap_entries)
-			var xfs: Array[Transform3D] = []
-			for _k in 8:
-				var lx: float = rng.randf_range(-cell_sz * 0.45, cell_sz * 0.45)
-				var lz: float = rng.randf_range(-cell_sz * 0.45, cell_sz * 0.45)
-				var wx: float = mid_x + lx; var wz: float = mid_z + lz
-				# Keep clear of all town/hub centers and lava river!
-				var skip := false
-				for rid in REGIONS.keys():
-					var rp: Vector2 = REGIONS[rid]["pos"]
-					if Vector2(wx, wz).distance_to(rp) < float(REGIONS[rid]["flat_r"]) + 24.0:
-						skip = true; break
-				if skip or sample_height(wx, wz) < -4.0:
-					continue
-				var sc: float = rng.randf_range(0.8, 1.85)
-				xfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.5), sc)), Vector3(lx, sample_height(wx, wz) - 1.5, lz)))
-			if not xfs.is_empty():
-				var mm := MultiMesh.new()
-				mm.transform_format = MultiMesh.TRANSFORM_3D
-				mm.mesh = src_mesh; mm.instance_count = xfs.size()
-				for i in xfs.size():
-					mm.set_instance_transform(i, xfs[i])
-				var mmi := MultiMeshInstance3D.new()
-				mmi.multimesh = mm
-				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mmi.extra_cull_margin = 0.0
-				cell.add_child(mmi)
-				var col_body := StaticBody3D.new()
-				col_body.name = "BasaltPillarsCol"
-				col_body.collision_layer = 1 << 0
-				col_body.collision_mask = 0
-				cell.add_child(col_body)
-				for i in xfs.size():
-					var xf: Transform3D = xfs[i]
-					var sx: float = xf.basis.x.length()
-					var sy: float = xf.basis.y.length()
-					var cs := CollisionShape3D.new()
-					var cy := CylinderShape3D.new()
-					cy.radius = 2.6 * sx
-					cy.height = 14.0 * sy
-					cs.shape = cy
-					cs.position = xf.origin + Vector3(0.0, 6.5 * sy, 0.0)
-					col_body.add_child(cs)
+	for k: int in per_cell:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = QuadMesh.new()
+		mm.instance_count = per_cell[k].size() * PUFFS
+		var box := AABB()
+		for i in mm.instance_count:
+			var s: Array = per_cell[k][i / PUFFS]
+			var size: float = s[2]
+			var at := Vector3(s[0], float(s[3]) if s.size() > 3 else maxf(sample_height(s[0], s[1]), 62.0 if size > 8.0 else -99.0), s[1]) - cells[k].position
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at))
+			mm.set_instance_custom_data(i, Color(float(i % PUFFS) / PUFFS + rng.randf() * 0.08, size * rng.randf_range(0.8, 1.2), 1.0 if size < 1.5 else 0.0, rng.randf_range(-0.6, 0.6)))
+			var room := AABB(at, Vector3.ZERO).grow(size * 9.0)
+			box = room if i == 0 else box.merge(room)
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Smoke"
+		mmi.multimesh = mm
+		mmi.custom_aabb = box
+		mmi.material_override = IgnisLook.material("smoke")
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cells[k].add_child(mmi)
