@@ -561,67 +561,6 @@ def comm_relay():
     return "comm_relay", (26, -34, 18), (0, 0, 2), 32
 
 
-def death_star_bay():
-    """Docking Bay 327: 44 x 50 m hangar box cut into the station hull, open towards -Y. Control gallery on the right,
-    tractor beam shaft at the back. Deck at z=0."""
-    w, l, h = 44.0, 50.0, 17.0
-    with Part("BayShell", uv=0.10) as bm:
-        add_box(bm, SLATE, (w + 24, l + 6, 1.0), (0, 3, -0.5), bevel=0.0)
-        add_box(bm, GREEBLE, (w + 24, l + 6, 6.0), (0, 3, -4.2), bevel=0.0)
-        add_box(bm, SLATE, (w + 24, l + 6, 1.0), (0, 3, h + 0.5), bevel=0.0)
-        add_box(bm, GREEBLE, (w + 24, l + 6, 9.0), (0, 3, h + 5.5), bevel=0.0)
-        for sx in (-1, 1):
-            add_box(bm, GREEBLE, (11.0, l + 6, h), (sx * (w / 2 + 6.5), 3, h / 2), bevel=0.0)
-            add_box(bm, SLATE, (1.0, l, h), (sx * (w / 2 + 0.5), 0, h / 2), bevel=0.0)
-        add_box(bm, SLATE, (w, 1.0, h), (0, l / 2 + 0.5, h / 2), bevel=0.0)
-        # Lit mouth frame
-        for sx in (-1, 1):
-            add_box(bm, WHITE, (0.4, 0.4, h), (sx * (w / 2 - 0.2), -l / 2 + 0.2, h / 2), bevel=0.0)
-        add_box(bm, WHITE, (w, 0.4, 0.4), (0, -l / 2 + 0.2, h - 0.2), bevel=0.0)
-        add_box(bm, WHITE, (w, 0.4, 0.06), (0, -l / 2 + 0.4, 0.03), bevel=0.0)
-    with Part("BayTrim", uv=0.2) as bm:
-        for i in range(8):
-            y = -21 + i * 6
-            for sx in (-1, 1):
-                add_box(bm, GUN, (0.9, 1.1, h), (sx * (w / 2 - 0.4), y, h / 2), bevel=0.1)
-                for z in (4.0, 7.0, 10.0):
-                    add_box(bm, WHITE, (0.1, 3.4, 0.55), (sx * (w / 2 - 0.06), y + 3, z), bevel=0.0)
-            add_box(bm, GUN, (w, 0.9, 0.9), (0, y, h - 0.5), bevel=0.06)
-            add_box(bm, WHITE, (9.0, 0.5, 0.12), (0, y + 3, h - 0.12), bevel=0.0)
-        # Landing pad marking and lift outline
-        add_cyl(bm, GUN, 9.0, 0.06, (0, -6, 0.03), segs=32)
-        add_torus(bm, AMBER, 8.6, 0.09, (0, -6, 0.07), maj_segs=40)
-        for a in range(0, 360, 45):
-            add_box(bm, WHITE, (0.35, 1.6, 0.05), (math.sin(math.radians(a)) * 7.0, -6 + math.cos(math.radians(a)) * 7.0, 0.075), (0, 0, -a), bevel=0.0)
-        # Cover: crates and fuel carts
-        for x, y, r in ((-13, 4, 0), (-15.5, 4.5, 20), (13, 2, -14), (-6, 13, 8), (7, 12, -5), (15.5, -9, 30), (-16, -11, 5)):
-            crate(bm, (x, y, 0), (2.4, 1.7, 1.45), r, SLATE, CYAN)
-        for x, y in ((-12.0, -12.5), (11.0, 9.0)):
-            add_cyl(bm, IVORY, 0.8, 3.2, (x, y, 1.1), (90, 0, 0), segs=14)
-            add_box(bm, GUN, (1.5, 3.0, 0.4), (x, y, 0.3), bevel=0.05)
-        # Back wall: tractor beam shaft between two blast doors
-        add_cyl(bm, GUN, 3.4, 13.0, (0, 23.4, 6.5), segs=20)
-        for z in (2.5, 5.0, 7.5, 10.0):
-            add_torus(bm, CYAN, 3.5, 0.13, (0, 23.4, z), maj_segs=28)
-        for x in (-13, 13):
-            add_box(bm, GUN, (6.0, 0.6, 5.6), (x, 24.7, 2.8), bevel=0.1)
-            add_box(bm, BLACK, (5.0, 0.7, 4.8), (x, 24.6, 2.4), bevel=0.05)
-            add_box(bm, RED, (5.0, 0.8, 0.12), (x, 24.6, 5.0), bevel=0.0)
-    with Part("BayGallery", uv=0.2) as bm:
-        # Raised control gallery on the right with a ramp
-        add_box(bm, SLATE, (7.0, 18.0, 0.5), (18.3, 12.5, 3.75), bevel=0.03)
-        add_box(bm, GUN, (0.4, 18.0, 3.6), (15.0, 12.5, 1.8), bevel=0.03)
-        add_box(bm, FLOOR, (3.2, 10.6, 0.3), (19.8, -1.5, 1.86), (-20.6 * -1, 0, 0), bevel=0.02)
-        for y in range(4, 22, 3):
-            add_cyl(bm, GUN, 0.05, 1.0, (15.0, y, 4.5), segs=6)
-        add_box(bm, GUN, (0.1, 17.5, 0.1), (15.0, 12.5, 5.0), bevel=0.0)
-        for y in (8, 12, 16):
-            add_box(bm, SLATE, (1.0, 2.6, 1.0), (21.2, y, 4.5), bevel=0.06)
-            add_box(bm, CONSOLE, (0.7, 2.4, 0.06), (21.0, y, 5.04), (0, -18, 0), bevel=0.0)
-            add_box(bm, CYAN, (0.06, 2.0, 1.1), (21.7, y, 6.2), bevel=0.0)
-    return "death_star_bay", (0, -62, 14), (0, 0, 6), 26
-
-
 def tractor_coupling():
     with Part("Coupling", uv=0.4) as bm:
         add_cyl(bm, GUN, 0.95, 0.4, (0, 0, 0.2), segs=16)
@@ -794,7 +733,7 @@ def rescue_cork():
 
 ALL = [crashed_transport, engine_door, hyperdrive_motivator, escape_pod, relay_mast, raider_camp, imperial_terminal, supply_cache,
        data_recorder, beskar_forge, forge_valve, drill_rig, obsidian_sanctum, sanctum_gate, poacher_drill, creature_cage,
-       cargo_pod, comm_relay, death_star_bay, tractor_coupling, air_valve, air_shelter, rescue_cork]
+       cargo_pod, comm_relay, tractor_coupling, air_valve, air_shelter, rescue_cork]
 
 
 def main():

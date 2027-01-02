@@ -253,6 +253,8 @@ func _layout(w: Node, playing: bool) -> Array[Dictionary]:
 		_add(out, Vector2(mid + (i - (top.size() - 1) * 0.5) * 70.0, 36.0), 29.0, top[i][0], top[i][1], top[i][2])
 	var hero: Node = w.get("_hero")
 	match mode:
+		"foot" when DeathStar.now != null and DeathStar.now.at_helm:  # the stick steers the station
+			_add(out, br + SLOT_USE, 46.0, "tap", &"interact", "Get up")
 		"foot": _layout_foot(out, br, inset, hero, w)
 		"vehicle":
 			var animal: bool = w._active_speeder is RideAnimal

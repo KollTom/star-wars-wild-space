@@ -78,7 +78,7 @@ static func body_of(display_name: String) -> String:
 # The first entry that fits wins; without one they say their usual lines. "open" = the hero can take the mission now.
 const STORY: Dictionary = {
 	"Rim Outfitter": [
-		["q_death_star", "done", "Two prison ships got away while that hangar burned. The people on board say they are from the Meridian Star.", "One of them is called Pell. She asked if somebody made good use of her seat."],
+		["q_death_star", "done", "Two prison ships got away before that thing blew up. The people on board say they are from the Meridian Star.", "One of them is called Pell. She asked if somebody made good use of her seat."],
 		["q_smuggler_freighter", "done", "So Dace hid them all on Virelia. I have not slept this well since the night you came down.", "He counted, though. Some pods are still missing. Keep your eyes open."],
 		["q_first_ship", "active", "Your Meridian Star lies on the west flats. Mind the raiders, they do not share a wreck.", "Find her recorder. It should know what happened to your captain."],
 		["q_first_ship", "done", "So Captain Venn stayed so that all of you could get out. We will remember her name here.", "The other pods I found were empty. Somebody was faster than the raiders. Ask the Gambler in the cantina, he knows every pilot."],
@@ -120,7 +120,7 @@ const STORY: Dictionary = {
 	"Canyon Watcher": [
 		["q_canyon_gas", "active:6", "I saw the Cork go past my window! My grandfather always said it works. Nobody believed him, he told a lot of stories.", "And then the gas came up behind it, higher than I ever saw it. Get out of there!"],
 		["q_canyon_gas", "active", "Look down there, past the bridge. Every night, always at the same hour: three short, three long. Gas does not blink.", "Miners dug for that gas long before my time. My grandfather was one of them. They had air posts along the trail, a shelter at the end, and masks. This is his drawing of the filter.", "I have watched that light for five weeks and told myself it is a loose wire. Please. Go and tell me that it is a loose wire."],
-		["q_death_star", "done", "The big shadow over the moons is gone. I counted the stars twice to be sure.", "All quiet now. I hardly know what to do with it."],
+		["q_death_star", "done", "That moon that was no moon is gone. It burned brighter than both suns. I counted the stars twice to be sure.", "All quiet now. I hardly know what to do with it."],
 		["q_venator_coup", "done", "There is a shadow behind the moons that was not there last week. It does not move like a moon.", "Talk to someone at the Mission Table. Please."],
 		["q_canyon_gas", "open", "Do you have good eyes? There is a light at the bottom of the canyon, every night. Nothing lives in that gas.", "I put it on the Mission Table. I can't climb any more, and I can't sleep either."],
 		["q_cr90_heist", "done", "A corvette over my own canyon, and she is on our side. I never thought I would log that."],

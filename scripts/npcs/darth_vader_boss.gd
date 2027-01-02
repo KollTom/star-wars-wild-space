@@ -9,6 +9,7 @@ extends CharacterBody3D
 signal said(line: String)
 
 var waiting: bool = false  # lets the scene before the duel finish
+var hunter: bool = false  # on the Death Star: comes after the hero and can only be held up, not beaten
 
 enum State { WAIT, STALK, WINDUP, RECOVER, THROW, PULL, DEAD }
 
@@ -17,6 +18,7 @@ const REACH: float = 3.1
 const WAKE_DIST: float = 19.0
 const GIVE_UP_DIST: float = 48.0
 const WALK: float = 3.1
+const HUNT: float = 5.2  # a hero who sprints gets away
 const GUARD_MULT: float = 0.3
 # clip, windup seconds, damage, red (cannot be blocked)
 const LIGHT_1 := [&"saber_swing_1", 0.48, 13.0, false]
@@ -57,7 +59,7 @@ func _ready() -> void:
 	health = HealthComponent.new()
 	health.name = "HealthComponent"
 	health.max_hp = 1500.0
-	health.damage_mult = GUARD_MULT
+	health.damage_mult = _guard()
 	add_child(health)
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
@@ -88,6 +90,10 @@ func _make_saber() -> Lightsaber:
 	return s
 
 
+func _guard() -> float:
+	return 0.0 if hunter else GUARD_MULT
+
+
 func is_fighting() -> bool:
 	return state != State.WAIT and state != State.DEAD
 
@@ -114,27 +120,35 @@ func _think(delta: float) -> void:
 	var dist: float = to.length()
 	if state == State.WAIT:
 		_anim.update_locomotion(&"idle_unarmed")
-		if dist < WAKE_DIST and not waiting and _hero.get("is_downed") != true:
+		if (dist < WAKE_DIST or hunter) and not waiting and _hero.get("is_downed") != true:
 			state = State.RECOVER
 			_t = 1.6
 			_saber.set_ignited(true)
 			AudioDirector.play_sfx_3d("saber_ignite", global_position, 2.0, 0.0, 60.0)
-			said.emit("You should not have come here.")
+			said.emit("You have cost the Empire enough. You will not leave this station." if hunter else "You should not have come here.")
 		return
-	if dist > GIVE_UP_DIST or _hero.get("is_downed") == true:
+	if hunter and _hero.get("is_downed") == true:
+		_open_up(2.0)
+		_anim.update_locomotion(&"saber_idle_hold")
+		return
+	if not hunter and dist > GIVE_UP_DIST or _hero.get("is_downed") == true:
 		_reset()
 		return
 	_t -= delta
 	_special_cd -= delta
 	var turn: float = 9.0 if state == State.STALK else 3.5
+	var next: Vector3 = to
+	if hunter and DeathStar.now != null and dist > 6.0:
+		next = DeathStar.now.next_point(global_position, _hero.global_position) - global_position
+		next.y = 0.0
 	if dist > 0.1 and state != State.RECOVER:
-		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), 1.0 - exp(-turn * delta))
+		rotation.y = lerp_angle(rotation.y, atan2(-next.x, -next.z), 1.0 - exp(-turn * delta))
 	match state:
 		State.STALK:
-			if _special_cd <= 0.0 and _phase >= 2 and dist > 4.0:
+			if _special_cd <= 0.0 and (_phase >= 2 or hunter and _sees_hero()) and dist > 4.0:
 				_start_special(dist)
 			elif dist > REACH * 0.8:
-				var v: Vector3 = to / dist * WALK * (1.35 if _phase == 3 else 1.0)
+				var v: Vector3 = next.normalized() * (HUNT if hunter else WALK * (1.35 if _phase == 3 else 1.0))
 				velocity.x = v.x
 				velocity.z = v.z
 				_anim.update_locomotion(&"saber_run_hold")
@@ -159,8 +173,13 @@ func _think(delta: float) -> void:
 		State.RECOVER:
 			_anim.update_locomotion(&"saber_idle_hold")
 			if _t <= 0.0:
-				health.damage_mult = GUARD_MULT
+				health.damage_mult = _guard()
 				state = State.STALK
+
+
+func _sees_hero() -> bool:
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.5, _hero.global_position + Vector3.UP * 1.3, 1)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
 func _pick_combo() -> Array:
@@ -236,14 +255,14 @@ func _open_up(sec: float) -> void:
 	_t = sec
 	_combo = []
 	_warn.light_energy = 0.0
-	health.damage_mult = 1.0
+	health.damage_mult = 0.0 if hunter else 1.0
 
 
 func _start_special(dist: float) -> void:
 	_special_cd = 11.0 if _phase == 2 else 7.5
 	_anim.play_action_oneshot(&"force_push", false, 0.06, 0.2, 0.8)
 	FightSync.act(self, "clip", &"force_push", 0.8)
-	if randf() < 0.5 and dist < 16.0:
+	if randf() < 0.5 and dist < 16.0 and not hunter:
 		state = State.PULL
 		_t = 1.3
 		AudioDirector.play_sfx_3d("force_push", global_position, 3.0, 0.0, 60.0)
@@ -355,5 +374,5 @@ func _reset() -> void:
 	position = _home
 	_saber.visible = true
 	_saber.set_ignited(false)
-	health.damage_mult = GUARD_MULT
+	health.damage_mult = _guard()
 	health.reset()

@@ -298,10 +298,11 @@ func _build_stage(at: Vector3) -> void:
 	_ball(sky, Vector3(-20.0, 9.0, -36.0), 2.4, "res://assets/textures/maps/virelia_surface_map.png", Color(0.8, 1.0, 0.9))
 	var station := Node3D.new()
 	sky.add_child(station)
-	_hero.get_tree().current_scene._unified_space._build_death_star(station, 6.0)
-	station.get_node("DockingApproachRing").visible = false
+	var ball := (load("res://assets/models/missions/death_star_far.glb") as PackedScene).instantiate() as Node3D
+	station.add_child(ball)
+	ball.scale = Vector3.ONE * 6.0
 	for mi: MeshInstance3D in station.find_children("*", "MeshInstance3D", true, false):
-		mi.mesh.material.metallic = 0.0  # there is nothing around it to reflect
+		(mi.mesh.surface_get_material(0) as BaseMaterial3D).metallic = 0.0  # there is nothing around it to reflect
 	station.position = Vector3(20.0, 4.0, -24.0)
 	sky.set_meta("station", station)
 	var sun := DirectionalLight3D.new()

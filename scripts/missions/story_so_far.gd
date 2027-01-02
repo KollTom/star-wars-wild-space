@@ -28,7 +28,7 @@ const CHAPTERS: Array = [
 	["q_arquitens_board", "Not everybody reached Virelia. A list on the cruiser Ironclad says that the Empire caught some survivors and sent them to a place called DS-1. Pell is one of them."],
 	["q_venator_coup", "You took the Resolute Dawn, a ship of the old Republic, back from the Empire."],
 	["q_darth_vader", "You faced Darth Vader, who has hunted people like the ones in your vision for nineteen years, and you lived."],
-	["q_death_star", "DS-1 is the Death Star. While its hangar burned, two prison ships got away. Pell and the others from the Meridian Star are free."],
+	["q_death_star", "DS-1 was the Death Star, and it came for Virelia. You opened its cells, and two prison ships got away: Pell and the others from the Meridian Star are free. Then you steered it away from the moon and blew it up, with Darth Vader right behind you."],
 	["q_lost_calf", "You brought the bantha calf Nila home. Jorru and the herd will not forget it."],
 ]
 

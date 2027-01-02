@@ -25,7 +25,6 @@ const SHOWN := 16
 const DESTROYED := 32
 const GONE_AFTER := 1000  # ms
 const CHANGE_OVER := 200.0  # metres
-const EYES := 1.62  # of a hero above the feet; sitting only bends arms and legs, see HeroAnimator
 
 var world: Node3D  # mos_vespera.gd
 var fleets: Dictionary = {}  # peer id -> {slot: record}, a record holds info, place, xf, vel, thr, flags, at (ms), ghost, covered
@@ -201,16 +200,23 @@ func _send_hero() -> void:
 	var aboard: Node3D = null
 	if world._player_mode == "vehicle":
 		aboard = world._active_speeder
-		if aboard is RideAnimal:
-			loco = &"astride"
+		var how: StringName = h.animator.get_sitting()
+		loco = &"idle_unarmed" if how == &"helm" else (how if how == &"astride" else &"seated")  # the rest is in &"seat", see CrewSeats
 	elif world._player_mode in ["pilot", "turret"]:
 		aboard = world._controlled_ship if world._player_mode == "pilot" else world._active_ship
 		if aboard != null:
-			xf = aboard.global_transform * seat_of(aboard, world._active_turret_idx if world._player_mode == "turret" else -1)
-			loco = &"idle_unarmed" if bool(aboard.ship_spec.get("capital_class", false)) else &"seated"
+			xf = aboard.global_transform * world._crew.body_at()
+			loco = &"seated"
 			weapon = HeroController.WeaponMode.UNARMED
+	elif h.is_sitting and is_instance_valid(world._crew.host):
+		aboard = world._crew.host
+		xf = aboard.global_transform * CrewSeats.feet(world._crew._seat)
+		loco = &"seated"
 	elif world._hero_aboard_ship and is_instance_valid(world._boarded_ship) and not world._boarded_ship.is_landed:
 		aboard = world._boarded_ship
+	if DeathStar.now != null and DeathStar.now.at_helm:
+		loco = &"seated"
+		weapon = HeroController.WeaponMode.UNARMED
 	if aboard != null and _slot_of(aboard) != "":
 		place = "ship:" + _slot_of(aboard)
 		xf = aboard.global_transform.affine_inverse() * xf
@@ -224,41 +230,6 @@ func _send_hero() -> void:
 	if h.fire.is_burning() != _sent_burning or _sent_burning and _tick % 10 == 0:
 		HolonetNet.send_world(&"burn", h.fire.left, h.fire.is_burning() != _sent_burning)
 		_sent_burning = h.fire.is_burning()
-
-
-# Where the feet of someone in the pilot seat (turret -1) or a turret are, relative to the ship
-static func seat_of(ship: SixDofShip, turret: int) -> Transform3D:
-	if turret >= 0 and turret < ship.turrets.size():
-		return Transform3D(Basis.IDENTITY, ship.to_local(ship.turrets[turret].get_camera().global_position) + Vector3.DOWN * EYES)
-	var eyes: Vector3 = ship.ship_spec.get("cockpit_pos", Vector3(0.0, 1.55, 0.0))
-	# That is where the camera is. In some ships that is in front of the canopy, but the head belongs behind the glass.
-	var camera: Vector3 = eyes
-	var best := INF
-	for g: Array in _glass_of(ship):
-		var points: PackedVector3Array = g[0].mesh.surface_get_arrays(g[1])[Mesh.ARRAY_VERTEX]
-		var box := AABB(points[0], Vector3.ZERO)
-		for p in points:
-			box = box.expand(p)
-		if box.grow(0.2).has_point(g[0].to_local(ship.to_global(camera))):
-			eyes = camera
-			break
-		var head: Vector3 = ship.to_local(g[0].to_global(box.get_center() + Vector3(0.0, 0.0, box.size.z * 0.2)))
-		if head.distance_to(camera) < minf(best, 4.0):  # not the glass of a turret
-			best = head.distance_to(camera)
-			eyes = head
-	return Transform3D(Basis.IDENTITY, eyes + Vector3.DOWN * EYES)
-
-
-# [mesh, surface] of the canopy glass
-static func _glass_of(ship: SixDofShip) -> Array:
-	var out: Array = []
-	for n in ship._model_root.find_children("*", "MeshInstance3D", true, false) if ship._model_root != null else []:
-		var mi := n as MeshInstance3D
-		for i in mi.mesh.get_surface_count() if mi.mesh != null else 0:
-			var mat: Material = mi.mesh.surface_get_material(i)
-			if mat != null and mat.resource_name == "CanopyGlass":
-				out.append([mi, i])
-	return out
 
 
 # ---------------------------------------------------------------- friends
@@ -459,13 +430,6 @@ func _make_ghost(info: Dictionary) -> Node3D:
 	if not (info["up"] as Dictionary).is_empty():
 		s.apply_modular_upgrades(info["up"])
 	s.remove_from_group("targetable_ships")
-	# The canopy glass of the models is solid because the pilot's own camera never shows it; here the friend must be visible inside
-	var glass := StandardMaterial3D.new()
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.albedo_color = Color(0.35, 0.48, 0.55, 0.28)
-	glass.roughness = 0.08
-	for g: Array in _glass_of(s):
-		(g[0] as MeshInstance3D).set_surface_override_material(g[1], glass)
 	s.set_process_unhandled_input(false)
 	s.systems.set_process_unhandled_input(false)
 	s.process_physics_priority = -1  # first, so whatever flies along with it is not a tick behind
@@ -493,6 +457,17 @@ func big_ships() -> Array[SixDofShip]:
 		var ghost: Variant = fleets[pid].get("cap", {}).get("ghost")
 		if is_instance_valid(ghost) and ghost is SixDofShip and ghost.ship_spec.has("hangar_bay") and is_here(ghost):
 			out.append(ghost)
+	return out
+
+
+# Friends' ships in sight that one can walk in
+func walkable_ships() -> Array[SixDofShip]:
+	var out: Array[SixDofShip] = []
+	for recs: Dictionary in fleets.values():
+		for rec: Dictionary in recs.values():
+			var ghost: Variant = rec.get("ghost")
+			if is_instance_valid(ghost) and ghost is SixDofShip and bool(ghost.ship_spec.get("walkable", false)) and is_here(ghost):
+				out.append(ghost)
 	return out
 
 

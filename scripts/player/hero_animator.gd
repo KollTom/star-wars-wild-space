@@ -56,6 +56,9 @@ const REQUIRED_CLIPS: PackedStringArray = [
 	"ledge_mantle",
 ]
 
+const SIT_HEIGHT := 0.85  # the seat's cushion above the origin of a sitting hero, whose feet are not where they stand
+const SITTING: Array[StringName] = [&"seated", &"rider", &"bike", &"astride", &"helm"]
+
 const UPPER_BODY_BONES: PackedStringArray = [
 	"Spine", "Chest", "Neck", "Head",
 	"Shoulder.L", "UpperArm.L", "Forearm.L", "Hand.L",
@@ -80,26 +83,26 @@ var _lean_mod: _LeanModifier
 # Tilts the upper body sideways on top of the running animation (leaning around corners), or bends the legs to sit
 class _LeanModifier extends SkeletonModifier3D:
 	var amount: float = 0.0
-	var seated: bool = false
+	var sit: StringName = &""  # one of SITTING
+	var seat_drop: float = 0.45  # cushion above the floor
+	var look := Vector2.ZERO  # of a sitting head: yaw and pitch
+	var armed: bool = false  # the arms belong to the gun
 	var heavy_gun: Node3D = null  # carried at the hip with both hands instead of at the end of a stretched arm
 	var gun_held: bool = true
 	var aim_pitch: float = 0.0
-	var astride: bool = false  # on an animal's broad back: knees out, shins down its sides
 	var on_fire: float = 0.0  # 0..1, beats at the flames with both arms
 
 	func _process_modification_with_delta(_delta: float) -> void:
 		var skel := get_skeleton()
-		if astride:
+		if sit == &"astride":  # on an animal's broad back: knees out, shins down its sides
 			for side: Array in [[".L", 1.0], [".R", -1.0]]:
 				_bend(skel, "Thigh" + side[0], deg_to_rad(50.0))
 				_bend(skel, "Thigh" + side[0], deg_to_rad(60.0) * side[1], Vector3.BACK)
 				_bend(skel, "Shin" + side[0], deg_to_rad(35.0) * side[1], Vector3.BACK)
 				_bend(skel, "Shin" + side[0], deg_to_rad(-70.0))
 				_bend(skel, "UpperArm" + side[0], deg_to_rad(14.0))
-		elif seated:
-			for part: Array in [["Thigh", 82.0], ["Shin", -78.0], ["UpperArm", 38.0], ["Forearm", 25.0]]:
-				for side: String in [".L", ".R"]:
-					_bend(skel, str(part[0]) + side, deg_to_rad(part[1]))
+		elif sit != &"":
+			_sit_down(skel)
 		if is_instance_valid(heavy_gun) and heavy_gun.visible and gun_held:
 			_carry_heavy(skel)
 		elif on_fire > 0.01:
@@ -121,6 +124,32 @@ class _LeanModifier extends SkeletonModifier3D:
 		pose.basis = Basis(axis, -amount * deg_to_rad(24.0)) * pose.basis
 		skel.set_bone_global_pose(bone, pose)
 
+	# Feet on the floor in front of the seat and hands on the controls, or on the thighs of someone who only rides along
+	func _sit_down(skel: Skeleton3D) -> void:
+		var model: Transform3D = skel.global_transform.affine_inverse() * (get_meta("model") as Node3D).global_transform.orthonormalized()
+		var hips: Vector3 = Vector3(0.0, SIT_HEIGHT + 0.11, 0.0)
+		if sit == &"bike":
+			_bend(skel, "Spine", deg_to_rad(-26.0))
+			_bend(skel, "Head", deg_to_rad(20.0))
+		for side: Array in [[".L", -1.0], [".R", 1.0]]:
+			if sit != &"helm":
+				var foot: Transform3D = model.affine_inverse() * skel.get_bone_global_pose(skel.find_bone("Foot" + side[0]))
+				var down: float = seat_drop + 0.11 - foot.origin.y
+				foot.origin = hips + Vector3(0.13 * side[1], -down, -sqrt(maxf(0.12, 0.42 - down * down)))
+				var knee := Vector3(0.1 * side[1], 1.0, -0.5)
+				if sit == &"bike":
+					foot.origin = hips + Vector3(0.24 * side[1], -down, -0.02)
+					knee = Vector3(0.3 * side[1], 0.3, -1.0)
+				_limb(skel, ["Thigh" + side[0], "Shin" + side[0], "Foot" + side[0]], model * foot, model.basis * knee)
+			if not armed:
+				var grip: Vector3 = {&"rider": Vector3(0.15, 0.13, -0.30), &"bike": Vector3(0.31, 0.14, -0.66), &"helm": Vector3(0.38, 0.14, -0.36)}.get(sit, Vector3(0.17, 0.24, -0.44))
+				var hand: Transform3D = skel.get_bone_global_pose(skel.find_bone("Hand" + side[0]))
+				hand.origin = model * (hips + Vector3(grip.x * side[1], grip.y, grip.z))
+				_limb(skel, ["UpperArm" + side[0], "Forearm" + side[0], "Hand" + side[0]], hand, model.basis * Vector3(0.6 * side[1], -1.0, 0.4), true)
+		for bone: String in ["Neck", "Head"]:
+			_bend(skel, bone, look.x * 0.5, Vector3.UP)
+			_bend(skel, bone, look.y * 0.35, Vector3.RIGHT.rotated(Vector3.UP, look.x * 0.5))
+
 	func _carry_heavy(skel: Skeleton3D) -> void:
 		var hand: int = skel.find_bone("Hand.R")
 		var socket: int = skel.find_bone("WeaponSocket.R")
@@ -140,11 +169,14 @@ class _LeanModifier extends SkeletonModifier3D:
 		var grip: Vector3 = (heavy_gun.find_child("ForeGrip", true, false) as Node3D).position + Vector3(0.0, -0.038, -0.012)
 		_reach(skel, ".L", gun * Transform3D(flip * in_gun.basis * flip, grip + flip * in_gun.origin), model * Vector3(-0.8, -0.8, 0.1))
 
-	# Bends one arm so that its hand arrives at a pose; the elbow points towards pole
 	func _reach(skel: Skeleton3D, side: String, to: Transform3D, pole: Vector3) -> void:
-		var upper: int = skel.find_bone("UpperArm" + side)
-		var fore: int = skel.find_bone("Forearm" + side)
-		var hand: int = skel.find_bone("Hand" + side)
+		_limb(skel, ["UpperArm" + side, "Forearm" + side, "Hand" + side], to, pole)
+
+	# Bends one arm or leg so that its hand or foot arrives at a pose; the elbow points towards pole. A loose hand goes on from the forearm.
+	func _limb(skel: Skeleton3D, bones: Array, to: Transform3D, pole: Vector3, loose: bool = false) -> void:
+		var upper: int = skel.find_bone(bones[0])
+		var fore: int = skel.find_bone(bones[1])
+		var hand: int = skel.find_bone(bones[2])
 		var a: Transform3D = skel.get_bone_global_pose(upper)
 		var b: Transform3D = skel.get_bone_global_pose(fore)
 		var c: Vector3 = skel.get_bone_global_pose(hand).origin
@@ -161,7 +193,8 @@ class _LeanModifier extends SkeletonModifier3D:
 		c = skel.get_bone_global_pose(hand).origin
 		b.basis = Basis(Quaternion((c - b.origin).normalized(), (a.origin + way * d - b.origin).normalized())) * b.basis
 		skel.set_bone_global_pose(fore, b)
-		skel.set_bone_global_pose(hand, Transform3D(to.basis.orthonormalized(), skel.get_bone_global_pose(hand).origin))
+		if not loose:
+			skel.set_bone_global_pose(hand, Transform3D(to.basis.orthonormalized(), skel.get_bone_global_pose(hand).origin))
 
 	func _bend(skel: Skeleton3D, bone_name: String, angle: float, about: Vector3 = Vector3.RIGHT) -> void:
 		var bone: int = skel.find_bone(bone_name)
@@ -308,14 +341,26 @@ func set_lean(amount: float) -> void:
 		_lean_mod.amount = amount
 
 
-func set_seated(on: bool) -> void:
+## How a sitting hero sits, one of SITTING or "" to stand up. drop: how high the cushion is above the floor.
+func set_sitting(how: StringName, drop: float = 0.45) -> void:
 	if _lean_mod != null:
-		_lean_mod.seated = on
+		_lean_mod.sit = how
+		_lean_mod.seat_drop = drop
 
 
-func set_astride(on: bool) -> void:
+func get_sitting() -> StringName:
+	return _lean_mod.sit if _lean_mod != null else &""
+
+
+## Where a sitting head looks, seen from the seat
+func set_look(yaw: float, pitch: float) -> void:
 	if _lean_mod != null:
-		_lean_mod.astride = on
+		_lean_mod.look = Vector2(clampf(yaw, -1.3, 1.3), clampf(pitch, -1.0, 1.0))
+
+
+func set_armed(on: bool) -> void:
+	if _lean_mod != null:
+		_lean_mod.armed = on
 
 
 func set_on_fire(amount: float) -> void:

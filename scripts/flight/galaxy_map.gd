@@ -60,12 +60,12 @@ const PLANET_DATA: Dictionary = {
 	"death_star": {
 		"name": "DS-1 Battle Station",
 		"kind": "megastructure",
-		"coords": "112.6  -492.0",
+		"coords": "114.0  +255.0",
 		"threat": "EXTREME",
 		"terrain": "Armored hull",
 		"affiliation": "Imperial",
 		"planet_class": "Megastructure",
-		"desc": "Moon-sized Imperial battle station holding a fixed deep-sector position. Slice Docking Bay 327 or strike its reactor core.",
+		"desc": "Moon-sized Imperial battle station. It came out of hyperspace beside Virelia and turns its dish towards the moon. The way in is Docking Bay 327.",
 		"radius_px": 30.0,
 		"holo_col": Color(0.92, 0.34, 0.28),
 		"threat_col": Color(0.98, 0.26, 0.22),
@@ -76,7 +76,7 @@ const LANES: Array[Dictionary] = [
 	{"from": "kessara", "to": "ignis",      "label": "KESSARA RUN",        "curve": Vector2(0.0, -0.14),   "color": Color(0.94, 0.68, 0.28), "dashed": false},
 	{"from": "kessara", "to": "virelia",    "label": "OUTER RIM SPUR",     "curve": Vector2(-0.10, 0.12),  "color": Color(0.92, 0.66, 0.28), "dashed": false},
 	{"from": "ignis",   "to": "virelia",    "label": "ROUTE SEC-04",       "curve": Vector2(0.11, 0.05),   "color": Color(0.34, 0.82, 0.96), "dashed": true},
-	{"from": "kessara", "to": "death_star", "label": "DEEP SECTOR VECTOR", "curve": Vector2(-0.08, 0.04),  "color": Color(0.94, 0.36, 0.28), "dashed": true},
+	{"from": "virelia", "to": "death_star", "label": "", "curve": Vector2(0.0, 0.0),  "color": Color(0.94, 0.36, 0.28), "dashed": true},
 ]
 
 var current_planet: String = "kessara"
@@ -473,7 +473,7 @@ func _on_chart_input(event: InputEvent) -> void:
 		var mpos: Vector2 = (event as InputEventMouseMotion).position
 		var sz: Vector2 = _chart.size
 		var hit: String = ""
-		for pid in PLANET_DATA.keys():
+		for pid in UnifiedSpaceSector.body_ids():
 			var p: Vector2 = _planet_screen_pos(str(pid), sz)
 			var r: float = float(PLANET_DATA[pid]["radius_px"]) + 18.0
 			if mpos.distance_to(p) <= r:
@@ -499,7 +499,7 @@ func _place_at(px: Vector2) -> Dictionary:
 		for m in hyperdrive.mission_points():
 			if px.distance_to(_sector_to_chart(m["pos"], sz)) <= 14.0:
 				return m
-	for pid in PLANET_DATA.keys():
+	for pid in UnifiedSpaceSector.body_ids():
 		if px.distance_to(_planet_screen_pos(str(pid), sz)) <= float(PLANET_DATA[pid]["radius_px"]) + 18.0:
 			return Hyperdrive.body_course(str(pid))
 	return Hyperdrive.point_course(_chart_to_sector(px, sz)) if hyperdrive != null else {}
@@ -564,6 +564,8 @@ func _draw_chart() -> void:
 
 	# Curved Bezier Hyperspace Lanes
 	for lane in LANES:
+		if str(lane["to"]) == "death_star" and not UnifiedSpaceSector.station_here:
+			continue
 		var p0: Vector2 = _planet_screen_pos(str(lane["from"]), sz)
 		var p2: Vector2 = _planet_screen_pos(str(lane["to"]), sz)
 		var mid: Vector2 = (p0 + p2) * 0.5
@@ -593,7 +595,7 @@ func _draw_chart() -> void:
 			_chart.draw_string(font, lp, str(lane["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(base_col.r, base_col.g, base_col.b, 0.86))
 
 	# Planet Nodes
-	for pid_var in PLANET_DATA.keys():
+	for pid_var in UnifiedSpaceSector.body_ids():
 		var pid: String = str(pid_var)
 		var pd: Dictionary = PLANET_DATA[pid]
 		var center: Vector2 = _planet_screen_pos(pid, sz)

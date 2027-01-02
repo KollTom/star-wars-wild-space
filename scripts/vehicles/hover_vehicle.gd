@@ -38,6 +38,7 @@ var has_weapon: bool = false
 var _model_root: Node3D
 var _upgrade_root: Node3D
 var _col_shape: CollisionShape3D
+var _chair_shapes: Array[CollisionShape3D] = []
 var _chase_cam: Camera3D
 var _cockpit_cam: Camera3D
 var _thruster_fx: GPUParticles3D
@@ -141,6 +142,14 @@ func load_vehicle_spec(spec: Dictionary) -> void:
 		_upgrade_root = null
 	_model_root = _build_hull_visual(vehicle_id)
 	add_child(_model_root)
+	for shape in _chair_shapes:
+		shape.queue_free()
+	_chair_shapes.clear()
+	for seat: Dictionary in spec.get("passenger_seats", []):
+		if seat.has("chair"):
+			_model_root.add_child(CrewSeats.chair(seat))
+			_chair_shapes.append(CrewSeats.chair_shape(seat))
+			add_child(_chair_shapes[-1])
 	_upgrade_root = Node3D.new()
 	_upgrade_root.name = "VehicleUpgrades"
 	add_child(_upgrade_root)
@@ -257,8 +266,7 @@ func apply_modular_upgrades(upgrades: Dictionary) -> void:
 
 
 func get_rider_seat_local_transform() -> Transform3D:
-	var off: Vector3 = vehicle_spec.get("rider_seat_offset", Vector3(0.0, 0.24, 0.35))
-	var seat_xf := Transform3D(Basis(), off)
+	var seat_xf: Transform3D = CrewSeats.feet(vehicle_spec["seat"])
 	if _model_root != null:
 		seat_xf.basis = Basis(Vector3.BACK, _bank_rad)
 	return seat_xf

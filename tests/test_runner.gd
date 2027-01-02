@@ -140,6 +140,7 @@ func run_all() -> void:
 		"test_m72_ownership_loaners_vendors_and_force_trials",
 		"test_m73_cutscene_missions_npcs_and_manual",
 		"test_m74_unified_space_slicing_and_encounters",
+		"test_death_star_comes_and_goes",
 		"test_hijack_random_big_ship",
 		"test_space_rewards_survive_commit_and_hud_shows_spawn_weapon",
 		"test_speeder_respawn_steering_and_boost_bar",
@@ -5425,6 +5426,54 @@ func test_hijack_random_big_ship() -> bool:
 	return true
 
 
+# The Death Star is only there while it should be, and steering it changes nobody's coordinates
+func test_death_star_comes_and_goes() -> bool:
+	var uss := load("res://scripts/flight/unified_space_sector.gd") as GDScript
+	uss.set("station_here", false)
+	assert_true(not (uss.call("body_ids") as Array).has("death_star"), "Without its mission the Death Star is no place to jump to")
+	var sector := uss.new() as Node3D
+	root.add_child(sector)
+	sector.call("build_sector", "virelia", Vector3.ZERO, false)
+	await process_frame
+	var holder := sector.find_child("SectorBody_death_star", true, false) as Node3D
+	assert_true(not holder.visible, "Without its mission nobody sees it")
+	assert_true(sector.call("get_waypoint_list", Vector3.ZERO).all(func(w: Dictionary) -> bool: return str(w["id"]) != "death_star"), "nor is there a waypoint")
+	sector.call("show_station", true)
+	assert_true(holder.visible and (uss.call("body_ids") as Array).has("death_star"), "It arrives")
+	sector.call("recenter_to_body", "death_star")
+	var inside: Vector3 = sector.call("get_body_local_pos", "death_star") + Vector3(0.0, -8.5, 551.0)
+	var told: Vector3 = sector.call("to_sector", inside)
+	var moon: Vector3 = sector.call("get_body_local_pos", "virelia")
+	sector.call("move_station", Vector3(2600.0, 0.0, 3600.0), true)
+	var after: Vector3 = sector.call("get_body_local_pos", "death_star") + Vector3(0.0, -8.5, 551.0)
+	assert_true(after.distance_to(inside) < 0.1, "Who is inside moves along (%s)" % after)
+	assert_true((sector.call("to_sector", inside) as Vector3).distance_to(told) < 0.1, "and has the same place for friends")
+	assert_true((sector.call("from_sector", told) as Vector3).distance_to(inside) < 0.1, "and back")
+	assert_true((sector.call("get_body_local_pos", "virelia") as Vector3).distance_to(moon) > 4000.0, "Virelia glides away")
+	sector.call("show_station", false)
+	sector.call("move_station", Vector3.ZERO, false)
+	assert_true(not holder.visible, "It is gone")
+	sector.queue_free()
+
+	# The mission: one scenario entry for every step, and only objectives that something counts
+	var spec: Dictionary = (load("res://scripts/rpg/mission_catalog.gd") as GDScript).call("get_track_a_spec", "q_death_star")
+	var sc: Dictionary = (load("res://scripts/missions/mission_scenarios.gd") as GDScript).get("SCENARIOS")["q_death_star"]
+	assert_eq((spec["steps"] as Array).size(), (sc["steps"] as Array).size(), "Death Star: catalog and scenario have the same steps")
+	assert_eq((spec["steps"][5] as Dictionary)["objective"], "steer", "Step 5 is the helm, as DeathStar.Step says")
+	assert_eq((spec["steps"][7] as Dictionary)["objective"], "escape", "Step 7 is the escape")
+
+	# Nobody beats Vader on the run
+	var vader := (load("res://scripts/npcs/darth_vader_boss.gd") as GDScript).new() as CharacterBody3D
+	vader.set("hunter", true)
+	root.add_child(vader)
+	await process_frame
+	(vader.get("health") as Node).call("take_damage", 5000.0)
+	assert_eq(float((vader.get("health") as Node).get("hp")), 1500.0, "Vader cannot be killed on the Death Star")
+	vader.queue_free()
+	await process_frame
+	return true
+
+
 func test_m74_unified_space_slicing_and_encounters() -> bool:
 	var uss_cls := load("res://scripts/flight/unified_space_sector.gd") as GDScript
 	var sem_cls := load("res://scripts/flight/space_encounter_manager.gd") as GDScript
@@ -6442,6 +6491,35 @@ func test_pilot_switches_and_hyperdrive() -> bool:
 	scene.call("_note_seat", ship)
 	scene.call("_exit_seat_to_foot")
 	assert_true(ship.to_local(hero.global_position).distance_to(Vector3(0.0, 0.5, -3.5)) < 0.05, "Leaving the pilot seat of a landed ship ends inside it")
+
+	# The same for a passenger, and nobody gets a seat that a friend has
+	var crew: Node3D = scene.get("_crew")
+	var stood := Vector3(0.45, 0.5, -3.0)
+	hero.global_position = ship.to_global(stood)
+	hero.set("_yaw", 0.7)
+	hero.rotation = Vector3(0.0, 0.7, 0.0)
+	var found: Array = []
+	crew.call("offer", func(id: String, _prompt: String, _d: float, _reach: float) -> bool:
+		found.append(id)
+		return true, hero.global_position)
+	assert_true(found.has("sit") and crew.get("_near")[0] == ship, "A free seat close by is offered")
+	crew.set("_near", [ship, 0])
+	crew.call("sit_down")
+	var seat_at: Vector3 = ship.get("ship_spec")["passenger_seats"][0]["pos"]
+	assert_true(bool(hero.get("is_sitting")) and ship.to_local(hero.global_position).distance_to(seat_at) < 1.0, "The passenger sits in the seat")
+	crew.call("stand_up")
+	assert_true(not bool(hero.get("is_sitting")) and ship.to_local(hero.global_position).distance_to(stood) < 0.01 and absf(float(hero.get("_yaw")) - 0.7) < 0.01, "and stands up where the passenger stood, looking the same way")
+	var mine: String = "on:%s" % crew.call("_key", ship)
+	crew.set("_near", [ship, 0])
+	crew.call("sit_down")
+	crew.call("_on_world", 0, &"seat", [mine, &"rider", 0, -1, 0.45, 0.0, 0.0])
+	assert_true(not bool(hero.get("is_sitting")), "Of two in one seat the lower id keeps it")
+	crew.call("sit_down")
+	assert_true(not bool(hero.get("is_sitting")) and bool(crew.call("_is_taken", ship, 0)) and not bool(crew.call("_is_taken", ship, 1)), "A taken seat is taken, the next one is free")
+	crew.call("_on_world", 0, &"seat", [1, 2, 3])
+	assert_eq((crew.get("friends")[0] as Array).size(), 7, "Nonsense from the net changes nothing")
+	crew.get("friends").clear()
+	crew.set("_near", [])
 
 	# A ship that sank into the ground gets out and does not land again while W is held
 	scene.set("_in_orbit_view", false)

@@ -50,7 +50,7 @@ static func body_course(id: String) -> Dictionary:
 
 # A free spot on the map, or the planet or station right next to it
 static func point_course(pos: Vector3, label: String = "Deep space") -> Dictionary:
-	for id in UnifiedSpaceSector.SECTOR_BODIES:
+	for id in UnifiedSpaceSector.body_ids():
 		if pos.distance_to(UnifiedSpaceSector.SECTOR_BODIES[id]["sector_pos"]) < PLANET_SNAP:
 			return body_course(str(id))
 	return {"name": label, "pos": pos, "body": ""}
@@ -110,9 +110,11 @@ func block_reason() -> String:
 		return "The hacked cruiser's hyperdrive is locked"
 	if s.damage.engine_power() < ShipDamage.LIFT_OFF_POWER:
 		return "The engines are too damaged to jump"
+	if not course.is_empty() and str(course["body"]) == "death_star" and not UnifiedSpaceSector.station_here:
+		return "The station is not there any more"
 	if s.is_landed or not world._in_orbit_view:
 		return "Fly up to orbit first"
-	for id in UnifiedSpaceSector.SECTOR_BODIES:
+	for id in UnifiedSpaceSector.body_ids():
 		var spec: Dictionary = UnifiedSpaceSector.SECTOR_BODIES[id]
 		var need: float = float(spec["radius"]) + (PLANET_WELL if str(spec["kind"]) == "planet" else STATION_WELL)
 		var gap: float = need - world._unified_space.get_body_distance(str(id), pos)

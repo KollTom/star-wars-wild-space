@@ -23,6 +23,10 @@ const CAPITAL_INTERIOR_STATIONS: Array[Dictionary] = [
 	{"id": "hangar_terminal", "pos": Vector3(-9.5, 1.0, 14.0),  "prompt": "Open Hangar Ship Spawner",              "radius": 3.2},
 ]
 
+# Chairs of the bridge, see CrewSeats
+const CAPTAINS_CHAIR := {"pos": Vector3(0.0, 5.78, -36.75), "drop": 0.54}
+const TURBOLASER_CHAIRS: Array[Dictionary] = [{"pos": Vector3(-5.7, 5.58, -13.05), "drop": 0.48}, {"pos": Vector3(5.7, 5.58, -13.05), "drop": 0.48}]
+
 const SHIPS: Dictionary = {
 	"tie_ln": {
 		"id": "tie_ln",
@@ -45,6 +49,7 @@ const SHIPS: Dictionary = {
 		"price": 6000,
 		"chase_dist": 12.0,
 		"chase_height": 3.4,
+		"pilot_seat": {"pos": Vector3(0.0, 2.05, 0.1), "drop": 0.35},
 		"cockpit_pos": Vector3(0.0, 2.55, -0.25),
 	},
 	"tie_in": {
@@ -68,6 +73,7 @@ const SHIPS: Dictionary = {
 		"price": 12000,
 		"chase_dist": 13.0,
 		"chase_height": 3.4,
+		"pilot_seat": {"pos": Vector3(0.0, 1.90, 0.1), "drop": 0.35},
 		"cockpit_pos": Vector3(0.0, 2.55, -0.25),
 	},
 	"xwing": {
@@ -91,6 +97,7 @@ const SHIPS: Dictionary = {
 		"price": 14000,
 		"chase_dist": 15.5,
 		"chase_height": 4.2,
+		"pilot_seat": {"pos": Vector3(0.0, 1.20, 0.0), "drop": 0.30},
 		"cockpit_pos": Vector3(0.0, 1.92, -0.15),
 	},
 	"delta7": {
@@ -114,6 +121,7 @@ const SHIPS: Dictionary = {
 		"price": 16000,
 		"chase_dist": 13.0,
 		"chase_height": 3.2,
+		"pilot_seat": {"pos": Vector3(0.0, 0.355, 1.48), "drop": -0.085},
 		"cockpit_pos": Vector3(0.0, 1.04, 1.15),
 	},
 	"firespray": {
@@ -152,6 +160,8 @@ const SHIPS: Dictionary = {
 		"price": 25000,
 		"chase_dist": 29.0,
 		"chase_height": 10.0,
+		"pilot_seat": {"pos": Vector3(0.0, 4.70, -2.3), "drop": 0.50, "chair": true},
+		"passenger_seats": [{"pos": Vector3(1.1, 0.67, -1.35), "drop": 0.43, "chair": true}],
 		"cockpit_pos": Vector3(0.0, 5.45, -3.25),
 	},
 	"yt1300": {
@@ -194,6 +204,13 @@ const SHIPS: Dictionary = {
 		"price": 32000,
 		"chase_dist": 27.0,
 		"chase_height": 8.0,
+		"pilot_seat": {"pos": Vector3(-0.92, 0.67, -3.92), "drop": 0.45},
+		"passenger_seats": [
+			{"pos": Vector3(0.92, 0.67, -3.92), "drop": 0.45},
+			{"pos": Vector3(-1.57, 0.66, -2.84), "yaw": 173.0, "drop": 0.43},
+			{"pos": Vector3(-2.52, 0.66, -2.64), "yaw": -149.0, "drop": 0.43},
+			{"pos": Vector3(-3.15, 0.66, -1.89), "yaw": -111.0, "drop": 0.43},
+		],
 		"cockpit_pos": Vector3(0.0, 1.55, -4.45),
 	},
 	"uwing": {
@@ -231,6 +248,17 @@ const SHIPS: Dictionary = {
 		"price": 20000,
 		"chase_dist": 29.0,
 		"chase_height": 8.0,
+		"pilot_seat": {"pos": Vector3(0.0, 1.38, -5.5), "drop": 0.45, "chair": true},
+		"passenger_seats": [
+			{"pos": Vector3(1.68, 0.75, 0.38), "yaw": 90.0, "drop": 0.51},
+			{"pos": Vector3(1.68, 0.75, -0.23), "yaw": 90.0, "drop": 0.51},
+			{"pos": Vector3(1.68, 0.75, -0.84), "yaw": 90.0, "drop": 0.51},
+			{"pos": Vector3(1.68, 0.75, -1.46), "yaw": 90.0, "drop": 0.51},
+			{"pos": Vector3(-1.68, 0.75, 0.38), "yaw": -90.0, "drop": 0.51},
+			{"pos": Vector3(-1.68, 0.75, -0.23), "yaw": -90.0, "drop": 0.51},
+			{"pos": Vector3(-1.68, 0.75, -0.84), "yaw": -90.0, "drop": 0.51},
+			{"pos": Vector3(-1.68, 0.75, -1.46), "yaw": -90.0, "drop": 0.51},
+		],
 		"cockpit_pos": Vector3(0.0, 1.88, -6.2),
 	},
 	"wildspace_custom": {
@@ -269,6 +297,7 @@ const SHIPS: Dictionary = {
 		"price": 10500,
 		"chase_dist": 28.0,
 		"chase_height": 8.0,
+		"pilot_seat": {"pos": Vector3(0.0, 2.18, -4.1), "drop": 0.45, "chair": true},
 		"cockpit_pos": Vector3(0.0, 2.95, -4.1),
 	},
 	"cr90_corvette": {
@@ -333,6 +362,8 @@ const SHIPS: Dictionary = {
 		"mission_only": true,
 		"chase_dist": 118.0,
 		"chase_height": 36.0,
+		"pilot_seat": CAPTAINS_CHAIR,
+		"gunner_seats": TURBOLASER_CHAIRS,
 		"cockpit_pos": Vector3(0.0, 14.8, -43.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},
@@ -398,6 +429,8 @@ const SHIPS: Dictionary = {
 		"mission_only": true,
 		"chase_dist": 168.0,
 		"chase_height": 50.0,
+		"pilot_seat": CAPTAINS_CHAIR,
+		"gunner_seats": TURBOLASER_CHAIRS,
 		"cockpit_pos": Vector3(0.0, 21.8, -23.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},
@@ -464,6 +497,8 @@ const SHIPS: Dictionary = {
 		"mission_only": true,
 		"chase_dist": 255.0,
 		"chase_height": 80.0,
+		"pilot_seat": CAPTAINS_CHAIR,
+		"gunner_seats": TURBOLASER_CHAIRS,
 		"cockpit_pos": Vector3(0.0, 32.8, 18.0),
 		"moor_pos": Vector3(175.0, 0.0, 48.0),
 	},

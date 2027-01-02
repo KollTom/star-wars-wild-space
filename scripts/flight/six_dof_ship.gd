@@ -26,6 +26,7 @@ var power_router: PowerRouter = PowerRouter.new()
 
 var hull: float = 200.0
 var max_hull: float = 200.0
+var moored: bool = false  # waits at a mission ship: stray shots must not wreck the only way home
 var shields: float = 140.0
 var max_shields: float = 140.0
 var torpedoes: int = 6
@@ -472,6 +473,8 @@ func load_ship_spec(spec: Dictionary) -> void:
 		if is_hollow_yt:
 			_add_droid(false, "Ship droid", Vector3(-2.65, 0.28, -0.35), -90.0, "ShipAstromechDroid")
 
+	if _model_root != null:
+		_add_seats(spec)
 	# Mount multi-crew turrets defined on this ship — clamp dorsal turrets strictly ON TOP of hull AABB!
 	var tlist: Array = spec.get("turret_seats", [])
 	for i in tlist.size():
@@ -483,6 +486,7 @@ func load_ship_spec(spec: Dictionary) -> void:
 		if int(tspec.get("dir", 1)) >= 0 and has_bounds and not is_capital:
 			tpos.y = maxf(tpos.y, max_y - 0.55)
 		tspec["pos"] = tpos
+		tspec["chair"] = not spec.has("gunner_seats")
 		ts.configure(i, tspec)
 		turrets.append(ts)
 
@@ -674,6 +678,28 @@ func _build_cockpit_frame(style: String, is_hollow_yt: bool) -> void:
 	_apply_radar_texture_to_screens()
 
 
+func _add_seats(spec: Dictionary) -> void:
+	for seat: Dictionary in [spec.get("pilot_seat", {})] + spec.get("passenger_seats", []):
+		if seat.has("chair"):
+			_model_root.add_child(CrewSeats.chair(seat))
+			if not is_same(seat, spec.get("pilot_seat")):  # nobody walks up to that one
+				var solid := StaticBody3D.new()
+				solid.collision_mask = 0
+				solid.add_child(CrewSeats.chair_shape(seat))
+				_model_root.add_child(solid)
+				_solid_hull_bodies.append(solid)
+	# The canopy glass of the models is solid, but whoever sits behind it must be visible
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(0.35, 0.48, 0.55, 0.28)
+	glass.roughness = 0.08
+	for mi: MeshInstance3D in _model_root.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count() if mi.mesh != null else 0:
+			var mat: Material = mi.mesh.surface_get_material(i)
+			if mat != null and mat.resource_name == "CanopyGlass":
+				mi.set_surface_override_material(i, glass)
+
+
 func _add_droid(gonk: bool, title: String, at: Vector3, yaw: float, called: String) -> void:
 	var d := ShipDroid.make(gonk, title, str(ship_spec.get("id", "")))
 	d.name = called
@@ -794,7 +820,7 @@ func _clear_hull_fires() -> void:
 
 
 func receive_projectile_hit(raw_damage: float, world_hit_pos: Vector3, calibre: String = "small_arms") -> Dictionary:
-	if remote_driven:
+	if remote_driven or moored:
 		return {"effective_damage": 0.0, "hull_damage": 0.0, "ignited": false, "fire_count": 0, "destroyed": false}  # a friend's ship in co-op: its owner decides about damage
 	var is_cap: bool = bool(ship_spec.get("capital_class", false))
 	var is_med: bool = (not is_cap and max_hull > 220.0)

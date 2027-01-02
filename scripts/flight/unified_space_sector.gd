@@ -2,7 +2,7 @@ class_name UnifiedSpaceSector
 extends Node3D
 
 # Single persistent Wild Space Sector containing Kessara, Ignis Prime, Virelia,
-# local asteroid belts, nav buoys, and the fixed DS-1 Battle Station megastructure.
+# local asteroid belts, nav buoys, and the DS-1 Battle Station while its mission brings it here (DeathStar).
 # Planets sit ~22,000m apart with floating-origin recentering beyond 8,000m.
 
 signal origin_recentered(shift: Vector3, new_origin_offset: Vector3)
@@ -10,6 +10,8 @@ signal origin_recentered(shift: Vector3, new_origin_offset: Vector3)
 const GLIDE_SEC := 6.0
 const FLOATING_ORIGIN_THRESHOLD: float = 8000.0
 const ASTEROID_CULL_DISTANCE: float = 6500.0
+const STATION_MODEL := "res://assets/models/missions/death_star_exterior.glb"
+const STATION_REACH: float = 3000.0  # everything this close to the Death Star moves along with it
 const LANDABLE_PLANETS: PackedStringArray = ["kessara", "ignis", "virelia"]
 
 # orbit_arrival_vertical of a planet = its radius + 1700: its top is then 900 m above the ground world, just below the height
@@ -64,19 +66,22 @@ const SECTOR_BODIES: Dictionary = {
 		"id": "death_star",
 		"name": "DS-1 Battle Station",
 		"kind": "megastructure",
-		"sector_pos": Vector3(-16400.0, 1400.0, -14800.0),
-		"radius": 280.0,
+		"sector_pos": Vector3(11400.0, 60.0, 25500.0),  # 6.6 km from Virelia, its dish and the bridge window face the moon
+		"radius": 600.0,
 		"atmo_radius": 0.0,
 		"planet_type": -1,
 		"rot_offset": 0.0,
 		"atmo_color": Color(0.92, 0.34, 0.28),
 		"sun_color": Color(0.84, 0.88, 0.96),
 		"planet_color": Color(0.46, 0.49, 0.54),
-		"orbit_arrival_vertical": Vector3(0.0, 220.0, 920.0),
-		"orbit_arrival_space": Vector3(0.0, 220.0, 920.0),
+		"orbit_arrival_vertical": Vector3(1900.0, 420.0, 300.0),
+		"orbit_arrival_space": Vector3(1900.0, 420.0, 300.0),
 	},
 }
 
+static var station_here: bool = false
+
+var station_shift := Vector3.ZERO
 var origin_offset: Vector3 = Vector3.ZERO
 var _glide := Vector3.ZERO
 var _glide_t: float = 0.0  # 1 to 0
@@ -144,11 +149,13 @@ func build_sector(initial_body_id: String = "kessara", p_anchor_pos: Vector3 = V
 		_body_nodes[bid] = holder
 
 		if str(spec["kind"]) == "megastructure":
-			_build_death_star(holder, float(spec["radius"]))
+			holder.visible = false
 		else:
 			_build_planet_node(holder, spec, rng, rock_mat, ice_rock_mat)
 			_build_local_orbital_props(holder, bid, spec, rng, rock_mat, ice_rock_mat)
 
+	if station_here:
+		show_station(true)
 	_build_starfield(rng)
 	_build_nebula_wisps(rng)
 	recenter_to_body(initial_body_id)
@@ -215,107 +222,48 @@ func _build_planet_node(holder: Node3D, spec: Dictionary, _rng: RandomNumberGene
 		holder.add_child(a_mi)
 
 
-func _build_death_star(holder: Node3D, rad: float) -> void:
-	var hull_mat := StandardMaterial3D.new()
-	hull_mat.albedo_color = Color(0.46, 0.49, 0.54)
-	hull_mat.metallic = 0.62
-	hull_mat.roughness = 0.58
+# The Death Star is only loaded once it arrives, see show_station()
+func show_station(here: bool) -> void:
+	station_here = here
+	var holder := _body_nodes.get("death_star") as Node3D
+	if holder == null:
+		return
+	holder.visible = here
+	if here and holder.get_child_count() == 0:
+		var hull := (load(STATION_MODEL) as PackedScene).instantiate() as Node3D
+		hull.name = "DeathStarHull"
+		holder.add_child(hull)
+		for mi: MeshInstance3D in hull.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if str(mi.name).begins_with("HullCollision"):
+				mi.visible = false
+				mi.create_trimesh_collision()
+	for body: StaticBody3D in holder.find_children("*", "StaticBody3D", true, false):
+		body.collision_layer = 1 if here else 0
+		body.collision_mask = 0
 
-	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color(0.20, 0.22, 0.26)
-	dark_mat.metallic = 0.72
-	dark_mat.roughness = 0.52
 
-	var dish_mat := StandardMaterial3D.new()
-	dish_mat.albedo_color = Color(0.32, 0.36, 0.40)
-	dish_mat.metallic = 0.68
-	dish_mat.roughness = 0.45
+# How far the station has been steered off its course. Its own sector coordinates stay the same, so that everything near it
+# and everybody inside has the same coordinates in every friend's game, no matter how far each of them sees it moved.
+# carry: the player is there and moves along, so for them it is the planets that glide away.
+func move_station(shift: Vector3, carry: bool) -> void:
+	var d: Vector3 = shift - station_shift
+	if d == Vector3.ZERO:
+		return
+	station_shift = shift
+	(_body_nodes["death_star"] as Node3D).position += d
+	if carry:
+		origin_offset += d
+		_bodies_root.position -= d
 
-	var green_mat := StandardMaterial3D.new()
-	green_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	green_mat.albedo_color = Color(0.38, 1.0, 0.42)
 
-	var body_mi := MeshInstance3D.new()
-	body_mi.name = "DeathStarHull"
-	var sp := SphereMesh.new()
-	sp.radius = rad
-	sp.height = rad * 2.0
-	sp.radial_segments = 48
-	sp.rings = 28
-	sp.material = hull_mat
-	body_mi.mesh = sp
-	body_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	body_mi.visibility_range_end = 0.0
-	holder.add_child(body_mi)
+func _to_raw(sector_pos: Vector3) -> Vector3:
+	return sector_pos + station_shift if sector_pos.distance_to(SECTOR_BODIES["death_star"]["sector_pos"]) < STATION_REACH else sector_pos
 
-	# Equatorial trench band
-	var trench := MeshInstance3D.new()
-	trench.name = "EquatorialTrench"
-	var tm := TorusMesh.new()
-	tm.inner_radius = rad * 0.96
-	tm.outer_radius = rad * 1.035
-	tm.rings = 48
-	tm.ring_segments = 8
-	tm.material = dark_mat
-	trench.mesh = tm
-	trench.scale = Vector3(1.0, 0.32, 1.0)
-	trench.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	trench.visibility_range_end = 0.0
-	holder.add_child(trench)
 
-	# Superlaser dish ring & focal emitter on forward-facing upper hemisphere
-	var dish_dir := Vector3(0.32, 0.42, 0.85).normalized()
-	var dish_pivot := Node3D.new()
-	dish_pivot.name = "SuperlaserDish"
-	dish_pivot.position = dish_dir * (rad * 0.90)
-	dish_pivot.look_at_from_position(dish_pivot.position, dish_dir * (rad * 2.0), Vector3.UP)
-	holder.add_child(dish_pivot)
-
-	var rim := MeshInstance3D.new()
-	var rm := TorusMesh.new()
-	rm.inner_radius = rad * 0.20
-	rm.outer_radius = rad * 0.28
-	rm.rings = 32
-	rm.ring_segments = 8
-	rm.material = dish_mat
-	rim.mesh = rm
-	rim.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rim.visibility_range_end = 0.0
-	dish_pivot.add_child(rim)
-
-	var core := MeshInstance3D.new()
-	var cm := SphereMesh.new()
-	cm.radius = rad * 0.045
-	cm.height = rad * 0.09
-	cm.radial_segments = 12
-	cm.rings = 8
-	cm.material = green_mat
-	core.mesh = cm
-	core.position = Vector3(0.0, 0.0, -rad * 0.04)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.visibility_range_end = 0.0
-	dish_pivot.add_child(core)
-
-	# Subtle tactical approach ring (culled far away)
-	var beacon := MeshInstance3D.new()
-	beacon.name = "DockingApproachRing"
-	var bm := TorusMesh.new()
-	bm.inner_radius = rad * 1.42
-	bm.outer_radius = rad * 1.46
-	bm.rings = 40
-	bm.ring_segments = 6
-	var bmat := StandardMaterial3D.new()
-	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bmat.albedo_color = Color(0.92, 0.34, 0.28, 0.34)
-	bm.material = bmat
-	beacon.mesh = bm
-	beacon.rotation_degrees = Vector3(18.0, 0.0, -12.0)
-	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beacon.visibility_range_end = ASTEROID_CULL_DISTANCE
-	beacon.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-	holder.add_child(beacon)
+# The bodies that are there right now
+static func body_ids() -> Array:
+	return SECTOR_BODIES.keys().filter(func(id: String) -> bool: return id != "death_star" or station_here)
 
 
 func _build_local_orbital_props(holder: Node3D, bid: String, spec: Dictionary, rng: RandomNumberGenerator, rock_mat: StandardMaterial3D, ice_rock_mat: StandardMaterial3D) -> void:
@@ -539,24 +487,26 @@ func recenter_to_body(body_id: String) -> Vector3:
 	var spec: Dictionary = SECTOR_BODIES[bid]
 	var arr_key: String = "orbit_arrival_vertical" if vertical_orbit_mode else "orbit_arrival_space"
 	var arr_off: Vector3 = spec[arr_key]
-	origin_offset = (spec["sector_pos"] as Vector3) + arr_off
+	origin_offset = _to_raw((spec["sector_pos"] as Vector3) + arr_off)
 	if _bodies_root != null:
 		_bodies_root.position = anchor_pos - origin_offset
 	return origin_offset
 
 
 func recenter_to_point(sector_pos: Vector3) -> void:
-	origin_offset = sector_pos
+	origin_offset = _to_raw(sector_pos)
 	if _bodies_root != null:
 		_bodies_root.position = anchor_pos - origin_offset
 
 
 func to_sector(local_pos: Vector3) -> Vector3:
-	return local_pos - anchor_pos + origin_offset
+	var raw: Vector3 = local_pos - anchor_pos + origin_offset
+	# shortcut: where the station stood before it moved, both are possible; nothing of the mission happens there
+	return raw - station_shift if raw.distance_to((SECTOR_BODIES["death_star"]["sector_pos"] as Vector3) + station_shift) < STATION_REACH else raw
 
 
 func from_sector(sector_pos: Vector3) -> Vector3:
-	return sector_pos + anchor_pos - origin_offset
+	return _to_raw(sector_pos) + anchor_pos - origin_offset
 
 
 # How far a planet is from where it sits when you arrive over it. Landing only works from there.
@@ -665,7 +615,7 @@ func get_body_distance(body_id: String, local_pos: Vector3) -> float:
 func get_nearest_body_id(local_pos: Vector3) -> String:
 	var best_id: String = "kessara"
 	var best_d: float = INF
-	for bid_var in SECTOR_BODIES.keys():
+	for bid_var in body_ids():
 		var bid: String = str(bid_var)
 		var d: float = get_body_distance(bid, local_pos)
 		if d < best_d:
@@ -676,7 +626,7 @@ func get_nearest_body_id(local_pos: Vector3) -> String:
 
 func get_waypoint_list(observer_local_pos: Vector3, exclude_within_m: float = 2800.0) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for bid_var in SECTOR_BODIES.keys():
+	for bid_var in body_ids():
 		var bid: String = str(bid_var)
 		var spec: Dictionary = SECTOR_BODIES[bid]
 		var wpos: Vector3 = get_body_local_pos(bid)

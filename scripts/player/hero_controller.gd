@@ -201,6 +201,7 @@ var _tk_beam: MeshInstance3D
 var _tk_ring: MeshInstance3D
 var _tk_hint_cd: float = 0.0
 var _mounted_vehicle: bool = false
+var is_sitting: bool = false  # as a passenger, see CrewSeats
 var _gravity_ship: Node3D = null
 var _trauma: float = 0.0
 var _shake_time: float = 0.0
@@ -502,7 +503,7 @@ func _apply_camera_mode() -> void:
 	if cam_3p != null:
 		cam_3p.current = not is_first_person
 	if fp_rig != null:
-		fp_rig.visible = is_first_person and not _mounted_vehicle and not _climb_weapon_holstered
+		fp_rig.visible = is_first_person and not _mounted_vehicle and not is_sitting and not _climb_weapon_holstered
 	_sync_saber_lights()
 
 
@@ -522,7 +523,7 @@ func _load_hero_model(path: String) -> void:
 	if model_root != null and is_instance_valid(model_root) and _loaded_model_path == target:
 		return
 	if model_root != null and is_instance_valid(model_root):
-		remove_child(model_root)
+		model_root.get_parent().remove_child(model_root)
 		model_root.queue_free()
 		model_root = null
 	if animator != null and is_instance_valid(animator):
@@ -986,6 +987,7 @@ func respawn_at_start(target_pos: Vector3 = Vector3.INF) -> void:
 	_grapple_cooldown = 0.0
 	_grapple_timer = 0.0
 	_mounted_vehicle = false
+	is_sitting = false
 	set_ship_gravity_frame(null)
 	up_direction = Vector3.UP
 	global_basis = Basis(Vector3.UP, _yaw)
@@ -1045,6 +1047,7 @@ func _on_died() -> void:
 	visible = true
 	set_physics_process(true)
 	_mounted_vehicle = false
+	is_sitting = false
 	strip_loaner_gear("defeated")
 	set_ship_gravity_frame(null)
 	is_blocking = false
@@ -1174,7 +1177,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("camera_toggle"):
 		toggle_camera_mode()
-	elif studio_open:
+	elif studio_open or is_sitting:
 		return
 	elif event.is_action_pressed("gadget_pulse"):
 		trigger_sensor_pulse()
@@ -1339,7 +1342,24 @@ func _sync_weapon_visibility() -> void:
 		_custom_weapon_mesh.visible = (show_custom_saber or show_custom_blaster) and _custom_weapon_root_3p == null
 	if _custom_weapon_root_3p != null:
 		_custom_weapon_root_3p.visible = show_custom_saber or show_custom_blaster
+	if animator != null:
+		animator.set_armed(not holstered)
+		if _mounted_vehicle:
+			animator.update_locomotion(&"blaster_idle_aim" if show_blaster else &"idle_unarmed")
 	_sync_saber_lights()
+
+
+## As a passenger: looks around and does nothing else, CrewSeats moves the hero
+func set_sitting(on: bool) -> void:
+	set_mounted_vehicle_pose(on)
+	_mounted_vehicle = false
+	is_sitting = on
+	is_crouching = false
+	_crouch_height_t = 0.0
+	head_pivot.position.y = 1.56
+	set_physics_process(not on)
+	velocity = Vector3.ZERO
+	_apply_camera_mode()
 
 
 func set_mounted_vehicle_pose(mounted: bool) -> void:
