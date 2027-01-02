@@ -207,12 +207,12 @@ func _layout(w: Node, playing: bool) -> Array[Dictionary]:
 			_add(out, Vector2(44.0 + inset.x, 44.0), 32.0, "back", &"pause_menu", "Back")
 		return out
 	var br := Vector2(sz.x - inset.z, sz.y)
-	var mid: float = sz.x * 0.5
+	var mid: float = sz.x * 0.5 - (180.0 if mode in ["pilot", "turret"] else 0.0)  # the ship's radar is in the middle
 	_add(out, Vector2(mid - 105.0, 36.0), 29.0, "tap", &"pause_menu")
 	_add(out, Vector2(mid - 35.0, 36.0), 29.0, "tap", &"galaxy_map")
 	if mode in ["foot", "vehicle"]:
 		_add(out, Vector2(mid + 35.0, 36.0), 29.0, "tap", &"inventory")
-	_add(out, Vector2(mid + 105.0, 36.0), 29.0, "tray", &"", "More")
+	_add(out, Vector2(mid + (35.0 if mode in ["pilot", "turret"] else 105.0), 36.0), 29.0, "tray", &"", "More")
 	_add(out, br + Vector2(-160, -165), 62.0, "hold", &"attack_primary")
 	var hero: Node = w.get("_hero")
 	match mode:

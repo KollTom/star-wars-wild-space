@@ -699,6 +699,7 @@ func _build_ui() -> void:
 
 	if GameSettings.touch:  # the thumbs cover the lower corners
 		frame.move_child(bot_row, 1)
+		frame.add_theme_constant_override("separation", 20)
 		bot_left_wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		bot_center.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		bot_right_wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN

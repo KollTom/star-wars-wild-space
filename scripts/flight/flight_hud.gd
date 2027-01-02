@@ -163,7 +163,7 @@ func _refresh_keybind_prompts() -> void:
 		var k_s: String = InputPromptHelper.key_label(&"power_shd", "F3")
 		var k_b: String = InputPromptHelper.key_label(&"power_bal", "F4")
 		var cur_prefix: String = _power_lbl.text.split("·")[0].strip_edges() if _power_lbl.text.contains("·") else "PWR: BAL"
-		_power_lbl.text = "%s · %s WEP %s ENG %s SHD %s BAL" % [cur_prefix, k_w, k_e, k_s, k_b]
+		_power_lbl.text = cur_prefix if GameSettings.touch else "%s · %s WEP %s ENG %s SHD %s BAL" % [cur_prefix, k_w, k_e, k_s, k_b]
 
 
 func set_action_hint(text: String) -> void:
@@ -872,7 +872,7 @@ func _on_telemetry(data: Dictionary) -> void:
 	_hull_bar.value = float(data.get("hull", 100.0))
 	_shd_bar.max_value = float(data.get("max_shields", 100.0))
 	_shd_bar.value = float(data.get("shields", 100.0))
-	_power_lbl.text = "PWR: %s · F1 WEP F2 ENG F3 SHD F4 BAL" % str(data.get("power_mode", "BAL"))
+	_power_lbl.text = ("PWR: %s" if GameSettings.touch else "PWR: %s · F1 WEP F2 ENG F3 SHD F4 BAL") % str(data.get("power_mode", "BAL"))
 	_torp_lbl.text = "TORP: %d" % int(data.get("torpedoes", 0))
 
 
