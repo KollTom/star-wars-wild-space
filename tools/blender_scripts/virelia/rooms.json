@@ -1,0 +1,816 @@
+[
+{
+"room": "temple1",
+"name": "Book of names",
+"kind": "stand",
+"pos": [
+-5.1,
+5.6,
+-33.3
+],
+"yaw": -90.0
+},
+{
+"room": "temple1",
+"name": "Cushion at the children's table",
+"kind": "sit",
+"pos": [
+-2.6,
+5.6,
+-31.12
+],
+"yaw": -107.2
+},
+{
+"room": "temple1",
+"name": "Cushion at the children's table",
+"kind": "sit",
+"pos": [
+-4.37,
+5.6,
+-30.75
+],
+"yaw": 132.8
+},
+{
+"room": "temple1",
+"name": "Cushion at the children's table",
+"kind": "sit",
+"pos": [
+-3.83,
+5.6,
+-32.33
+],
+"yaw": 12.8
+},
+{
+"room": "temple1",
+"name": "Bench of the survivors' table",
+"kind": "sit",
+"pos": [
+4.89,
+5.6,
+-32.2
+],
+"yaw": 90.0
+},
+{
+"room": "temple1",
+"name": "Bench of the survivors' table",
+"kind": "sit",
+"pos": [
+4.89,
+5.6,
+-31.1
+],
+"yaw": 90.0
+},
+{
+"room": "temple1",
+"name": "Bench of the survivors' table",
+"kind": "sit",
+"pos": [
+4.89,
+5.6,
+-30.0
+],
+"yaw": 90.0
+},
+{
+"room": "temple1",
+"name": "Bench of the survivors' table",
+"kind": "sit",
+"pos": [
+6.61,
+5.6,
+-32.2
+],
+"yaw": -90.0
+},
+{
+"room": "temple1",
+"name": "Bench of the survivors' table",
+"kind": "sit",
+"pos": [
+6.61,
+5.6,
+-31.1
+],
+"yaw": -90.0
+},
+{
+"room": "temple1",
+"name": "Bench of the survivors' table",
+"kind": "sit",
+"pos": [
+6.61,
+5.6,
+-30.0
+],
+"yaw": -90.0
+},
+{
+"room": "temple1",
+"name": "Temple kitchen",
+"kind": "work",
+"pos": [
+9.4,
+5.6,
+-30.7
+],
+"yaw": 90.0
+},
+{
+"room": "temple1",
+"name": "Bunks of the survivors",
+"kind": "lie",
+"pos": [
+9.6,
+5.6,
+-38.3
+],
+"yaw": 90.0
+},
+{
+"room": "temple1",
+"name": "Before the crystal",
+"kind": "stand",
+"pos": [
+1.0,
+5.6,
+-32.4
+],
+"yaw": 180.0
+},
+{
+"room": "temple1",
+"name": "Before the nine",
+"kind": "stand",
+"pos": [
+-1.6,
+5.6,
+-41.6
+],
+"yaw": 180.0
+},
+{
+"room": "temple1",
+"name": "At the empty tenth place",
+"kind": "stand",
+"pos": [
+9.2,
+5.6,
+-41.6
+],
+"yaw": 180.0
+},
+{
+"room": "temple1",
+"name": "Gallery",
+"kind": "stand",
+"pos": [
+9.9,
+11.2,
+-29.6
+],
+"yaw": 180.0
+},
+{
+"room": "temple1",
+"name": "Temple door",
+"kind": "door",
+"pos": [
+1.0,
+5.0,
+-23.4
+],
+"yaw": 0.0
+},
+{
+"room": "temple1",
+"name": "Pilgrims' chest",
+"kind": "use",
+"pos": [
+10.5,
+11.2,
+-29.1
+],
+"yaw": -90.0
+},
+{
+"room": "temple2",
+"name": "Stool at the reading table",
+"kind": "sit",
+"pos": [
+-0.6,
+17.1,
+-35.05
+],
+"yaw": 0.0
+},
+{
+"room": "temple2",
+"name": "Stool at the reading table",
+"kind": "sit",
+"pos": [
+-0.6,
+17.1,
+-33.15
+],
+"yaw": 180.0
+},
+{
+"room": "temple2",
+"name": "Stool at the reading table",
+"kind": "sit",
+"pos": [
+1.35,
+17.1,
+-35.05
+],
+"yaw": 0.0
+},
+{
+"room": "temple2",
+"name": "Stool at the reading table",
+"kind": "sit",
+"pos": [
+1.35,
+17.1,
+-33.15
+],
+"yaw": 180.0
+},
+{
+"room": "temple2",
+"name": "Book of arrivals",
+"kind": "work",
+"pos": [
+3.23,
+17.1,
+-34.5
+],
+"yaw": 120.0
+},
+{
+"room": "temple2",
+"name": "Shelves of the archive",
+"kind": "work",
+"pos": [
+-4.4,
+17.1,
+-32.8
+],
+"yaw": -90.0
+},
+{
+"room": "temple2",
+"name": "Walk of books",
+"kind": "work",
+"pos": [
+1.1,
+22.0,
+-39.9
+],
+"yaw": 180.0
+},
+{
+"room": "temple3",
+"name": "Guest bed",
+"kind": "use",
+"pos": [
+-1.5,
+27.7,
+-34.4
+],
+"yaw": -90.0
+},
+{
+"room": "temple3",
+"name": "The laid table",
+"kind": "sit",
+"pos": [
+3.55,
+27.7,
+-34.4
+],
+"yaw": 90.0
+},
+{
+"room": "temple3",
+"name": "Gift for whoever arrives",
+"kind": "use",
+"pos": [
+4.4,
+27.7,
+-33.4
+],
+"yaw": -90.0
+},
+{
+"room": "temple3",
+"name": "Balcony of the spire",
+"kind": "stand",
+"pos": [
+1.0,
+27.83,
+-32.4
+],
+"yaw": 0.0
+},
+{
+"room": "canopy_inn",
+"name": "Stool at the bar",
+"kind": "sit",
+"pos": [
+-31.38,
+2.85,
+-31.86
+],
+"yaw": -145.0
+},
+{
+"room": "canopy_inn",
+"name": "Stool at the bar",
+"kind": "sit",
+"pos": [
+-30.48,
+2.85,
+-32.49
+],
+"yaw": -145.0
+},
+{
+"room": "canopy_inn",
+"name": "Stool at the bar",
+"kind": "sit",
+"pos": [
+-29.5,
+2.85,
+-33.18
+],
+"yaw": -145.0
+},
+{
+"room": "canopy_inn",
+"name": "Behind the bar",
+"kind": "work",
+"pos": [
+-31.26,
+2.85,
+-33.96
+],
+"yaw": 35.0
+},
+{
+"room": "canopy_inn",
+"name": "Stool at the card table",
+"kind": "sit",
+"pos": [
+-27.51,
+2.85,
+-31.42
+],
+"yaw": -83.6
+},
+{
+"room": "canopy_inn",
+"name": "Stool at the card table",
+"kind": "sit",
+"pos": [
+-28.64,
+2.85,
+-30.15
+],
+"yaw": -173.6
+},
+{
+"room": "canopy_inn",
+"name": "Stool at the card table",
+"kind": "sit",
+"pos": [
+-29.81,
+2.85,
+-30.98
+],
+"yaw": 96.4
+},
+{
+"room": "canopy_inn",
+"name": "Stool at the card table",
+"kind": "sit",
+"pos": [
+-28.69,
+2.85,
+-32.26
+],
+"yaw": 6.4
+},
+{
+"room": "canopy_inn",
+"name": "Bench of the inn",
+"kind": "sit",
+"pos": [
+-35.37,
+2.85,
+-30.41
+],
+"yaw": -145.0
+},
+{
+"room": "canopy_inn",
+"name": "Bench of the inn",
+"kind": "sit",
+"pos": [
+-34.88,
+2.85,
+-30.75
+],
+"yaw": -145.0
+},
+{
+"room": "canopy_inn",
+"name": "Bench of the inn",
+"kind": "sit",
+"pos": [
+-34.39,
+2.85,
+-31.1
+],
+"yaw": -145.0
+},
+{
+"room": "canopy_inn",
+"name": "Travellers' shelf",
+"kind": "use",
+"pos": [
+-30.28,
+2.85,
+-29.5
+],
+"yaw": 35.0
+},
+{
+"room": "canopy_inn",
+"name": "Before the fire",
+"kind": "stand",
+"pos": [
+-33.46,
+2.85,
+-29.25
+],
+"yaw": -55.0
+},
+{
+"room": "canopy_inn",
+"name": "Canopy inn",
+"kind": "door",
+"pos": [
+-29.35,
+2.75,
+-24.43
+],
+"yaw": 35.0
+},
+{
+"room": "childrens_house",
+"name": "Children's beds",
+"kind": "lie",
+"pos": [
+-40.71,
+0.1,
+12.17
+],
+"yaw": -118.0
+},
+{
+"room": "childrens_house",
+"name": "Shelf of the forty pairs of shoes",
+"kind": "stand",
+"pos": [
+-43.79,
+0.1,
+14.78
+],
+"yaw": -118.0
+},
+{
+"room": "childrens_house",
+"name": "Cushion at the drawing table",
+"kind": "sit",
+"pos": [
+-42.22,
+0.1,
+17.26
+],
+"yaw": 152.0
+},
+{
+"room": "childrens_house",
+"name": "Cushion at the drawing table",
+"kind": "sit",
+"pos": [
+-41.19,
+0.1,
+17.01
+],
+"yaw": -147.4
+},
+{
+"room": "childrens_house",
+"name": "Cushion at the drawing table",
+"kind": "sit",
+"pos": [
+-40.76,
+0.1,
+16.22
+],
+"yaw": -88.6
+},
+{
+"room": "childrens_house",
+"name": "Cushion at the drawing table",
+"kind": "sit",
+"pos": [
+-41.14,
+0.1,
+15.23
+],
+"yaw": -28.0
+},
+{
+"room": "childrens_house",
+"name": "Toy starship",
+"kind": "work",
+"pos": [
+-39.21,
+0.1,
+13.82
+],
+"yaw": -143.0
+},
+{
+"room": "childrens_house",
+"name": "Toy chest",
+"kind": "use",
+"pos": [
+-38.62,
+0.1,
+11.87
+],
+"yaw": 152.0
+},
+{
+"room": "childrens_house",
+"name": "Childrens house",
+"kind": "door",
+"pos": [
+-35.62,
+0.0,
+18.58
+],
+"yaw": 62.0
+},
+{
+"room": "lantern_workshop",
+"name": "Glass furnace",
+"kind": "work",
+"pos": [
+21.01,
+0.1,
+34.27
+],
+"yaw": -74.0
+},
+{
+"room": "lantern_workshop",
+"name": "Stool at the work table",
+"kind": "sit",
+"pos": [
+24.92,
+0.1,
+32.58
+],
+"yaw": 16.0
+},
+{
+"room": "lantern_workshop",
+"name": "Stool at the work table",
+"kind": "sit",
+"pos": [
+23.57,
+0.1,
+32.97
+],
+"yaw": 16.0
+},
+{
+"room": "lantern_workshop",
+"name": "Workbench of the lantern maker",
+"kind": "work",
+"pos": [
+26.72,
+0.1,
+30.14
+],
+"yaw": -164.0
+},
+{
+"room": "lantern_workshop",
+"name": "Shelves of finished lanterns",
+"kind": "work",
+"pos": [
+26.86,
+0.1,
+34.26
+],
+"yaw": 16.0
+},
+{
+"room": "lantern_workshop",
+"name": "Lantern workshop",
+"kind": "door",
+"pos": [
+23.79,
+0.0,
+25.88
+],
+"yaw": -164.0
+},
+{
+"room": "mistwood_hut",
+"name": "Bed in the hut",
+"kind": "use",
+"pos": [
+-335.12,
+12.7,
+-221.75
+],
+"yaw": -25.0
+},
+{
+"room": "mistwood_hut",
+"name": "Table for two",
+"kind": "sit",
+"pos": [
+-333.16,
+12.7,
+-221.35
+],
+"yaw": -25.0
+},
+{
+"room": "mistwood_hut",
+"name": "Table for two",
+"kind": "sit",
+"pos": [
+-334.22,
+12.7,
+-220.96
+],
+"yaw": 65.0
+},
+{
+"room": "mistwood_hut",
+"name": "Mistwood hut",
+"kind": "door",
+"pos": [
+-329.45,
+12.6,
+-222.32
+],
+"yaw": 65.0
+},
+{
+"room": "ranger_lodge",
+"name": "Long table of the lodge",
+"kind": "sit",
+"pos": [
+363.36,
+13.1,
+55.17
+],
+"yaw": 38.0
+},
+{
+"room": "ranger_lodge",
+"name": "Long table of the lodge",
+"kind": "sit",
+"pos": [
+364.41,
+13.1,
+56.52
+],
+"yaw": -142.0
+},
+{
+"room": "ranger_lodge",
+"name": "Long table of the lodge",
+"kind": "sit",
+"pos": [
+364.07,
+13.1,
+54.61
+],
+"yaw": 38.0
+},
+{
+"room": "ranger_lodge",
+"name": "Long table of the lodge",
+"kind": "sit",
+"pos": [
+365.12,
+13.1,
+55.96
+],
+"yaw": -142.0
+},
+{
+"room": "ranger_lodge",
+"name": "Long table of the lodge",
+"kind": "sit",
+"pos": [
+364.78,
+13.1,
+54.06
+],
+"yaw": 38.0
+},
+{
+"room": "ranger_lodge",
+"name": "Long table of the lodge",
+"kind": "sit",
+"pos": [
+365.83,
+13.1,
+55.41
+],
+"yaw": -142.0
+},
+{
+"room": "ranger_lodge",
+"name": "Bounty board of the rangers",
+"kind": "stand",
+"pos": [
+363.32,
+13.1,
+52.92
+],
+"yaw": -142.0
+},
+{
+"room": "ranger_lodge",
+"name": "Map table of the rangers",
+"kind": "work",
+"pos": [
+369.31,
+13.1,
+51.73
+],
+"yaw": -142.0
+},
+{
+"room": "ranger_lodge",
+"name": "Bunks of the rangers",
+"kind": "lie",
+"pos": [
+367.58,
+15.95,
+50.74
+],
+"yaw": 38.0
+},
+{
+"room": "ranger_lodge",
+"name": "Rangers' locker",
+"kind": "use",
+"pos": [
+360.0,
+15.95,
+55.26
+],
+"yaw": -142.0
+},
+{
+"room": "ranger_lodge",
+"name": "Desk of the captain",
+"kind": "sit",
+"pos": [
+363.96,
+15.95,
+51.72
+],
+"yaw": -142.0
+},
+{
+"room": "ranger_lodge",
+"name": "Ranger lodge",
+"kind": "door",
+"pos": [
+369.07,
+13.0,
+61.31
+],
+"yaw": 38.0
+}
+]

@@ -9,9 +9,10 @@ enum AIState { IDLE_WAIT, WALK_TO_WAYPOINT, FACE_PLAYER, REACT }
 
 @export var role: Role = Role.CITIZEN_PATROL
 @export var display_name: String = "Citizen"
-@export var visual_variant: String = ""  # "", "merchant", "scout", "raider"
+@export var visual_variant: String = ""  # "", "merchant", "scout", "raider", or a key of FIGHTERS
 @export var patrol_offsets: Array[Vector3] = []
 @export var fire_interval: float = 2.6
+var bolt_damage: float = 7.0
 @export var aggro_range: float = 24.0
 @export var respawn_delay: float = 180.0
 @export var is_imperial: bool = false
@@ -21,9 +22,41 @@ enum AIState { IDLE_WAIT, WALK_TO_WAYPOINT, FACE_PLAYER, REACT }
 @export var npc_role_title: String = ""
 @export var dialogue_lines: PackedStringArray = PackedStringArray()
 @export var mission_hook_id: String = ""
+@export var body: String = ""  # a townsperson's body that does not follow from the name: town_<body>.glb
+@export var gas_mask: bool = false  # breathes in Kessara's canyon, see CanyonGas
 @export var hunter: bool = false  # sent after the hero: always knows where they are, never respawns
 
 const GRAVITY: float = 20.0
+# Every kind of enemy: body, gun in hand how that gun shoots and the distance they like to keep. "damage" is for bolt_damage 7 and scales with it.
+const FIGHTERS := {
+	"raider": {"gun": "gun_raider", "range": 11.0, "damage": 7.0, "burst": 2},
+	"scavenger": {"gun": "gun_scrap", "range": 6.0, "damage": 3.5, "burst": 1, "pellets": 5, "spread": 0.06, "speed": 24.0},
+	"poacher": {"gun": "gun_poacher", "range": 21.0, "damage": 15.0, "burst": 1, "windup": 0.9, "spread": 0.008, "speed": 44.0},
+	"stormtrooper": {"gun": "blaster_e11s", "range": 14.0, "damage": 7.0, "burst": 3},
+	"scout_trooper": {"gun": "gun_scout", "range": 13.0, "damage": 5.0, "burst": 4, "gap": 0.13, "spread": 0.025},
+	"magma_trooper": {"gun": "gun_magma", "range": 9.0, "damage": 10.0, "burst": 2, "gap": 0.4, "speed": 24.0},
+	"heavy_trooper": {"gun": "gun_repeater", "range": 12.0, "damage": 2.8, "burst": 8, "gap": 0.09, "windup": 0.8, "spread": 0.05},
+	"officer": {"gun": "gun_officer", "range": 16.0, "damage": 10.0, "burst": 2, "gap": 0.35, "spread": 0.012, "speed": 32.0},
+	"inquisitor": {"gun": "saber_inquisitor", "damage": 18.0, "melee": true},
+}
+const RUN_SWING := {"Thigh": 1.7, "Shin": 1.7, "Foot": 1.3}  # how much further than in "walk"
+# Ground covered per second when the clips play at normal speed; feet slide when these are wrong
+const WALK_CLIP_SPEED: float = 1.07
+const RUN_CLIP_SPEED: float = 2.0
+const SABER_REACH: float = 2.7
+const SWING_SEC: float = 0.98
+const SWING_HIT_SEC: float = 0.4
+
+# What an enemy shoots with; empty means the one FIGHTERS lists. "model" (a full res:// path) is put in their hand.
+# Others: damage, burst, gap (seconds inside a burst), windup (warning glow), spread, speed, pellets, melee.
+var weapon: Dictionary = {}
+var _muzzle: Node3D
+var _swing_t: float = 0.0
+
+var waiting_clip: StringName = &"idle"
+var waiting: bool = false  # stands still and does not attack until the talking is over, or until someone hurts them
+
+var poise_sec: float = 0.0  # after a stagger, hits do not stagger them again for this long
 
 var health: HealthComponent
 var anim_player: AnimationPlayer
@@ -37,6 +70,7 @@ var _wp_idx: int = 0
 var _knockback: Vector3 = Vector3.ZERO
 var _fire_timer: float = 1.6
 var _stagger_timer: float = 0.0
+var _poise_t: float = 0.0
 var _telegraph_light: OmniLight3D
 var _telegraphing: bool = false
 var _dead: bool = false
@@ -47,6 +81,8 @@ var _react_timer: float = 0.0
 var _last_damage_source: String = ""
 var _split_active: bool = false
 var _far_tick_accum: float = 0.0
+var life: DailyLife = null  # moves those who have a daily routine
+var net: Dictionary = {}  # co-op, see FightSync
 var _anim_paused_far: bool = false
 
 
@@ -72,13 +108,26 @@ func _ready() -> void:
 	health.damaged.connect(_on_damaged)
 	health.died.connect(_on_died)
 
+	if role == Role.RAIDER_ENEMY and weapon.is_empty():
+		var kind: String = visual_variant if FIGHTERS.has(visual_variant) else "raider"
+		weapon = FIGHTERS[kind].duplicate()
+		weapon["model"] = "res://assets/models/weapons/%s.glb" % weapon["gun"]
+		weapon["damage"] = float(weapon["damage"]) * bolt_damage / 7.0
 	_build_visual()
 	if role == Role.RAIDER_ENEMY:
-		brain = EnemyBrain.new(self)
+		_new_brain()
 		add_to_group("combat_enemies")
 	_waypoints = patrol_offsets.duplicate()
 	ai_state = AIState.WALK_TO_WAYPOINT if (not _waypoints.is_empty() and (role == Role.CITIZEN_PATROL or role == Role.GONK_DROID or role == Role.ASTROMECH_DROID)) else AIState.IDLE_WAIT
 	_fire_timer = randf_range(1.1, fire_interval)
+
+
+func _new_brain() -> void:
+	brain = EnemyBrain.new(self)
+	if weapon.get("melee", false):
+		brain.go_for_melee()
+	else:
+		brain.keep_range(float(weapon["range"]))
 
 
 func home_position() -> Vector3:
@@ -130,14 +179,22 @@ func _build_visual() -> void:
 		model_path = "res://assets/models/characters/droid_astromech.glb"
 	elif role == Role.TRAINING_TURRET:
 		model_path = "res://assets/models/worlds/mos_vespera/training_turret.glb"
+	elif body != "":
+		model_path = "res://assets/models/characters/town_%s.glb" % body
+	elif role != Role.RAIDER_ENEMY and NpcDialogue.body_of(display_name) != "":
+		model_path = "res://assets/models/characters/town_%s.glb" % NpcDialogue.body_of(display_name)
 	elif visual_variant == "scout":
 		model_path = "res://assets/models/characters/npc_scout.glb"
-	elif visual_variant == "raider" or role == Role.RAIDER_ENEMY:
+	elif role == Role.RAIDER_ENEMY and visual_variant != "merchant":
+		model_path = "res://assets/models/characters/enemy_%s.glb" % (visual_variant if FIGHTERS.has(visual_variant) else "raider")
+	elif visual_variant == "raider":
 		model_path = "res://assets/models/characters/npc_raider.glb"
 
 	var ps := load(model_path) as PackedScene
 	if ps != null:
 		model_root = ps.instantiate() as Node3D
+		if model_path.ends_with("town_jawa.glb"):
+			model_root.scale = Vector3.ONE * 0.66
 		add_child(model_root)
 		var aps: Array = model_root.find_children("*", "AnimationPlayer", true, false)
 		if not aps.is_empty():
@@ -147,14 +204,17 @@ func _build_visual() -> void:
 			_set_loop("talk")
 			_set_loop("aim_blaster")
 			if role == Role.RAIDER_ENEMY:
-				_add_walk_aim_clip()
+				_add_enemy_clips()
+		if role == Role.RAIDER_ENEMY:
+			_hold_weapon()
+		if gas_mask:
+			_put_on_mask()
 		if outfit_tint.a > 0.01 and role != Role.GONK_DROID and role != Role.ASTROMECH_DROID and role != Role.TRAINING_TURRET:
 			_apply_safe_outfit_tint()
 
 	# Muzzle charge telegraph light so player can read & time Perfect Deflects!
 	if role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET:
 		_telegraph_light = OmniLight3D.new()
-		_telegraph_light.position = Vector3(0.0, 1.55, -0.55)
 		_telegraph_light.light_color = Color(1.0, 0.24, 0.14)
 		_telegraph_light.light_energy = 0.0
 		_telegraph_light.visible = false
@@ -163,9 +223,45 @@ func _build_visual() -> void:
 		_telegraph_light.distance_fade_begin = 26.0
 		_telegraph_light.distance_fade_length = 12.0
 		_telegraph_light.shadow_enabled = false
-		add_child(_telegraph_light)
+		if _muzzle != null:
+			_muzzle.add_child(_telegraph_light)
+		else:
+			_telegraph_light.position = Vector3(0.0, 1.55, -0.55)
+			add_child(_telegraph_light)
 
 	_play_anim(&"talk" if role == Role.CANTINA_PATRON else &"idle")
+
+
+func _hold_weapon() -> void:
+	var skels: Array = model_root.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty():
+		return
+	var skel := skels[0] as Skeleton3D
+	var gun := (load(str(weapon["model"])) as PackedScene).instantiate() as Node3D
+	var hand := BoneAttachment3D.new()
+	gun.name = "HeldWeapon"
+	# The townspeople's bodies have no weapon bone; their hand sits at the end of the forearm
+	hand.bone_name = "WeaponSocket.R" if skel.find_bone("WeaponSocket.R") >= 0 else "Forearm.R"
+	if hand.bone_name == "Forearm.R":
+		gun.position = Vector3(0.0, 0.29, 0.03)
+	gun.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	skel.add_child(hand)
+	hand.add_child(gun)
+	_muzzle = gun.find_child("Muzzle", true, false) as Node3D
+
+
+func _put_on_mask() -> void:
+	var skels: Array = model_root.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty():
+		return
+	var head := BoneAttachment3D.new()
+	head.bone_name = "Head"
+	(skels[0] as Skeleton3D).add_child(head)
+	var mask: Node3D = ModularCatalog.build_part_mesh("gas_filter")
+	mask.name = "GasMask"
+	head.add_child(mask)
+	mask.position = Vector3(0.0, 0.085 if role == Role.RAIDER_ENEMY else 0.115, 0.13)
+	mask.rotation.y = PI  # the models look along +Z
 
 
 func _apply_safe_outfit_tint() -> void:
@@ -196,22 +292,46 @@ func _set_loop(clip_name: String) -> void:
 			lib.get_animation(clip_name).loop_mode = Animation.LOOP_LINEAR
 
 
-# Legs of "walk" with the arms and head of "aim_blaster", so enemies can move and shoot at once
-func _add_walk_aim_clip() -> void:
+# "walk_aim" and "run_aim": the legs of "walk" and "run" with the arms and head of "aim_blaster"
+func _add_enemy_clips() -> void:
 	var lib: AnimationLibrary = anim_player.get_animation_library(&"")
 	if lib == null or lib.has_animation(&"walk_aim") or not lib.has_animation(&"walk") or not lib.has_animation(&"aim_blaster"):
 		return
-	var mix := lib.get_animation(&"walk").duplicate(true) as Animation
+	_add_run_clip(lib)
+	_add_aim_clip(lib, &"walk")
+	_add_aim_clip(lib, &"run")
+
+
+# "run" is "walk" with longer strides and higher knees: every leg bone swings further away from its rest pose
+func _add_run_clip(lib: AnimationLibrary) -> void:
+	var skel := model_root.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var run := lib.get_animation(&"walk").duplicate(true) as Animation
+	for t in run.get_track_count():
+		var bone: String = run.track_get_path(t).get_concatenated_subnames()
+		var more: float = RUN_SWING.get(bone.get_slice(".", 0), 0.0)
+		if more == 0.0 or run.track_get_type(t) != Animation.TYPE_ROTATION_3D:
+			continue
+		var rest: Quaternion = skel.get_bone_rest(skel.find_bone(bone)).basis.get_rotation_quaternion()
+		for k in run.track_get_key_count(t):
+			var turn: Quaternion = rest.inverse() * (run.track_get_key_value(t, k) as Quaternion)
+			if turn.w < 0.0:
+				turn = -turn
+			run.track_set_key_value(t, k, rest * Quaternion(turn.get_axis().normalized(), turn.get_angle() * more) if turn.get_angle() > 0.001 else rest)
+	lib.add_animation(&"run", run)
+
+
+func _add_aim_clip(lib: AnimationLibrary, legs: StringName) -> void:
+	var mix := lib.get_animation(legs).duplicate(true) as Animation
 	var aim: Animation = lib.get_animation(&"aim_blaster")
 	for t in aim.get_track_count():
 		var bone: String = aim.track_get_path(t).get_concatenated_subnames()
 		var mt: int = mix.find_track(aim.track_get_path(t), aim.track_get_type(t))
-		if mt < 0 or not (bone in ["Chest", "Head", "UpperArm.L", "Forearm.L", "UpperArm.R", "Forearm.R"]):
+		if mt < 0 or not (bone in ["Chest", "Head", "UpperArm.L", "Forearm.L", "UpperArm.R", "Forearm.R", "Hand.L", "Hand.R"]):
 			continue
 		for k in range(mix.track_get_key_count(mt) - 1, -1, -1):
 			mix.track_remove_key(mt, k)
 		mix.track_insert_key(mt, 0.0, aim.track_get_key_value(t, 0))
-	lib.add_animation(&"walk_aim", mix)
+	lib.add_animation(StringName(legs + "_aim"), mix)
 
 
 func _play_anim(clip_name: StringName, speed: float = 1.0) -> void:
@@ -222,9 +342,20 @@ func _play_anim(clip_name: StringName, speed: float = 1.0) -> void:
 		anim_player.play(clip_name, 0.15)
 
 
+# Legs that match the ground: walks when slow, runs when fast
+func _play_move(speed: float, aiming: bool, backwards: bool = false) -> void:
+	var running: bool = speed > 1.5 and anim_player != null and anim_player.has_animation(&"run")
+	var clip: StringName = (&"run_aim" if aiming else &"run") if running else (&"walk_aim" if aiming else &"walk")
+	_play_anim(clip, speed / (RUN_CLIP_SPEED if running else WALK_CLIP_SPEED) * (-1.0 if backwards else 1.0))
+
+
 func apply_combat_knockback(impulse: Vector3) -> void:
 	if role == Role.TRAINING_TURRET:
 		return
+	if FightSync.push(self, impulse):
+		return
+	if life != null:
+		life.tell_push(self, impulse)
 	_knockback += impulse
 	if _knockback.length() > 16.0:
 		_knockback = _knockback.normalized() * 16.0
@@ -234,6 +365,14 @@ func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, src: String) -> vo
 	if _dead:
 		return
 	_last_damage_source = src
+	waiting = false
+	if _poise_t > 0.0:
+		if brain != null:
+			var by := FightSync.who_hit(self)
+			if by != null:
+				brain.on_hit(by.global_position)
+		return
+	_poise_t = poise_sec
 	_stagger_timer = 0.36
 	_far_tick_accum = 0.0
 	if _anim_paused_far and anim_player != null:
@@ -244,7 +383,8 @@ func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, src: String) -> vo
 		_telegraph_light.light_energy = 0.0
 	if brain != null:
 		_burst_left = 0
-		var hero := get_tree().get_first_node_in_group("player") as Node3D
+		_swing_t = 0.0
+		var hero := FightSync.who_hit(self)
 		if hero != null:
 			brain.on_hit(hero.global_position)
 	if role == Role.RAIDER_ENEMY or role == Role.CITIZEN_PATROL:
@@ -253,6 +393,7 @@ func _on_damaged(_amount: int, _is_crit: bool, _pos: Vector3, src: String) -> vo
 
 func _on_died() -> void:
 	_dead = true
+	var ours: bool = FightSync.on_death(self)
 	_telegraphing = false
 	if _telegraph_light != null:
 		_telegraph_light.light_energy = 0.0
@@ -268,7 +409,7 @@ func _on_died() -> void:
 		var tw := create_tween()
 		tw.tween_property(model_root, "scale", Vector3(0.15, 0.15, 0.15), 0.25)
 
-	if role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET:
+	if ours and (role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET):
 		var role_tag: String = "imperial" if is_imperial else ("raider" if role == Role.RAIDER_ENEMY else "turret")
 		GameEvents.enemy_defeated.emit(role_tag, planet_id, global_position)
 		var player := get_tree().get_first_node_in_group("player")
@@ -357,7 +498,7 @@ func _respawn() -> void:
 	collision_layer = (1 << 3) if (role == Role.RAIDER_ENEMY or role == Role.TRAINING_TURRET) else (1 << 2)
 	health.reset()
 	if brain != null:
-		brain = EnemyBrain.new(self)
+		_new_brain()
 	if model_root != null:
 		model_root.visible = true
 		model_root.scale = Vector3.ONE
@@ -368,7 +509,7 @@ func _respawn() -> void:
 func _get_dist_to_player_or_camera() -> float:
 	if not is_inside_tree():
 		return 0.0
-	var target := get_tree().get_first_node_in_group("player") as Node3D
+	var target := FightSync.hero_for(self)
 	if target == null:
 		var vp := get_viewport()
 		if vp != null:
@@ -383,6 +524,10 @@ func _physics_process(delta: float) -> void:
 		if not is_on_floor():
 			velocity.y -= GRAVITY * delta
 			move_and_slide()
+		return
+	if FightSync.is_mirror(self):
+		return
+	if life != null and life.leads(self):
 		return
 
 	var dist: float = _get_dist_to_player_or_camera()
@@ -408,6 +553,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_far_tick_accum = 0.0
 
+	_poise_t -= delta
 	if _stagger_timer > 0.0:
 		_stagger_timer = maxf(0.0, _stagger_timer - delta)
 
@@ -464,12 +610,12 @@ func _physics_process(delta: float) -> void:
 					_wait_timer = randf_range(1.4, 3.0)
 					ai_state = AIState.IDLE_WAIT
 				else:
-					var spd: float = 1.45 if (role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) else 2.2
+					var spd: float = 1.45 if (role == Role.GONK_DROID or role == Role.ASTROMECH_DROID) else 1.3
 					var dir: Vector3 = to_wp.normalized()
 					move_v = dir * spd
 					_face_dir(dir, delta)
 					if not very_far:
-						_play_anim(&"walk")
+						_play_anim(&"walk", spd / WALK_CLIP_SPEED if role == Role.CITIZEN_PATROL else 1.0)
 		elif role == Role.RAIDER_ENEMY:
 			if hunter or not very_far:
 				move_v = _tick_enemy(delta)
@@ -505,7 +651,10 @@ func _has_line_of_sight(player: Node3D) -> bool:
 
 
 func _tick_enemy(delta: float) -> Vector3:
-	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if waiting:
+		_play_anim(waiting_clip)
+		return Vector3.ZERO
+	var player := FightSync.hero_for(self)
 	if hunter and player != null:
 		# The hero jumps to the other side when crossing the planet's seam; hunters follow
 		var seam: Vector3 = player.global_position - global_position
@@ -516,6 +665,8 @@ func _tick_enemy(delta: float) -> Vector3:
 		queue_free()
 		return Vector3.ZERO
 
+	if weapon.get("melee", false) and _tick_saber(delta, player):
+		return Vector3.ZERO
 	var moving: bool = move_v.length_squared() > 0.04
 	if brain.sees_target:
 		var to_p: Vector3 = player.global_position - global_position
@@ -523,15 +674,20 @@ func _tick_enemy(delta: float) -> Vector3:
 		_face_dir(to_p.normalized(), delta)
 		if moving:
 			var backwards: bool = move_v.dot(to_p) < -0.5 * move_v.length() * to_p.length()
-			_play_anim(&"walk_aim", move_v.length() / 2.2 * (-1.0 if backwards else 1.0))
+			_play_move(move_v.length(), true, backwards)
 		elif anim_player == null or anim_player.current_animation != "shoot_recoil":
 			_play_anim(&"aim_blaster")
-		_tick_gun(delta, player, moving)
+		if weapon.get("melee", false):
+			pass
+		elif brain.holds_fire():
+			_stop_telegraph()
+		else:
+			_tick_gun(delta, player, moving)
 	else:
 		_stop_telegraph()
 		if moving:
 			_face_dir(move_v.normalized(), delta)
-			_play_anim(&"walk", move_v.length() / 2.2)
+			_play_move(move_v.length(), false)
 		else:
 			_play_anim(&"aim_blaster" if brain.is_alerted() else &"idle")
 	return move_v
@@ -543,23 +699,56 @@ func _stop_telegraph() -> void:
 		_telegraph_light.light_energy = 0.0
 
 
+# True while a swing is under way: he stands still for it
+func _tick_saber(delta: float, player: Node3D) -> bool:
+	_fire_timer -= delta
+	if player == null:
+		return false
+	var to_p: Vector3 = player.global_position - global_position
+	if _swing_t <= 0.0:
+		if not brain.sees_target or _fire_timer > 0.0 or to_p.length() > SABER_REACH:
+			return false
+		_swing_t = SWING_SEC
+		_telegraphing = true
+		_telegraph_light.light_energy = 3.2
+		AudioDirector.play_sfx_3d("saber_swing_heavy", global_position, 0.0, 0.08, 40.0)
+	var before: float = _swing_t
+	_swing_t -= delta
+	_play_anim(&"shoot_recoil", 0.75)
+	to_p.y = 0.0
+	if _swing_t > SWING_SEC - SWING_HIT_SEC:
+		_face_dir(to_p.normalized(), delta)
+	elif before > SWING_SEC - SWING_HIT_SEC:
+		_stop_telegraph()
+		_fire_timer = fire_interval * 0.45
+		if global_position.distance_to(player.global_position) <= SABER_REACH and (-global_basis.z).dot(to_p.normalized()) > 0.35:
+			if DarthVaderBoss.hit_hero(self, player, float(weapon["damage"]), false):
+				on_parried()
+	return true
+
+
+# Wide open for a moment
+func on_parried() -> void:
+	_stagger_timer = 1.2
+
+
 func _tick_gun(delta: float, player: Node3D, moving: bool) -> void:
 	_fire_timer -= delta
-	if _fire_timer <= 0.45 and _fire_timer > 0.0 and not _telegraphing and _burst_left == 0:
+	if _fire_timer <= float(weapon.get("windup", 0.45)) and _fire_timer > 0.0 and not _telegraphing and _burst_left == 0:
 		_telegraphing = true
 		if _telegraph_light != null:
 			_telegraph_light.light_energy = 3.2
 	elif _fire_timer <= 0.0:
 		_stop_telegraph()
 		if _burst_left == 0:
-			_burst_left = 3 if is_imperial else 2
+			_burst_left = int(weapon.get("burst", 3 if is_imperial else 2))
 		_burst_left -= 1
-		_fire_timer = 0.2 if _burst_left > 0 else fire_interval + randf_range(-0.35, 0.45)
-		_shoot_at(player, 7.0, 0.045 if moving else 0.022)
+		_fire_timer = float(weapon.get("gap", 0.2)) if _burst_left > 0 else fire_interval + randf_range(-0.35, 0.45)
+		_shoot_at(player, float(weapon.get("damage", bolt_damage)), float(weapon.get("spread", 0.022)) * (2.0 if moving else 1.0))
 
 
 func _tick_combat(delta: float) -> void:
-	var player := get_tree().get_first_node_in_group("player") as Node3D
+	var player := FightSync.hero_for(self)
 	if player == null or not player.visible:
 		return
 	var diff: Vector3 = player.global_position - global_position
@@ -589,16 +778,22 @@ func _tick_combat(delta: float) -> void:
 func _shoot_at(player: Node3D, damage: float = 12.0, spread: float = 0.0) -> void:
 	var muzzle_y: float = 1.68 if role == Role.TRAINING_TURRET else 1.38
 	var origin: Vector3 = global_position + Vector3(0.0, muzzle_y, 0.0) + (-global_basis.z * 0.65)
+	if _muzzle != null:
+		# From the barrel, unless it pokes through a wall
+		var chest: Vector3 = global_position + Vector3(0.0, muzzle_y, 0.0)
+		if get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(chest, _muzzle.global_position, 1)).is_empty():
+			origin = _muzzle.global_position
+	var speed: float = float(weapon.get("speed", 26.0))
 	var target: Vector3 = player.global_position + Vector3(0.0, 1.28, 0.0)
 	if spread > 0.0 and player is CharacterBody3D:
 		# Aim ahead of a running hero, never perfectly
-		target += (player as CharacterBody3D).velocity * origin.distance_to(target) / 26.0 * randf_range(0.2, 0.9)
+		target += (player as CharacterBody3D).velocity * origin.distance_to(target) / speed * randf_range(0.7, 1.1)
 	var dir: Vector3 = (target - origin).normalized()
-	dir = (dir + Vector3(randf_range(-spread, spread), randf_range(-spread, spread), randf_range(-spread, spread))).normalized()
-	var bolt := BlasterBolt.new()
 	var host: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
-	host.add_child(bolt)
-	bolt.setup(origin, dir, true, damage, self, 26.0)
+	for i in int(weapon.get("pellets", 1)):
+		var bolt := BlasterBolt.new()
+		host.add_child(bolt)
+		bolt.setup(origin, (dir + Vector3(randf_range(-spread, spread), randf_range(-spread, spread), randf_range(-spread, spread))).normalized(), true, damage, self, speed)
 	AudioDirector.play_sfx_3d("blaster_enemy_fire", origin, -4.5, 0.08, 42.0)
 	if role == Role.RAIDER_ENEMY and velocity.length_squared() < 0.1:
 		_play_anim(&"shoot_recoil")

@@ -57,7 +57,9 @@ func _initialize() -> void:
 				continue
 			visible_meshes += 1
 			var centre: Vector3 = mesh.global_transform * mesh.get_aabb().get_center()
-			if cam.global_position.distance_to(centre) > cam.far:
+			# Small things far off in the round world fade out long before the far plane, ores even move there
+			var fades: bool = mesh.visibility_range_end > 0.0 and mesh.visibility_range_end < cam.far
+			if not fades and cam.global_position.distance_to(centre) > cam.far:
 				problems.append("%s is beyond the camera's far plane" % scene.get_path_to(mesh))
 
 	for problem in problems:

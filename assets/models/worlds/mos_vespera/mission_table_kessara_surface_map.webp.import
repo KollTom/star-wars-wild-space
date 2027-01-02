@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://5gfq7pjjbju1"
-path="res://.godot/imported/mission_table_kessara_surface_map.webp-30f0f58e04f54fb731d2442564b2ed10.ctex"
+path.s3tc="res://.godot/imported/mission_table_kessara_surface_map.webp-30f0f58e04f54fb731d2442564b2ed10.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "d2e5f8f01ee2220fcef1802f23ea4739"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/worlds/mos_vespera/mission_table_kessara_surface_map.webp"
-dest_files=["res://.godot/imported/mission_table_kessara_surface_map.webp-30f0f58e04f54fb731d2442564b2ed10.ctex"]
+dest_files=["res://.godot/imported/mission_table_kessara_surface_map.webp-30f0f58e04f54fb731d2442564b2ed10.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

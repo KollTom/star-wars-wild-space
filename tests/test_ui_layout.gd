@@ -274,5 +274,19 @@ func _check_galaxy_map_and_settings() -> int:
 				fails += 1
 				push_error("FAIL MissionTableUI off-screen at %s: %s" % [sz, mt.get_global_rect()])
 			mt.free()
+
+		var bb := (load("res://scripts/ui/bounty_board_ui.gd") as GDScript).new() as Control
+		cc.add_child(bb)
+		var bb_hero := (load("res://scripts/player/hero_controller.gd") as GDScript).new() as Node
+		if bb_hero.get("stats") == null:
+			bb_hero.set("stats", (load("res://scripts/rpg/hero_stats.gd") as GDScript).new())
+		bb.call("open_board", bb_hero, "kessara")
+		await process_frame
+		await process_frame
+		if not screen.encloses(bb.get_global_rect()):
+			fails += 1
+			push_error("FAIL BountyBoardUI off-screen at %s: %s" % [sz, bb.get_global_rect()])
+		bb.free()
+		bb_hero.free()
 		vp.free()
 	return fails

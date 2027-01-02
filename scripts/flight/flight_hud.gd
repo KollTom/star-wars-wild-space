@@ -18,6 +18,9 @@ const COL_ACCENT := FrontierTheme.COL_BRASS
 const COL_CYAN := Color(0.28, 0.84, 1.0, 0.90)
 const COL_RED := FrontierTheme.COL_HP
 const COL_SHD := FrontierTheme.COL_SHIELD
+const SCAN_RANGE: float = 6000.0
+const HORIZON_FADE_START: float = 900.0  # the atmosphere ends at 960 m
+const HORIZON_FADE_END: float = 1300.0
 
 var _root: Control
 var _vector_layer: Control
@@ -30,12 +33,14 @@ var _hdg_lbl: Label
 var _power_lbl: Label
 var _torp_lbl: Label
 var _hull_bar: ProgressBar
+var _damage_lbl: Label
 var _shd_bar: ProgressBar
 var _bst_bar: ProgressBar
 var _galaxy_map: GalaxyAstrogationMap
 var _pause_backdrop: ColorRect
 var _pause_panel: PanelContainer
 var _pause_settings: SettingsPanel
+var _journal: JournalUI
 var _pause_resume_btn: Button
 var _pause_dev_btn: Button
 var _dev_panel: PanelContainer
@@ -47,6 +52,7 @@ var _atmo_veil_rect: ColorRect
 var _atmo_veil_mat: ShaderMaterial
 var _sim_status_lbl: Label
 var _warning_lbl: Label
+var _action_lbl: Label  # something the pilot can do here, e.g. hack a ship nearby
 
 # 3D Spherical Holo-Radar SubViewport
 var _radar_vp: SubViewport
@@ -65,6 +71,7 @@ var _active_turret_ref: ShipTurretStation
 var _telemetry: Dictionary = {}
 var _orbital_waypoints: Array[Dictionary] = []
 var _surface_wp_active: bool = false
+var wrecks: Array = []  # ShipWrecks.markers()
 var _surface_wp_pos := Vector3.ZERO
 var _surface_wp_label: String = "Pin"
 var _map_open: bool = false
@@ -91,6 +98,7 @@ func bind_ship(ship: SixDofShip) -> void:
 		ship.flight_telemetry.connect(_on_telemetry)
 	if ship != null and _radar_vp != null:
 		ship.set_radar_texture(_radar_vp.get_texture())
+	_refresh_hint_label()
 
 
 func get_radar_texture() -> ViewportTexture:
@@ -135,12 +143,16 @@ func _refresh_hint_label() -> void:
 	var k_boost: String = InputPromptHelper.key_label(&"sprint", "Shift")
 	var k_fire: String = InputPromptHelper.key_label(&"attack_primary", "LMB")
 	var k_zoom: String = InputPromptHelper.key_label(&"block_deflect", "RMB")
+	var k: Callable = func(act: StringName, fb: String) -> String: return InputPromptHelper.key_label(act, fb)
+	var switches: String = "%s Lights · %s%s Hyperdrive · %s Scan · %s Repair" % [
+		k.call(&"ship_lights", "L"), ("%s %s · " % [k.call(&"ship_ramp", "O"), "Hangar door" if _ship_ref.hangar_door != null or is_instance_valid(_ship_ref.systems.bay) else "Ramp"]) if _ship_ref != null and (_ship_ref.systems.has_ramp() or is_instance_valid(_ship_ref.systems.bay)) else "",
+		k.call(&"ship_hyperdrive", "N"), k.call(&"ship_scan", "U"), k.call(&"ship_repair", "K")]
 	if _is_turret_mode:
 		_hint_lbl.text = "Mouse Aim · %s Hold Zoom (Scroll) · %s Fire · %s Exit Turret · Esc Menu" % [k_zoom, k_fire, k_exit]
 	elif _is_landed_state:
-		_hint_lbl.text = "Hold %s Accelerate & Lift Off · %s Gear · %s 1P/3P · %s Exit · %s Map · Esc Menu" % [k_fwd, k_gear, k_cam, k_exit, k_map]
+		_hint_lbl.text = "Hold %s Fly off · %s Rise · %s Gear · %s 1P/3P · %s Exit · %s Map · Esc Menu" % [k_fwd, k.call(&"jump", "Space"), k_gear, k_cam, k_exit, k_map] + "\n" + switches
 	else:
-		_hint_lbl.text = "Hold %s Gas · %s Brake · Mouse Roll/Pitch · %s/%s Yaw · %s Boost · P Autopilot · %s Gear · %s Exit · %s Map" % [k_fwd, k_back, k_left, k_right, k_boost, k_gear, k_exit, k_map]
+		_hint_lbl.text = "Hold %s Gas · %s Brake · Look where you want to fly · %s/%s Up/Down · %s/%s twice: Roll · %s Boost · %s Gear · %s Exit · %s Map" % [k_fwd, k_back, k.call(&"jump", "Space"), k.call(&"crouch", "Ctrl"), k_left, k_right, k_boost, k_gear, k_exit, k_map] + "\n" + switches + " · %s Land · Mouse wheel Camera distance" % k.call(&"ship_land", "Enter")
 
 
 func _refresh_keybind_prompts() -> void:
@@ -152,6 +164,11 @@ func _refresh_keybind_prompts() -> void:
 		var k_b: String = InputPromptHelper.key_label(&"power_bal", "F4")
 		var cur_prefix: String = _power_lbl.text.split("·")[0].strip_edges() if _power_lbl.text.contains("·") else "PWR: BAL"
 		_power_lbl.text = "%s · %s WEP %s ENG %s SHD %s BAL" % [cur_prefix, k_w, k_e, k_s, k_b]
+
+
+func set_action_hint(text: String) -> void:
+	if _action_lbl.text != text:
+		_action_lbl.text = text
 
 
 func set_planet_label(planet_name: String, planet_id: String = "") -> void:
@@ -398,6 +415,14 @@ func _build_ui() -> void:
 	_shd_bar.size_flags_horizontal = Control.SIZE_SHRINK_END
 	shd_row.add_child(_shd_bar)
 
+	_damage_lbl = Label.new()
+	_damage_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_damage_lbl.add_theme_font_size_override("font_size", 12)
+	_damage_lbl.add_theme_color_override("font_color", Color(1.0, 0.55, 0.32))
+	_damage_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.90))
+	_damage_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	bot_r.add_child(_damage_lbl)
+
 	var hull_row := HBoxContainer.new()
 	hull_row.alignment = BoxContainer.ALIGNMENT_END
 	hull_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -454,6 +479,16 @@ func _build_ui() -> void:
 	_warning_lbl.visible = false
 	_warning_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_warning_lbl)
+	_action_lbl = Label.new()
+	_action_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_action_lbl.offset_top = 140
+	_action_lbl.offset_left = -360
+	_action_lbl.offset_right = 360
+	_action_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_action_lbl.add_theme_font_size_override("font_size", 16)
+	_action_lbl.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
+	_action_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_action_lbl)
 
 	# Galactic Astrogation Map Modal
 	_galaxy_map = GalaxyAstrogationMap.new()
@@ -556,6 +591,22 @@ func _build_pause_menu() -> void:
 	_pause_resume_btn.pressed.connect(func() -> void: _set_paused(false))
 	pv.add_child(_pause_resume_btn)
 
+	_journal = JournalUI.new()
+	_journal.visible = false
+	_journal.closed.connect(_close_journal)
+	pcenter.add_child(_journal)
+	var journal_btn := _make_menu_btn("Journal: dialogues and missions")
+	journal_btn.custom_minimum_size = Vector2(360, 44)
+	journal_btn.add_theme_font_size_override("font_size", 15)
+	journal_btn.pressed.connect(func() -> void:
+		var director := get_tree().get_first_node_in_group("mission_director") as MissionDirector
+		if director == null:
+			return
+		_pause_panel.visible = false
+		_journal.visible = true
+		_journal.open(director.world._hero.stats, director))
+	pv.add_child(journal_btn)
+
 	var settings_btn := _make_menu_btn("Settings")
 	settings_btn.custom_minimum_size = Vector2(360, 44)
 	settings_btn.add_theme_font_size_override("font_size", 15)
@@ -621,19 +672,24 @@ func _build_pause_menu() -> void:
 	dv.add_theme_constant_override("separation", 6)
 	_dev_panel.add_child(dv)
 	for entry in [
-		["Toggle Unlock All Studio & Outfitter", "unlock_all"],
+		["Unlock All Schematics, Vehicles & Ships", "unlock_all"],
+		["Unlock All Missions & Bounties", "unlock_missions"],
 		["+1000 XP", "add_xp"],
 		["Max Level (Lvl 30 + 20 Attr Pts)", "max_level"],
 		["Unlock All Force Training (Rank 4)", "max_force"],
 		["+5000 Credits & +50 All Materials", "grant_mats"],
-		["Toggle God Mode", "god_mode"],
+		["God Mode", "god_mode"],
 		["Clear Imperial Heat", "clear_heat"],
 		["Repair & Recall Ship to Pad", "repair_ship"],
 	]:
 		var db := _make_menu_btn(entry[0])
 		db.custom_minimum_size = Vector2(280, 30)
 		var aid: String = entry[1]
-		db.pressed.connect(func() -> void: dev_action_requested.emit(aid))
+		var refresh := func() -> void: db.text = GameSettings.dev_button_text(entry[0], aid)
+		_dev_panel.visibility_changed.connect(refresh)
+		db.pressed.connect(func() -> void:
+			dev_action_requested.emit(aid)
+			refresh.call())
 		dv.add_child(db)
 	var dback := _make_menu_btn("Back")
 	dback.custom_minimum_size = Vector2(280, 32)
@@ -659,6 +715,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause_menu"):
 		if _map_open:
 			_set_map_open(false)
+		elif _paused and _journal.visible:
+			_close_journal()
 		elif _paused and _dev_panel != null and _dev_panel.visible:
 			_dev_panel.visible = false
 			_pause_panel.visible = true
@@ -680,6 +738,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_set_map_open(not _map_open)
 		get_viewport().set_input_as_handled()
+
+
+func _close_journal() -> void:
+	_journal.visible = false
+	_pause_panel.visible = true
+	_pause_resume_btn.grab_focus()
 
 
 func _set_paused(p: bool) -> void:
@@ -749,14 +813,22 @@ func _on_telemetry(data: Dictionary) -> void:
 		_radar_holder.modulate.a = 0.0 if hide_2d_radar else 1.0
 	if _sim_status_lbl != null:
 		var g_txt: String = "GEAR DOWN" if bool(data.get("gear_down", false)) else "GEAR UP"
-		var c_txt: String = "AP HOLD" if bool(data.get("autopilot_enabled", false)) else "AP OFF"
-		var mode_txt: String = "SIM ROLL" if (GameSettings == null or GameSettings.flight_mouse_roll) else "YAW MODE"
 		var vsi: float = float(data.get("vsi", 0.0))
 		var aoa: float = float(data.get("aoa_deg", 0.0))
 		var foil_txt: String = ""
 		if bool(data.get("has_sfoils", false)):
 			foil_txt = " · S-FOILS OPEN" if bool(data.get("sfoils_open", false)) else " · S-FOILS CLOSED"
-		_sim_status_lbl.text = "%s · %s · %s · VSI %+.1f · AoA %.0f°%s" % [g_txt, c_txt, mode_txt, vsi, aoa, foil_txt]
+		_sim_status_lbl.text = "%s%s · VSI %+.1f · AoA %.0f°%s" % [g_txt, " · HOVERING" if bool(data.get("still", false)) else "", vsi, aoa, foil_txt]
+		if _ship_ref != null:
+			var door_of: SixDofShip = _ship_ref.systems.bay if is_instance_valid(_ship_ref.systems.bay) else _ship_ref
+			if door_of.systems.has_ramp():
+				_sim_status_lbl.text += " · %s %s" % ["RAMP" if door_of.hangar_door == null else "HANGAR", "OPEN" if door_of.systems.ramp_open else "SHUT"]
+			if _ship_ref.systems.lights_on:
+				_sim_status_lbl.text += " · LIGHTS"
+			if _ship_ref.systems.repairing:
+				_sim_status_lbl.text += " · DROID REPAIRS %d%%" % int(_ship_ref.systems.repair_done * 100.0) if _ship_ref.systems.has_repair_droid() else " · FIRE EXTINGUISHER ON"
+			if _ship_ref.systems.landing_assist:
+				_sim_status_lbl.text += " · LANDING ASSIST"
 	if _atmo_veil_rect != null and _atmo_veil_mat != null:
 		var flash_on: bool = (GameSettings == null or GameSettings.flash_effects_enabled)
 		var veil: float = float(data.get("atmo_veil", 0.0)) if flash_on else 0.0
@@ -768,7 +840,10 @@ func _on_telemetry(data: Dictionary) -> void:
 		_atmo_veil_mat.set_shader_parameter("roll_rad", float(data.get("roll_rad", 0.0)))
 	if _warning_lbl != null:
 		var fcnt: int = int(data.get("fire_count", 0))
-		if fcnt > 0:
+		if _ship_ref != null and _ship_ref.damage.falling:
+			_warning_lbl.visible = true
+			_warning_lbl.text = "OUT OF CONTROL · REACTOR BURNING" if _ship_ref.damage._drifting else "ENGINES OUT · KEEP SPEED, PULL UP LATE"
+		elif fcnt > 0:
 			_warning_lbl.visible = true
 			_warning_lbl.text = "HULL FIRE (%d)" % fcnt
 		elif bool(data.get("stall_warning", false)):
@@ -780,15 +855,33 @@ func _on_telemetry(data: Dictionary) -> void:
 		elif float(data.get("altitude", 100.0)) < 26.0 and float(data.get("vsi", 0.0)) < -11.0 and not bool(data.get("gear_down", false)):
 			_warning_lbl.visible = true
 			_warning_lbl.text = "PULL UP — DEPLOY GEAR [G]"
+		elif _ship_ref != null and not _ship_ref.is_landed and _ship_ref.systems.has_ramp() and _ship_ref.systems.ramp_open:
+			_warning_lbl.visible = true
+			_warning_lbl.text = ("RAMP" if _ship_ref.hangar_door == null else "HANGAR") + " OPEN [%s]" % InputPromptHelper.key_label(&"ship_ramp", "O")
 		else:
 			_warning_lbl.visible = false
 	_bst_bar.value = float(data.get("boost", 100.0))
+	_damage_lbl.text = _damage_text()
 	_hull_bar.max_value = float(data.get("max_hull", 100.0))
 	_hull_bar.value = float(data.get("hull", 100.0))
 	_shd_bar.max_value = float(data.get("max_shields", 100.0))
 	_shd_bar.value = float(data.get("shields", 100.0))
 	_power_lbl.text = "PWR: %s · F1 WEP F2 ENG F3 SHD F4 BAL" % str(data.get("power_mode", "BAL"))
 	_torp_lbl.text = "TORP: %d" % int(data.get("torpedoes", 0))
+
+
+func _damage_text() -> String:
+	if _ship_ref == null:
+		return ""
+	var d: ShipDamage = _ship_ref.damage
+	var out: PackedStringArray = []
+	for p in ShipDamage.PARTS:
+		var v: float = d.parts[p]
+		if v < 0.95:
+			out.append("%s %s" % [str(ShipDamage.NAMES[p]).to_upper(), "OUT" if v <= 0.0 else "%d%%" % int(v * 100.0)])
+	if d.temporary and d.flight_left > 0.0:
+		out.append("PATCHES HOLD %d:%02d" % [int(d.flight_left) / 60, int(d.flight_left) % 60])
+	return "\n".join(out)
 
 
 static func project_waypoint_to_edge(cam: Camera3D, wpos: Vector3, sz: Vector2, pad_x: float = 48.0, pad_top: float = 48.0, pad_bot: float = 96.0) -> Dictionary:
@@ -839,6 +932,31 @@ func _draw_waypoint_badge(pos: Vector2, on_screen: bool, dir: Vector2, label_txt
 		_vector_layer.draw_string(font, Vector2(lx, ly), label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col.lightened(0.26))
 
 
+# Pitch lines, level with the real horizon however the ship rolls. Space has no up or down, so they fade out there.
+func _draw_horizon(ctr: Vector2, font: Font) -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	var a: float = 1.0 - smoothstep(HORIZON_FADE_START, HORIZON_FADE_END, float(_telemetry.get("altitude", 0.0)))
+	if cam == null or a <= 0.0:
+		return
+	var pitch_deg: float = rad_to_deg(asin(clampf(-cam.global_basis.z.y, -1.0, 1.0)))
+	_vector_layer.draw_set_transform(ctr, atan2(cam.global_basis.x.y, cam.global_basis.y.y))
+	for step_deg: int in range(-90, 91, 15):
+		var y: float = (pitch_deg - float(step_deg)) * 3.1
+		if absf(y) > 135.0:
+			continue
+		var w: float = 68.0 if step_deg == 0 else 30.0
+		var thick: float = 2.0 if step_deg == 0 else 1.5
+		var col := Color(COL_CYAN if step_deg >= 0 else COL_ACCENT, a)
+		for side: float in [-1.0, 1.0]:
+			var from := Vector2(side * 30.0, y)
+			var to := Vector2(side * (30.0 + w), y)
+			_vector_layer.draw_line(from, to, Color(0.0, 0.0, 0.0, 0.35 * a), thick + 1.6, true)
+			_vector_layer.draw_line(from, to, col, thick, true)
+		if font != null and (absi(step_deg) == 45 or absi(step_deg) == 90):
+			_vector_layer.draw_string(font, Vector2(w + 36.0, y + 4.0), "%+d°" % step_deg, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+	_vector_layer.draw_set_transform(Vector2.ZERO)
+
+
 func _draw_vectors() -> void:
 	var sz: Vector2 = _vector_layer.size
 	var ctr: Vector2 = sz * 0.5
@@ -866,9 +984,12 @@ func _draw_vectors() -> void:
 			var zsz: Vector2 = font_hud.get_string_size(ztxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
 			_vector_layer.draw_string(font_hud, ctr + Vector2(-zsz.x * 0.5, 56.0 if not is_zoomed else 166.0), ztxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
 	else:
-		# ONE SINGLE unified lagging flight reticle
-		var roff: Vector2 = _telemetry.get("aim_reticle_offset", Vector2.ZERO)
-		var rc: Vector2 = ctr + roff
+		# White dot in the middle: where the pilot looks and the ship flies to. Blue crosshair: where the guns point.
+		var rc: Vector2 = ctr + (_telemetry.get("aim_reticle_offset", Vector2.ZERO) as Vector2)
+		if _ship_ref == null or not _ship_ref.is_landed:
+			if rc.distance_to(ctr) > 24.0:
+				_vector_layer.draw_line(ctr + ctr.direction_to(rc) * 6.0, rc - ctr.direction_to(rc) * 14.0, Color(1.0, 1.0, 1.0, 0.22), 1.2, true)
+			_vector_layer.draw_circle(ctr, 3.0, Color(1.0, 1.0, 1.0, 0.95))
 		var rcol := Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.90)
 		_vector_layer.draw_arc(rc, 11.0, 0.0, TAU, 24, rcol, 1.7)
 		_vector_layer.draw_line(rc + Vector2(-22, 0), rc + Vector2(-11, 0), rcol, 1.6)
@@ -876,20 +997,7 @@ func _draw_vectors() -> void:
 		_vector_layer.draw_line(rc + Vector2(0, -18), rc + Vector2(0, -11), rcol, 1.6)
 		_vector_layer.draw_circle(rc, 2.2, rcol)
 
-		# Full ±90° pitch ladder with bold 0° bar (no HORIZON text)
-		var pitch_deg: float = float(_telemetry.get("pitch_deg", 0.0))
-		for step_deg in [-90, -75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75, 90]:
-			var dy: float = (pitch_deg - float(step_deg)) * 3.1
-			if absf(dy) > 135.0:
-				continue
-			var is_zero: bool = (step_deg == 0)
-			var w: float = 68.0 if is_zero else 30.0
-			var lcol: Color = Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.58) if is_zero else (Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.36) if step_deg > 0 else Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, 0.32))
-			_vector_layer.draw_line(ctr + Vector2(-w - 30, dy), ctr + Vector2(-30, dy), lcol, 1.8 if is_zero else 1.1)
-			_vector_layer.draw_line(ctr + Vector2(30, dy), ctr + Vector2(w + 30, dy), lcol, 1.8 if is_zero else 1.1)
-			if font_hud != null and (abs(step_deg) == 45 or abs(step_deg) == 90):
-				var plbl: String = "%+d°" % step_deg
-				_vector_layer.draw_string(font_hud, ctr + Vector2(w + 36, dy + 4), plbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, lcol.lightened(0.25))
+		_draw_horizon(ctr, font_hud)
 
 		# Clear Atmosphere ↔ Orbit orientation banner & zenith/nadir cues
 		var alt_m: float = float(_telemetry.get("altitude", 0.0))
@@ -916,8 +1024,8 @@ func _draw_vectors() -> void:
 
 	# Target Lock Diamond + Crimson Lead-Prediction Pip (Pilot mode)
 	if not _is_turret_mode and bool(_telemetry.get("has_target", false)) and cam != null:
-		var tgt: Node3D = _telemetry.get("target_node", null)
-		if tgt != null and is_instance_valid(tgt) and not cam.is_position_behind(tgt.global_position):
+		var tgt: Variant = _telemetry.get("target_node", null)  # may just have been freed
+		if is_instance_valid(tgt) and not cam.is_position_behind(tgt.global_position):
 			var sp: Vector2 = cam.unproject_position(tgt.global_position)
 			var r: float = 16.0
 			_vector_layer.draw_polyline(PackedVector2Array([
@@ -929,8 +1037,9 @@ func _draw_vectors() -> void:
 				_vector_layer.draw_arc(lp, 9.0, 0.0, TAU, 18, COL_RED, 1.8)
 				_vector_layer.draw_line(sp, lp, Color(COL_RED.r, COL_RED.g, COL_RED.b, 0.45), 1.1)
 
-	# Turret mode: mark ALL spaceships (hostile red + lead pip, friendly/neutral cyan)
-	if _is_turret_mode and cam != null and get_tree() != null:
+	# Turret mode or a running scan: mark ALL spaceships (hostile red + lead pip, friendly/neutral cyan)
+	var scanning: bool = _ship_ref != null and _ship_ref.systems.scan_left > 0.0
+	if (_is_turret_mode or scanning) and cam != null and get_tree() != null:
 		var hostiles: Array = get_tree().get_nodes_in_group("enemy_starfighters")
 		var all_ships: Array = get_tree().get_nodes_in_group("targetable_ships")
 		var seen_ids: Dictionary = {}
@@ -945,7 +1054,7 @@ func _draw_vectors() -> void:
 			var eid: int = e.get_instance_id()
 			seen_ids[eid] = true
 			var d_m: float = cam.global_position.distance_to(e.global_position)
-			if d_m > 1800.0:
+			if d_m > (SCAN_RANGE if scanning else 1800.0):
 				continue
 			var proj_e: Dictionary = FlightHUD.project_waypoint_to_edge(cam, e.global_position, sz, 44.0, 44.0, 108.0)
 			var ename: String = "HOSTILE"
@@ -959,7 +1068,7 @@ func _draw_vectors() -> void:
 				if cd < best_ctr_dist:
 					best_ctr_dist = cd
 					best_hostile = e
-		if best_hostile != null:
+		if best_hostile != null and _is_turret_mode:
 			var hvel := Vector3.ZERO
 			if best_hostile is CharacterBody3D:
 				hvel = (best_hostile as CharacterBody3D).velocity
@@ -979,7 +1088,7 @@ func _draw_vectors() -> void:
 			if seen_ids.has(s.get_instance_id()) or s.get("is_dead") == true:
 				continue
 			var dm_s: float = cam.global_position.distance_to(s.global_position)
-			if dm_s > 2200.0:
+			if dm_s > (SCAN_RANGE if scanning else 2200.0):
 				continue
 			var proj_s: Dictionary = FlightHUD.project_waypoint_to_edge(cam, s.global_position, sz, 44.0, 44.0, 108.0)
 			var sname: String = "VESSEL"
@@ -1001,6 +1110,9 @@ func _draw_vectors() -> void:
 			_draw_waypoint_badge(proj["pos"], bool(proj["on_screen"]), proj["dir"], "%s · %s" % [pname, dist_txt], wcol, sz)
 
 	# Temporary Surface Map Waypoint Pin (visible in-flight on same planet!)
+	for w: Dictionary in wrecks if cam != null else []:
+		var proj_k: Dictionary = FlightHUD.project_waypoint_to_edge(cam, w["pos"], sz, 42.0, 42.0, 108.0)
+		_draw_waypoint_badge(proj_k["pos"], bool(proj_k["on_screen"]), proj_k["dir"], "%s · %.0fm" % [w["label"], cam.global_position.distance_to(w["pos"])], ShipWrecks.COL, sz)
 	if cam != null and _surface_wp_active:
 		var proj_w: Dictionary = FlightHUD.project_waypoint_to_edge(cam, _surface_wp_pos, sz, 42.0, 42.0, 108.0)
 		var dm_w: float = cam.global_position.distance_to(_surface_wp_pos)

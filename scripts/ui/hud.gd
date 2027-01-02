@@ -29,7 +29,11 @@ var _hp_bar: ProgressBar
 var _stamina_bar: ProgressBar
 var _fuel_bar: ProgressBar
 var _vehicle_boost_row: HBoxContainer
+var _filter_row: HBoxContainer
+var _filter_bar: ProgressBar
+var _filter_lbl: Label
 var _vehicle_boost_bar: ProgressBar
+var _vehicle_jump_lbl: Label
 var _weapon_label: Label
 var _weapon_state_label: Label
 var _loc_label: Label
@@ -44,7 +48,9 @@ var _crosshair: Control
 var _crosshair_color: Color = Color(0.93, 0.90, 0.85, 0.78)
 var _hit_marker_timer: float = 0.0
 var _pause_backdrop: ColorRect
+const COL_MISSION := Color(0.45, 0.80, 1.0)
 var _pause_panel: PanelContainer
+var _journal: JournalUI
 var _pause_settings: SettingsPanel
 var _pause_resume_btn: Button
 var _pause_dev_btn: Button
@@ -61,6 +67,7 @@ var _stam_num_lbl: Label
 var _credits_lbl: Label
 var _dialogue_box: DialogueBoxUI
 var _bottom_hud_row: Control
+var _waypoint_blockers: Array[Control] = []
 var _last_hp_txt: String = ""
 var _last_stam_txt: String = ""
 var _chip_overlay: Control
@@ -73,6 +80,7 @@ const HUD_POLL_INTERVAL: float = 0.066
 const FPS_UPDATE_INTERVAL: float = 0.5
 
 var _crosshair_dirty: bool = true
+var _last_heat: float = 0.0
 var _fps_accum: float = FPS_UPDATE_INTERVAL
 var _hud_tick_accum: float = 0.0
 var _keycap_style: StyleBoxFlat
@@ -103,6 +111,9 @@ var _key_strip_caps: Array[Dictionary] = []
 var _level_up_banner: LevelUpBannerUI
 var _armor_gadgets: PackedStringArray = PackedStringArray()
 var _pulse_reveal_timer: float = 0.0
+var _mission_wp_active: bool = false
+var _wrecks: Array = []  # ShipWrecks.markers()
+var _mission_wp_pos := Vector3.ZERO
 var _surface_wp_active: bool = false
 var _surface_wp_pos := Vector3.ZERO
 var _surface_wp_label: String = "Pin"
@@ -127,7 +138,6 @@ var _sheet_bag_box: VBoxContainer
 var _sheet_inv_mats_lbl: Label
 var _sheet_active_tab: int = 0  # 0 stats, 1 inventory
 var _heat_lbl: Label
-var _bounty_lbl: Label
 var _mission_lbl: Label
 var _manual_overlay: FieldManualBook
 var _death_overlay: ColorRect
@@ -162,10 +172,10 @@ func _ready() -> void:
 	GameEvents.resources_changed.connect(_on_resources_changed)
 	GameEvents.inventory_changed.connect(_on_inventory_changed)
 	GameEvents.heat_changed.connect(_on_heat_changed)
-	GameEvents.bounty_updated.connect(_on_bounty_updated)
 	GameEvents.player_death_state_changed.connect(_on_player_death_state_changed)
 	GameEvents.sniper_scope_changed.connect(_on_sniper_scope_changed)
 	GameEvents.dialogue_requested.connect(_on_dialogue_requested)
+	GameEvents.dialogue_choice_requested.connect(_on_dialogue_requested)
 	GameEvents.hero_leveled_up.connect(_on_hero_leveled_up)
 	GameEvents.missions_updated.connect(_on_missions_updated)
 	if GameSettings != null and not GameSettings.keybindings_changed.is_connected(_refresh_keybind_prompts):
@@ -194,6 +204,20 @@ func set_location_label(loc_text: String) -> void:
 		_loc_label.text = loc_text
 
 
+func set_mission_waypoint(active: bool, world_pos: Vector3 = Vector3.ZERO) -> void:
+	_mission_wp_active = active
+	_mission_wp_pos = world_pos
+	if active and not _chip_overlay.visible:
+		_update_chip_overlay_visibility()
+
+
+func set_wrecks(marks: Array) -> void:
+	if marks == _wrecks:
+		return
+	_wrecks = marks
+	_update_chip_overlay_visibility()
+
+
 func set_surface_waypoint(active: bool, world_pos: Vector3, label: String = "Pin") -> void:
 	_surface_wp_active = active
 	_surface_wp_pos = world_pos
@@ -217,6 +241,17 @@ func _make_slim_bar(fill_col: Color, width: float, height: float, max_v: float =
 	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	FrontierTheme.apply_bar(bar, fill_col)
 	return bar
+
+
+## Called by CanyonGas. left: seconds until it is full, at the speed it fills up right now
+func set_gas_filter(shown: bool, air: float, left: float, in_gas: bool) -> void:
+	_filter_row.visible = shown
+	if not shown:
+		return
+	_filter_bar.value = air
+	_filter_lbl.text = "%d:%02d" % [int(left) / 60, int(left) % 60]
+	var low: bool = left < CanyonGas.LOW_AIR_SEC and in_gas
+	_filter_lbl.add_theme_color_override("font_color", FrontierTheme.COL_HP if low and fmod(left, 1.0) > 0.4 else COL_INK_PRIMARY)
 
 
 func _make_keycap(key_text: String) -> Label:
@@ -338,13 +373,6 @@ func _build_ui() -> void:
 	_room_label.visible = false
 	sp_h.add_child(_room_label)
 
-	_bounty_lbl = Label.new()
-	_bounty_lbl.text = ""
-	_bounty_lbl.add_theme_font_size_override("font_size", 12)
-	_bounty_lbl.add_theme_color_override("font_color", COL_ACCENT)
-	_bounty_lbl.visible = false
-	sp_h.add_child(_bounty_lbl)
-
 	_mission_lbl = Label.new()
 	_mission_lbl.name = "ActiveMissionLabel"
 	_mission_lbl.text = ""
@@ -376,6 +404,7 @@ func _build_ui() -> void:
 	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_radar.draw.connect(_draw_radar)
 	top_right_v.add_child(_radar)
+	_waypoint_blockers.assign([loc_pill, status_pill, _radar])
 
 	# ---- MIDDLE SPACER (clean unobstructed playfield!) ----
 	var mid_spacer := Control.new()
@@ -481,7 +510,33 @@ func _build_ui() -> void:
 	_vehicle_boost_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_vehicle_boost_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_vehicle_boost_row.add_child(_vehicle_boost_bar)
+	_vehicle_jump_lbl = Label.new()  # dim until the speeder can jump again
+	_vehicle_jump_lbl.add_theme_font_size_override("font_size", 10)
+	_vehicle_jump_lbl.add_theme_color_override("font_color", COL_ACCENT)
+	_vehicle_boost_row.add_child(_vehicle_jump_lbl)
 	vp_v.add_child(_vehicle_boost_row)
+
+	# What is left in the gas filter, only while it is in use or clearing
+	_filter_row = HBoxContainer.new()
+	_filter_row.name = "GasFilterRow"
+	_filter_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_filter_row.add_theme_constant_override("separation", 6)
+	_filter_row.visible = false
+	var filter_name := Label.new()
+	filter_name.text = "GAS FILTER"
+	filter_name.add_theme_font_size_override("font_size", 10)
+	filter_name.add_theme_color_override("font_color", COL_ACCENT)
+	_filter_row.add_child(filter_name)
+	_filter_bar = _make_slim_bar(Color(0.62, 0.78, 0.22), 120.0, 9.0, 1.0)
+	_filter_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_filter_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_filter_row.add_child(_filter_bar)
+	_filter_lbl = Label.new()
+	_filter_lbl.custom_minimum_size = Vector2(36, 0)
+	_filter_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_filter_lbl.add_theme_font_size_override("font_size", 11)
+	_filter_row.add_child(_filter_lbl)
+	vp_v.add_child(_filter_row)
 
 	var bot_center := VBoxContainer.new()
 	bot_center.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -642,6 +697,8 @@ func _build_ui() -> void:
 		kl.add_theme_color_override("font_color", COL_INK_MUTED)
 		key_strip.add_child(kl)
 
+	_waypoint_blockers.append_array([vitals_plaque, _interact_banner, loadout_plaque, credits_plaque])
+
 	# Center Dynamic Crosshair
 	_crosshair = Control.new()
 	_crosshair.name = "Crosshair"
@@ -757,6 +814,15 @@ func _build_ui() -> void:
 			_pause_panel.visible = false)
 	pv.add_child(manual_btn)
 
+	var journal_btn := _make_menu_btn("Journal: dialogues and missions")
+	journal_btn.custom_minimum_size = Vector2(360, 44)
+	journal_btn.add_theme_font_size_override("font_size", 15)
+	journal_btn.pressed.connect(func() -> void:
+		_pause_panel.visible = false
+		_journal.visible = true
+		_journal.open(_hero_ref.stats, get_tree().get_first_node_in_group("mission_director")))
+	pv.add_child(journal_btn)
+
 	var settings_btn := _make_menu_btn("Settings")
 	settings_btn.custom_minimum_size = Vector2(360, 44)
 	settings_btn.add_theme_font_size_override("font_size", 15)
@@ -815,6 +881,10 @@ func _build_ui() -> void:
 
 	_dev_panel = _build_dev_panel()
 	pcenter.add_child(_dev_panel)
+	_journal = JournalUI.new()
+	_journal.visible = false
+	_journal.closed.connect(_close_journal)
+	pcenter.add_child(_journal)
 
 	_build_character_sheet()
 
@@ -844,6 +914,7 @@ func _build_ui() -> void:
 		if not DisplayServer.get_name().begins_with("headless") and not _paused and not _sheet_open:
 			GameSettings.capture_mouse_if_focused())
 	_root.add_child(_dialogue_box)
+	_root.move_child(_dialogue_box, _pause_backdrop.get_index())  # the Escape menu covers it
 
 	_level_up_banner = LevelUpBannerUI.new()
 	_level_up_banner.name = "LevelUpBannerUI"
@@ -919,12 +990,14 @@ func _build_dev_panel() -> PanelContainer:
 	dt.add_theme_color_override("font_color", COL_ACCENT)
 	dv.add_child(dt)
 	for entry in [
-		["Toggle Unlock All Studio & Outfitter", "unlock_all"],
+		["Unlock All Schematics, Vehicles & Ships", "unlock_all"],
+		["Unlock All Missions & Bounties", "unlock_missions"],
 		["+1000 XP", "add_xp"],
 		["Max Level (Lvl 30 + 20 Attr Pts)", "max_level"],
 		["Unlock All Force / Jedi Training (Rank 4)", "max_force"],
 		["+5000 Credits & +50 All Materials", "grant_mats"],
-		["Toggle God Mode (Invulnerable)", "god_mode"],
+		["God Mode (Invulnerable)", "god_mode"],
+		["Free Flying [F10]", "free_fly"],
 		["Refill HP / Stamina / Jetpack", "refill_vitals"],
 		["Clear Imperial Heat", "clear_heat"],
 		["Repair & Recall Ship to Pad", "repair_ship"],
@@ -932,7 +1005,11 @@ func _build_dev_panel() -> PanelContainer:
 		var b := _make_menu_btn(entry[0])
 		b.custom_minimum_size = Vector2(320, 30)
 		var aid: String = entry[1]
-		b.pressed.connect(func() -> void: dev_action_requested.emit(aid))
+		var refresh := func() -> void: b.text = GameSettings.dev_button_text(entry[0], aid)
+		dp.visibility_changed.connect(refresh)
+		b.pressed.connect(func() -> void:
+			dev_action_requested.emit(aid)
+			refresh.call())
 		dv.add_child(b)
 	var back := _make_menu_btn("Back")
 	back.custom_minimum_size = Vector2(320, 32)
@@ -1115,6 +1192,12 @@ func _draw_crosshair() -> void:
 	_crosshair.draw_line(Vector2(0, -gap - len_l), Vector2(0, -gap), c, 1.5)
 	_crosshair.draw_line(Vector2(0, gap), Vector2(0, gap + len_l), c, 1.5)
 	_crosshair.draw_circle(Vector2.ZERO, 1.5, c)
+	# Heat of the machine gun: a ring that closes around the crosshair, red and blinking once it overheats
+	if _last_heat > 0.0 and _hero_ref != null:
+		var hot: bool = _hero_ref.repeater_overheated
+		var ring: Color = Color(1.0, 0.16, 0.10, 0.55 + 0.40 * sin(Time.get_ticks_msec() * 0.018)) if hot else Color(1.0, 0.80, 0.34, 0.85).lerp(Color(1.0, 0.30, 0.12, 0.95), _last_heat)
+		_crosshair.draw_arc(Vector2.ZERO, 21.0, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.28), 3.5, true)
+		_crosshair.draw_arc(Vector2.ZERO, 21.0, -PI / 2.0, -PI / 2.0 + TAU * _last_heat, 48, ring, 2.5, true)
 	if _hit_marker_timer > 0.0:
 		var hc := Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, clampf(_hit_marker_timer / 0.16, 0.0, 1.0))
 		_crosshair.draw_line(Vector2(-9, -9), Vector2(-4, -4), hc, 2.0)
@@ -1126,9 +1209,11 @@ func _draw_crosshair() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if _dialogue_box != null and _dialogue_box.is_open():
+	if _dialogue_box != null and _dialogue_box.is_open() and not _paused:
 		if event.is_action_pressed("interact") or event.is_action_pressed("jump") or event.is_action_pressed("ui_accept"):
 			_dialogue_box.advance()
+			if _hero_ref != null:
+				_hero_ref.jump_locked = true
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("pause_menu"):
 			_dialogue_box.close_dialogue()
@@ -1142,6 +1227,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pause_settings.visible = false
 			_dev_panel.visible = true
 			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F10 and not _paused:
+		dev_action_requested.emit("free_fly")
 		return
 	if event.is_action_pressed("helmet_wheel") and not event.is_echo() and not _paused and not _sheet_open:
 		if _hero_ref != null and _hero_ref.studio_open:
@@ -1195,6 +1283,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("pause_menu"):
 		if _sheet_open:
 			_set_sheet_open(false)
+		elif _paused and _journal.visible:
+			_close_journal()
 		elif _paused and _dev_panel != null and _dev_panel.visible:
 			_dev_panel.visible = false
 			_pause_panel.visible = true
@@ -1213,6 +1303,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_set_paused(not _paused)
 		get_viewport().set_input_as_handled()
+
+
+func _close_journal() -> void:
+	_journal.visible = false
+	_pause_panel.visible = true
+	_pause_resume_btn.grab_focus()
 
 
 func _set_sheet_tab(tab_idx: int) -> void:
@@ -1238,16 +1334,6 @@ func _on_heat_changed(pips: int, _decay: float) -> void:
 		_heat_lbl.text = "HEAT " + "■".repeat(pips) + "□".repeat(maxi(0, 5 - pips))
 
 
-func _on_bounty_updated(b: Dictionary) -> void:
-	if _bounty_lbl == null:
-		return
-	if b.is_empty():
-		_bounty_lbl.visible = false
-	else:
-		_bounty_lbl.visible = true
-		_bounty_lbl.text = "· %s (%d/%d)" % [str(b.get("title", "Bounty")), int(b.get("progress", 0)), int(b.get("target_count", 1))]
-
-
 func _on_missions_updated(active_missions: Array, _completed: PackedStringArray) -> void:
 	if _mission_lbl == null:
 		return
@@ -1259,7 +1345,9 @@ func _on_missions_updated(active_missions: Array, _completed: PackedStringArray)
 	for s_var in (m.get("steps", []) as Array):
 		var s: Dictionary = s_var
 		if int(s.get("progress", 0)) < int(s.get("target", 1)):
-			cur_txt = "%s (%d/%d)" % [str(m.get("title", "Mission")), int(s.get("progress", 0)), int(s.get("target", 1))]
+			cur_txt = "%s: %s" % [str(m.get("title", "Mission")), str(s.get("label", ""))]
+			if int(s.get("target", 1)) > 1:
+				cur_txt += " (%d/%d)" % [int(s.get("progress", 0)), int(s.get("target", 1))]
 			break
 	_mission_lbl.text = "◆ " + cur_txt
 	_mission_lbl.visible = true
@@ -1299,14 +1387,16 @@ func _refresh_character_sheet() -> void:
 		var row_d: Dictionary = _sheet_attr_rows[str(ak)]
 		if str(ak) == "for" and row_d.has("row"):
 			(row_d["row"] as Control).visible = has_force
+		(row_d["row"] as Control).tooltip_text = HeroStats.attr_help(str(ak), has_force)
 		(row_d["val"] as Label).text = str(st.get_attr(str(ak)))
 		(row_d["btn"] as Button).disabled = (st.unspent_points <= 0)
-	_sheet_derived_lbl.text = "HP %.0f · Stamina %.0f · Melee x%.2f · Crit %d%% · Speed x%.2f · Studio XP x%.2f · Eng Lvl %d · Force Rank %d (%s)" % [
+	_sheet_derived_lbl.text = "HP %.0f · Stamina %.0f · Power x%.2f · Crit %d%% · Speed x%.2f · Studio XP x%.2f · Eng Lvl %d" % [
 		float(d["max_hp"]), float(d["max_stamina"]), float(d["melee_mult"]),
 		int(round(float(d["crit_chance"]) * 100.0)), float(d["move_speed_mult"]),
 		float(d["studio_xp_mult"]), int(d["effective_eng_level"]),
-		st.force_rank, str(ForceTraining.get_rank_spec(st.force_rank)["title"])
 	]
+	if has_force:
+		_sheet_derived_lbl.text += " · Force Rank %d (%s)" % [st.force_rank, str(ForceTraining.get_rank_spec(st.force_rank)["title"])]
 	_sheet_res_lbl.text = "%d cr  ·  Durasteel: %d  ·  Circuits: %d  ·  Tibanna: %d  ·  Beskar: %d  ·  Kyber: %d" % [
 		st.credits,
 		int(st.resources.get("durasteel", 0)),
@@ -1418,7 +1508,9 @@ func _refresh_inventory_panel() -> void:
 			ilbl.add_theme_font_size_override("font_size", 11)
 			ilbl.add_theme_color_override("font_color", Color(0.45, 0.86, 0.98) if is_loaned_it else COL_INK_PRIMARY)
 			brow.add_child(ilbl)
-			if item.has("food"):
+			if str(item.get("food", "")) == "fodder":
+				pass  # for animals
+			elif item.has("food"):
 				var eat_btn := Button.new()
 				eat_btn.text = "Eat"
 				eat_btn.custom_minimum_size = Vector2(56, 24)
@@ -1443,7 +1535,7 @@ func _refresh_inventory_panel() -> void:
 					_hero_ref.equip_inventory_item_to_slot(iid, "weapon_2")
 					_refresh_inventory_panel())
 				brow.add_child(eq2_btn)
-			else:
+			elif not item.has("tool"):
 				var eq_btn := Button.new()
 				eq_btn.text = "Equip"
 				eq_btn.custom_minimum_size = Vector2(56, 24)
@@ -1468,14 +1560,14 @@ func _on_xp_changed(level: int, _xp: int, _xp_next: int, unspent: int) -> void:
 		_refresh_character_sheet()
 
 
-func _on_dialogue_requested(speaker: String, role: String, lines: PackedStringArray) -> void:
+func _on_dialogue_requested(speaker: String, role: String, lines: PackedStringArray, answers := PackedStringArray(), picked := Callable()) -> void:
 	if _dialogue_box == null:
 		return
 	if _interact_banner != null:
 		_interact_banner.visible = false
 	if _bottom_hud_row != null:
 		_bottom_hud_row.visible = false
-	_dialogue_box.open_dialogue(speaker, role, lines)
+	_dialogue_box.open_dialogue(speaker, role, lines, answers, picked)
 	if not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -1487,8 +1579,24 @@ func _on_resources_changed(_res: Dictionary, credits: int) -> void:
 		_refresh_character_sheet()
 
 
+# The game window lost focus: stop everything and show the Escape menu, also above an open shop or terminal.
+func is_wheel_open() -> bool:
+	return _wheel_open or _weapon_wheel_open
+
+
+func pause_for_focus_loss() -> void:
+	if _paused:
+		return
+	if _wheel_open:
+		_close_helmet_wheel(false)
+	if _weapon_wheel_open:
+		_close_weapon_wheel(false)
+	_set_paused(true)
+
+
 func _set_paused(p: bool) -> void:
 	_paused = p
+	layer = 50 if p else 5
 	_pause_backdrop.visible = p
 	if _pause_dev_btn != null:
 		_pause_dev_btn.visible = (GameSettings != null and GameSettings.dev_mode)
@@ -1504,7 +1612,7 @@ func _set_paused(p: bool) -> void:
 	if not DisplayServer.get_name().begins_with("headless"):
 		if p:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		else:
+		elif not is_dialogue_open() and not (_hero_ref != null and _hero_ref.studio_open):
 			GameSettings.capture_mouse_if_focused()
 
 
@@ -1669,7 +1777,7 @@ func set_chip_enabled(chip_id: String, enabled: bool) -> void:
 
 func _update_chip_overlay_visibility() -> void:
 	if _chip_overlay != null:
-		_chip_overlay.visible = _surface_wp_active or is_chip_active("threat_tracker") or is_chip_active("thermal_xray") or _pulse_reveal_timer > 0.0
+		_chip_overlay.visible = _mission_wp_active or _surface_wp_active or not _wrecks.is_empty() or is_chip_active("threat_tracker") or is_chip_active("thermal_xray") or _pulse_reveal_timer > 0.0
 
 
 func _refresh_chip_visibility() -> void:
@@ -1865,33 +1973,54 @@ func _draw_tracker_marker(sp: Vector2, col: Color, tag: String, shape_kind: Stri
 		_chip_overlay.draw_string(font, sp + Vector2(r + 5.0, 4.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 
 
+# Moves a marker (with its label above it) out from under HUD panels: up from the bottom ones, down from the top ones.
+# Panels nearest to the screen edge come first.
+static func clear_of_panels(p: Vector2, label_w: float, panels: Array[Rect2], screen: Vector2) -> Vector2:
+	for panel in panels:
+		var left: float = clampf(p.x - label_w * 0.5, 8.0, maxf(8.0, screen.x - label_w - 8.0))
+		if panel.intersects(Rect2(left - 4.0, p.y - 28.0, label_w + 8.0, 40.0)):
+			p.y = panel.end.y + 34.0 if panel.get_center().y < screen.y * 0.5 else panel.position.y - 16.0
+	return p
+
+
+func _draw_waypoint(cam: Camera3D, font: Font, vsz: Vector2, pos: Vector3, label: String, col: Color) -> void:
+	var proj_w: Dictionary = FlightHUD.project_waypoint_to_edge(cam, pos, vsz, 38.0, 44.0, 88.0)
+	var eye_ref: Vector3 = _hero_ref.get_eye_position() if _hero_ref != null else cam.global_position
+	var wtxt: String = "%s · %.0fm" % [label, eye_ref.distance_to(pos)]
+	var wsz: Vector2 = font.get_string_size(wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11) if font != null else Vector2.ZERO
+	var panels: Array[Rect2] = []
+	for blocker in _waypoint_blockers:
+		if blocker.is_visible_in_tree():
+			panels.append(blocker.get_global_rect())
+	var spw: Vector2 = clear_of_panels(proj_w["pos"], wsz.x, panels, vsz)
+	if bool(proj_w["on_screen"]):
+		_chip_overlay.draw_circle(spw, 9.0, Color(col, 0.22))
+		_chip_overlay.draw_polyline(PackedVector2Array([
+			spw + Vector2(0, -10), spw + Vector2(10, 0), spw + Vector2(0, 10), spw + Vector2(-10, 0), spw + Vector2(0, -10)
+		]), col, 2.0)
+	else:
+		var nd: Vector2 = (proj_w["dir"] as Vector2).normalized()
+		var np := Vector2(-nd.y, nd.x)
+		_chip_overlay.draw_colored_polygon(PackedVector2Array([spw + nd * 10.0, spw - nd * 6.0 + np * 7.0, spw - nd * 6.0 - np * 7.0]), col)
+	if font != null:
+		var lx: float = clampf(spw.x - wsz.x * 0.5, 8.0, maxf(8.0, vsz.x - wsz.x - 8.0))
+		var ly: float = clampf(spw.y - 16.0 if spw.y > 42.0 else spw.y + 22.0, 18.0, maxf(18.0, vsz.y - 12.0))
+		_chip_overlay.draw_rect(Rect2(lx - 4.0, ly - 11.0, wsz.x + 8.0, 15.0), Color(0.06, 0.05, 0.04, 0.84), true)
+		_chip_overlay.draw_string(font, Vector2(lx, ly), wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, col)
+
+
 func _draw_chip_overlay() -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return
 	var font: Font = ThemeDB.fallback_font
 	var vsz: Vector2 = _chip_overlay.size
+	if _mission_wp_active:
+		_draw_waypoint(cam, font, vsz, _mission_wp_pos, "Mission", COL_MISSION)
+	for w: Dictionary in _wrecks:
+		_draw_waypoint(cam, font, vsz, w["pos"] + Vector3.UP * 3.0, w["label"], ShipWrecks.COL)
 	if _surface_wp_active:
-		var proj_w: Dictionary = FlightHUD.project_waypoint_to_edge(cam, _surface_wp_pos, vsz, 38.0, 44.0, 88.0)
-		var spw: Vector2 = proj_w["pos"]
-		if bool(proj_w["on_screen"]):
-			_chip_overlay.draw_circle(spw, 9.0, Color(0.88, 0.61, 0.24, 0.22))
-			_chip_overlay.draw_polyline(PackedVector2Array([
-				spw + Vector2(0, -10), spw + Vector2(10, 0), spw + Vector2(0, 10), spw + Vector2(-10, 0), spw + Vector2(0, -10)
-			]), COL_ACCENT, 2.0)
-		else:
-			var nd: Vector2 = (proj_w["dir"] as Vector2).normalized()
-			var np := Vector2(-nd.y, nd.x)
-			_chip_overlay.draw_colored_polygon(PackedVector2Array([spw + nd * 10.0, spw - nd * 6.0 + np * 7.0, spw - nd * 6.0 - np * 7.0]), COL_ACCENT)
-		if font != null:
-			var eye_ref: Vector3 = _hero_ref.get_eye_position() if _hero_ref != null else cam.global_position
-			var dm: float = eye_ref.distance_to(_surface_wp_pos)
-			var wtxt: String = "%s · %.0fm" % [_surface_wp_label, dm]
-			var wsz: Vector2 = font.get_string_size(wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11)
-			var lx: float = clampf(spw.x - wsz.x * 0.5, 8.0, maxf(8.0, vsz.x - wsz.x - 8.0))
-			var ly: float = clampf(spw.y - 16.0 if spw.y > 42.0 else spw.y + 22.0, 18.0, maxf(18.0, vsz.y - 12.0))
-			_chip_overlay.draw_rect(Rect2(lx - 4.0, ly - 11.0, wsz.x + 8.0, 15.0), Color(0.06, 0.05, 0.04, 0.84), true)
-			_chip_overlay.draw_string(font, Vector2(lx, ly), wtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COL_ACCENT)
+		_draw_waypoint(cam, font, vsz, _surface_wp_pos, _surface_wp_label, COL_ACCENT)
 
 	var has_xray: bool = is_chip_active("thermal_xray") or _pulse_reveal_timer > 0.0
 	var has_optical: bool = is_chip_active("threat_tracker")
@@ -2030,7 +2159,7 @@ func _draw_radar() -> void:
 	# Show co-op teammates (cyan dots) & waypoint pin (amber diamond) on helmet minimap!
 	for tn in get_tree().get_nodes_in_group("remote_heroes"):
 		var rh := tn as Node3D
-		if rh == null:
+		if rh == null or not rh.visible:
 			continue
 		var rel_t: Vector3 = rh.global_position - hpos
 		var pt := Vector2(rel_t.x * rot_c - rel_t.z * rot_s, rel_t.x * rot_s + rel_t.z * rot_c) / max_range * rad
@@ -2038,6 +2167,10 @@ func _draw_radar() -> void:
 			pt = pt.normalized() * (rad - 5.0)
 		_radar.draw_circle(ctr + pt, 3.8, Color(0.24, 0.90, 0.96, 0.95))
 
+	if _mission_wp_active:
+		var rel_m: Vector3 = _mission_wp_pos - hpos
+		var pm := (Vector2(rel_m.x * rot_c - rel_m.z * rot_s, rel_m.x * rot_s + rel_m.z * rot_c) / max_range * rad).limit_length(rad - 5.0)
+		_radar.draw_colored_polygon(PackedVector2Array([ctr + pm + Vector2(0, -6), ctr + pm + Vector2(6, 0), ctr + pm + Vector2(0, 6), ctr + pm + Vector2(-6, 0)]), COL_MISSION)
 	if _surface_wp_active:
 		var rel_w: Vector3 = _surface_wp_pos - hpos
 		var pw := Vector2(rel_w.x * rot_c - rel_w.z * rot_s, rel_w.x * rot_s + rel_w.z * rot_c) / max_range * rad
@@ -2060,6 +2193,21 @@ func _show_requirement_met(label: String) -> void:
 	_requirement_tween.tween_interval(4.0)
 	_requirement_tween.tween_property(_requirement_label, "modulate:a", 0.0, 0.5)
 	_requirement_tween.tween_callback(_requirement_label.hide)
+
+
+# Keeps toasts below the mission objective panel; 0 puts them back at the top
+func set_messages_below(y: float) -> void:
+	_toast_label.offset_top = maxf(68.0, y)
+	_requirement_label.offset_top = _toast_label.offset_top + 38.0
+
+
+# A window the radio must not be drawn over
+func is_level_up_open() -> bool:
+	return _level_up_banner != null and _level_up_banner.visible
+
+
+func is_dialogue_open() -> bool:
+	return _dialogue_box != null and _dialogue_box.is_open()
 
 
 func _show_toast(text: String) -> void:
@@ -2144,6 +2292,9 @@ func _process(delta: float) -> void:
 	var ridden: HoverVehicle = (_hero_ref.get_parent() as HoverVehicle) if is_instance_valid(_hero_ref) else null
 	if _vehicle_boost_row.visible != (ridden != null):
 		_vehicle_boost_row.visible = ridden != null
+		_vehicle_jump_lbl.text = "JUMP %s" % InputPromptHelper.bracket(&"jump", "Space")
+	if ridden != null:
+		_vehicle_jump_lbl.modulate.a = 1.0 if ridden.can_jump() else 0.3
 	if ridden != null and absf(_vehicle_boost_bar.value - ridden.boost_fuel) > 0.05:
 		_vehicle_boost_bar.value = ridden.boost_fuel
 	# Contextual jetpack fuel gauge: fade in only when below 99%
@@ -2163,6 +2314,10 @@ func _process(delta: float) -> void:
 			_toast_label.modulate.a = clampf(_toast_timer / 0.4, 0.0, 1.0)
 		if _toast_timer <= 0.0:
 			_toast_label.visible = false
+	var heat: float = _hero_ref.repeater_heat if _hero_ref != null and not _hero_ref.repeater.is_empty() else 0.0
+	if heat != _last_heat:
+		_last_heat = heat
+		_crosshair_dirty = true
 	if _crosshair_dirty and _crosshair != null:
 		_crosshair_dirty = false
 		_crosshair.queue_redraw()

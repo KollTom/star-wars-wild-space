@@ -93,7 +93,7 @@ static func is_locked(hero_id: String, now_ts: float = -1.0, self_pid: int = -1,
 
 static func acquire(hero_id: String, now_ts: float = -1.0, self_pid: int = -1, dir_path: String = LOCK_DIR) -> Dictionary:
 	if hero_id.strip_edges() == "":
-		return {"ok": false, "error": "Invalid hero ID", "pid": -1, "path": ""}
+		return {"ok": false, "error": "This hero could not be loaded. Pick the hero again.", "pid": -1, "path": ""}
 	_ensure_dir(dir_path)
 	var path: String = lock_path(hero_id, dir_path)
 	var now: float = _now(now_ts)
@@ -102,7 +102,7 @@ static func acquire(hero_id: String, now_ts: float = -1.0, self_pid: int = -1, d
 	if bool(state["locked"]):
 		return {
 			"ok": false,
-			"error": "This hero is already active in another game window (PID %d)." % int(state["pid"]),
+			"error": "This hero is already active in another game window. Close that window first, or pick another hero.",
 			"pid": int(state["pid"]),
 			"path": path,
 		}
@@ -110,7 +110,7 @@ static func acquire(hero_id: String, now_ts: float = -1.0, self_pid: int = -1, d
 	if not wrote:
 		return {
 			"ok": false,
-			"error": "Could not write session lock file.",
+			"error": "The game could not save to your disk. Check that there is free space, then try again.",
 			"pid": cur_pid,
 			"path": path,
 		}

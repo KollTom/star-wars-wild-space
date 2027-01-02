@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c5qcw2bj6eynd"
-path="res://.godot/imported/fabrication_workbench_durasteel_panel_albedo.webp-8917e6d309850116fa71f85af028b849.ctex"
+path.s3tc="res://.godot/imported/fabrication_workbench_durasteel_panel_albedo.webp-8917e6d309850116fa71f85af028b849.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "09b222f1488b82bc95e3392c31f6163f"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/worlds/mos_vespera/fabrication_workbench_durasteel_panel_albedo.webp"
-dest_files=["res://.godot/imported/fabrication_workbench_durasteel_panel_albedo.webp-8917e6d309850116fa71f85af028b849.ctex"]
+dest_files=["res://.godot/imported/fabrication_workbench_durasteel_panel_albedo.webp-8917e6d309850116fa71f85af028b849.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

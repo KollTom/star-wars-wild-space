@@ -40,8 +40,12 @@ var _action_btn: Button
 var _abandon_btn: Button
 var _close_btn: Button
 var _empty_lbl: Label
-var _reward_popup: PanelContainer
-var _reward_popup_lbl: Label
+var _restart_step_btn: Button
+var _restart_btn: Button
+var _sure: bool = false
+var _team_row: HBoxContainer  # co-op only
+var _team_lbl: Label
+var _team_btn: Button
 
 
 func _ready() -> void:
@@ -79,7 +83,7 @@ func _build_ui() -> void:
 	title_v.add_child(ttl)
 
 	var sub := Label.new()
-	sub.text = "Tiered Story Campaign & Rotating Squad-Scaled Operations · Synced across Co-op"
+	sub.text = "Story missions and changing side jobs, alone or with friends"
 	sub.add_theme_font_size_override("font_size", 11)
 	sub.add_theme_color_override("font_color", FrontierTheme.COL_INK_MUTED)
 	title_v.add_child(sub)
@@ -284,15 +288,43 @@ func _build_ui() -> void:
 	_dossier_lock_lbl.add_theme_color_override("font_color", Color(0.58, 0.16, 0.12, 1.0))
 	d_inner.add_child(_dossier_lock_lbl)
 
+	_team_row = HBoxContainer.new()
+	_team_row.add_theme_constant_override("separation", 10)
+	dv.add_child(_team_row)
+	_team_lbl = Label.new()
+	_team_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_team_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_team_lbl.add_theme_font_override("font", book_font)
+	_team_lbl.add_theme_font_size_override("font_size", 12)
+	_team_lbl.add_theme_color_override("font_color", INK_ACCENT)
+	_team_row.add_child(_team_lbl)
+	_team_btn = Button.new()
+	_team_btn.text = "Set as team mission"
+	FrontierTheme.apply_button(_team_btn, false, 12, 6)
+	_team_btn.pressed.connect(func() -> void:
+		if _mission_mgr.team.choose(_selected_item):
+			_refresh_list())
+	_team_row.add_child(_team_btn)
+
 	# Bottom action bar inside dossier
 	var act_row := HBoxContainer.new()
 	act_row.alignment = BoxContainer.ALIGNMENT_END
 	act_row.add_theme_constant_override("separation", 10)
 	dv.add_child(act_row)
 
+	_restart_step_btn = Button.new()
+	_restart_step_btn.text = "Restart step"
+	FrontierTheme.apply_button(_restart_step_btn, false, 12, 6)
+	_restart_step_btn.pressed.connect(_on_restart_pressed.bind(false))
+	act_row.add_child(_restart_step_btn)
+	_restart_btn = Button.new()
+	_restart_btn.text = "Restart mission"
+	FrontierTheme.apply_button(_restart_btn, false, 12, 6)
+	_restart_btn.pressed.connect(_on_restart_pressed.bind(true))
+	act_row.add_child(_restart_btn)
 	_abandon_btn = Button.new()
 	_abandon_btn.name = "AbandonMissionButton"
-	_abandon_btn.text = "Abandon Op"
+	_abandon_btn.text = "Cancel mission"
 	_abandon_btn.custom_minimum_size = Vector2(126, 34)
 	_abandon_btn.visible = false
 	FrontierTheme.apply_button(_abandon_btn, false, 12, 6)
@@ -306,32 +338,6 @@ func _build_ui() -> void:
 	FrontierTheme.apply_button(_action_btn, true, 14, 6)
 	_action_btn.pressed.connect(_on_action_pressed)
 	act_row.add_child(_action_btn)
-
-	# Reward celebration card overlay shown after clicking Collect Reward
-	_reward_popup = PanelContainer.new()
-	_reward_popup.name = "MissionRewardCard"
-	_reward_popup.visible = false
-	_reward_popup.add_theme_stylebox_override("panel", FrontierTheme.panel_style(true, 18, 14, Color(0.08, 0.10, 0.13, 0.96)))
-	d_inner.add_child(_reward_popup)
-	var rv := VBoxContainer.new()
-	rv.add_theme_constant_override("separation", 6)
-	_reward_popup.add_child(rv)
-	var r_ttl := Label.new()
-	r_ttl.text = "REWARDS UNLOCKED"
-	r_ttl.add_theme_font_override("font", title_font)
-	r_ttl.add_theme_font_size_override("font_size", 14)
-	r_ttl.add_theme_color_override("font_color", FrontierTheme.COL_BRASS_BRIGHT)
-	rv.add_child(r_ttl)
-	_reward_popup_lbl = Label.new()
-	_reward_popup_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_reward_popup_lbl.add_theme_font_size_override("font_size", 12)
-	_reward_popup_lbl.add_theme_color_override("font_color", FrontierTheme.COL_INK)
-	rv.add_child(_reward_popup_lbl)
-	var r_ok := Button.new()
-	r_ok.text = "Awesome!"
-	FrontierTheme.apply_button(r_ok, true, 12, 4)
-	r_ok.pressed.connect(func() -> void: _reward_popup.visible = false)
-	rv.add_child(r_ok)
 
 
 func _get_hero_stats() -> HeroStats:
@@ -347,6 +353,8 @@ func open_table(hero: Node, mgr: MissionManager, squad_size: int = 1) -> void:
 	_mission_mgr = mgr if mgr != null else MissionManager.new()
 	_squad_size = maxi(1, squad_size)
 	_selected_item = {}
+	if _mission_mgr.team != null and not _mission_mgr.team.changed.is_connected(_render_team):
+		_mission_mgr.team.changed.connect(_render_team)
 	var initial_tab: String = "story"
 	var st: HeroStats = _get_hero_stats()
 	if st != null:
@@ -357,10 +365,10 @@ func open_table(hero: Node, mgr: MissionManager, squad_size: int = 1) -> void:
 			var am: Dictionary = am_var
 			var tr: String = str(am.get("track", "A"))
 			if bool(am.get("ready_to_claim", false)):
-				initial_tab = "active" if tr == "B" else "story"
+				initial_tab = "active" if tr != "A" else "story"
 				found_ready = true
 				break
-			elif tr == "B":
+			elif tr != "A":
 				found_active_track_b = true
 			else:
 				found_active_track_a = true
@@ -378,6 +386,13 @@ func set_tab(mode: String) -> void:
 	FrontierTheme.apply_button(_tab_ops_btn, mode == "ops", 10, 6)
 	FrontierTheme.apply_button(_tab_active_btn, mode == "active", 10, 6)
 	_refresh_list()
+
+
+func _on_row_pressed(idx: int) -> void:
+	select_index(idx)
+	if str(_selected_item.get("status", "")) in ["active", "ready"] and MissionManager.track(_get_hero_stats(), str(_selected_item["mission_id"])):
+		_hero_ref.call("commit_hero_progress")
+		_refresh_list()
 
 
 func _refresh_list() -> void:
@@ -430,7 +445,7 @@ func _refresh_list() -> void:
 			var st_i: String = str(_displayed_items[i].get("status", "available"))
 			if st_i == "ready" and first_ready == -1:
 				first_ready = i
-			elif st_i == "active" and first_active == -1:
+			elif st_i == "active" and (first_active == -1 or str(_displayed_items[i]["mission_id"]) == MissionManager.tracked_id(st)):
 				first_active = i
 			elif st_i == "completed":
 				last_completed = i
@@ -462,6 +477,10 @@ func _refresh_list() -> void:
 			"completed": badge = "DONE"
 			"locked": badge = "LOCKED"
 			_: badge = "OPEN"
+		if status == "active" and str(item["mission_id"]) == MissionManager.tracked_id(st):
+			badge = "◆ TRACKED"
+		if status == "active" and _mission_mgr.team != null and str(item["mission_id"]) == _mission_mgr.team.id():
+			badge = "◆ TEAM" if badge.begins_with("◆") else "TEAM"
 		var tier_txt: String = "T%d" % int(item.get("tier", 0)) if str(item.get("track", "A")) == "A" else "OP"
 		var btn := Button.new()
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -469,11 +488,15 @@ func _refresh_list() -> void:
 		btn.custom_minimum_size = Vector2(0, 44)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.text = "[%s · %s] %s" % [tier_txt, badge, str(item.get("title", "Mission"))]
+		if item.has("bounty"):
+			btn.text = "[%s] %s" % [badge, item["title"]]
 		var idx_cap: int = i
-		btn.pressed.connect(func() -> void: select_index(idx_cap))
+		btn.pressed.connect(func() -> void: _on_row_pressed(idx_cap))
+		if status == "active":
+			btn.tooltip_text = "Click to track this mission"
 		FrontierTheme.apply_button(btn, i == found_idx, 10, 6)
 		var is_sel_btn: bool = (i == found_idx)
-		if status == "completed" or status == "ready" or status == "active":
+		if status != "locked":
 			var bg_col := Color(0.28, 0.22, 0.07, 0.94)
 			var brd_col := Color(0.90, 0.72, 0.22)
 			var fnt_col := Color(0.98, 0.84, 0.30)
@@ -485,6 +508,10 @@ func _refresh_list() -> void:
 				bg_col = Color(0.08, 0.16, 0.32, 0.94)
 				brd_col = Color(0.24, 0.54, 0.96)
 				fnt_col = Color(0.56, 0.78, 1.0)
+			elif status == "available":  # gold is for finished missions, the selected one gets a bright frame
+				bg_col = Color(0.10, 0.13, 0.19, 0.94)
+				brd_col = FrontierTheme.COL_INK if is_sel_btn else Color(0.34, 0.40, 0.50)
+				fnt_col = FrontierTheme.COL_INK
 			btn.add_theme_color_override("font_color", fnt_col)
 			btn.add_theme_color_override("font_hover_color", fnt_col.lightened(0.15))
 			btn.add_theme_color_override("font_pressed_color", fnt_col.lightened(0.20))
@@ -513,6 +540,7 @@ func _refresh_list() -> void:
 
 
 func select_index(idx: int) -> void:
+	_sure = false
 	if idx < 0 or idx >= _displayed_items.size():
 		_selected_item = {}
 	else:
@@ -525,6 +553,7 @@ func _render_dossier() -> void:
 	_empty_lbl.visible = not has_sel
 	_dossier_img.get_parent().visible = has_sel
 	_dossier_title.visible = has_sel
+	_render_team()
 	_dossier_meta.visible = has_sel
 	_dossier_brief.visible = has_sel
 	_dossier_steps_box.visible = has_sel
@@ -532,6 +561,8 @@ func _render_dossier() -> void:
 	_dossier_lock_lbl.visible = false
 	_action_btn.disabled = not has_sel
 	_abandon_btn.visible = false
+	_restart_step_btn.visible = false
+	_restart_btn.visible = false
 	if not has_sel:
 		_action_btn.text = "Accept Mission"
 		return
@@ -543,7 +574,7 @@ func _render_dossier() -> void:
 		_dossier_img.texture = null
 
 	_dossier_title.text = str(_selected_item.get("title", "Mission"))
-	var tr_lbl: String = "Story Campaign · Tier %d" % int(_selected_item.get("tier", 0)) if str(_selected_item.get("track", "A")) == "A" else "Frontier Operation"
+	var tr_lbl: String = "Story Campaign · Tier %d" % int(_selected_item.get("tier", 0)) if str(_selected_item.get("track", "A")) == "A" else ("Bounty Guild" if _selected_item.has("bounty") else "Frontier Operation")
 	var sq_txt: String = ""
 	if str(_selected_item.get("track", "A")) == "B":
 		sq_txt = "  ·  Squad Scale x%.2f" % float(_selected_item.get("squad_mult", 1.0))
@@ -577,7 +608,7 @@ func _render_dossier() -> void:
 	var eff_rew: Dictionary = _selected_item.get("rewards", {})
 	if st_rew != null and not st_rew.has_force_access() and _selected_item.has("non_force_rewards"):
 		eff_rew = _selected_item.get("non_force_rewards", {})
-	_dossier_rewards_lbl.text = "REWARDS:  " + _format_rewards(eff_rew)
+	_dossier_rewards_lbl.text = "REWARDS:  " + format_rewards(eff_rew)
 
 	var status: String = str(_selected_item.get("status", "available"))
 	match status:
@@ -588,10 +619,14 @@ func _render_dossier() -> void:
 			_action_btn.text = "Collect Reward"
 			_action_btn.disabled = false
 		"active":
-			_action_btn.text = "In Progress"
+			_action_btn.text = "Tracked" if str(_selected_item["mission_id"]) == MissionManager.tracked_id(_get_hero_stats()) else "In Progress"
 			_action_btn.disabled = true
-			if str(_selected_item.get("track", "A")) == "B":
-				_abandon_btn.visible = true
+			_abandon_btn.visible = true
+			_abandon_btn.disabled = not MissionManager.can_cancel(_selected_item)
+			_abandon_btn.tooltip_text = "Something is already done in this mission. Restart it first, then you can cancel it." if _abandon_btn.disabled else ""
+			_restart_step_btn.visible = true
+			_restart_btn.visible = true
+			_restart_btn.text = "Really restart?" if _sure else "Restart mission"
 		"completed":
 			_action_btn.text = "Completed"
 			_action_btn.disabled = true
@@ -602,7 +637,22 @@ func _render_dossier() -> void:
 			_dossier_lock_lbl.visible = true
 
 
-func _format_rewards(rew: Dictionary) -> String:
+func _render_team() -> void:
+	var team: TeamMission = _mission_mgr.team
+	_team_row.visible = team != null and HolonetNet.current_room_peers.size() > 0 and not _selected_item.is_empty()
+	if not _team_row.visible:
+		return
+	var mine: bool = str(_selected_item["mission_id"]) == team.id()
+	var why: String = team.why_not(_selected_item)
+	_team_btn.visible = why == ""
+	_team_lbl.text = why
+	if mine:
+		_team_lbl.text = "Team mission. Still to do for: %s" % ", ".join(team.waiting_for())
+	elif why == "":
+		_team_lbl.text = "Everyone can do this one." if team.id() == "" else "Now: %s. Everyone keeps their progress in it when you change." % team.mission["title"]
+
+
+static func format_rewards(rew: Dictionary) -> String:
 	var parts := PackedStringArray()
 	var cr: int = int(rew.get("credits", 0))
 	var xp: int = int(rew.get("xp", 0))
@@ -615,11 +665,11 @@ func _format_rewards(rew: Dictionary) -> String:
 		for k in (res as Dictionary).keys():
 			parts.append("%d %s" % [int(res[k]), str(k).capitalize()])
 	for sch in (rew.get("schematics", []) as Array):
-		parts.append("Schematic: %s" % str(sch))
+		parts.append("Schematic: %s" % str(sch).capitalize())
 	for veh in (rew.get("vehicles", []) as Array):
-		parts.append("Speeder: %s" % str(veh))
+		parts.append("Speeder: %s" % str(VehicleCatalog.get_spec(str(veh))["name"]))
 	for sh in (rew.get("ships", []) as Array):
-		parts.append("Starship: %s" % str(sh))
+		parts.append("Starship: %s" % str(ShipCatalog.get_spec(str(sh))["name"]))
 	return "  ·  ".join(parts) if not parts.is_empty() else "Field XP & standing"
 
 
@@ -629,15 +679,7 @@ func _on_action_pressed() -> void:
 		return
 	var mid: String = str(_selected_item.get("mission_id", ""))
 	if str(_selected_item.get("status", "")) == "ready":
-		var cres: Dictionary = _mission_mgr.claim_mission_reward(st, mid, _hero_ref, true)
-		if bool(cres.get("ok", false)):
-			var crew: Dictionary = cres.get("rewards", {})
-			if _reward_popup != null and _reward_popup_lbl != null:
-				if bool(cres.get("coop_helper", false)):
-					_reward_popup_lbl.text = "Mission assisted! You previously claimed this Story reward."
-				else:
-					_reward_popup_lbl.text = _format_rewards(crew)
-				_reward_popup.visible = true
+		if bool(_mission_mgr.claim_mission_reward(st, mid, _hero_ref).get("ok", false)):
 			_refresh_list()
 		return
 	var arg: Variant = mid if str(_selected_item.get("track", "A")) == "A" else _selected_item
@@ -652,12 +694,16 @@ func _on_action_pressed() -> void:
 
 
 func _on_abandon_pressed() -> void:
-	var st: HeroStats = _get_hero_stats()
-	if st == null or _selected_item.is_empty() or _mission_mgr == null:
-		return
 	var mid: String = str(_selected_item.get("mission_id", ""))
-	if _mission_mgr.abandon_mission(st, mid):
-		if _hero_ref != null and _hero_ref.has_method("commit_hero_progress"):
-			_hero_ref.call("commit_hero_progress")
+	if (get_tree().get_first_node_in_group("mission_director") as MissionDirector).cancel(mid):
 		mission_abandoned.emit(mid)
 		_refresh_list()
+
+
+func _on_restart_pressed(whole: bool) -> void:
+	if whole and not _sure:
+		_sure = true
+		_restart_btn.text = "Really restart?"
+		return
+	(get_tree().get_first_node_in_group("mission_director") as MissionDirector).restart(str(_selected_item.get("mission_id", "")), whole)
+	_refresh_list()

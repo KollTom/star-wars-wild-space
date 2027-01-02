@@ -233,7 +233,7 @@ func open_terminal(current_ship_id: String, capital_moored_name: String = "", te
 			_header_sub_lbl.text = "Deploy capital warships directly onto the East Drydock apron — walk aboard up the ramp"
 		elif _terminal_mode == "hangar":
 			_h_title_lbl.text = "Hangar Bay Launcher"
-			_header_sub_lbl.text = "Spawn & launch small starfighters directly inside this capital ship's open hangar bay"
+			_header_sub_lbl.text = "Pick a small starfighter to launch from this ship's hangar bay"
 		else:
 			_h_title_lbl.text = "Mos Vespera Shipyard"
 			_header_sub_lbl.text = "Stage fighters & freighters on Pad 1 · Capital ships launch from East Drydock"
@@ -406,19 +406,20 @@ func _select_ship(sid: String) -> void:
 
 	var is_owned: bool = _is_ship_owned(sid)
 	if not is_owned:
-		_deploy_note_lbl.text = "Earned via high-tier boarding missions — not sold for credits." if is_cap else "Purchase at the Shipyard & Speeder Broker or earn via missions."
+		_deploy_note_lbl.text = "Buy it at the Shipyard & Speeder Broker." if BountyVendorUI.SHOP_SHIPS.has(sid) else "Not for sale. Earn it in the mission \"%s\"." % MissionCatalog.mission_giving("ships", sid)
 		_deploy_btn.text = "Not Owned"
 		_deploy_btn.disabled = true
 	else:
 		if is_cap:
 			_deploy_note_lbl.text = "Deploys directly onto the Badlands Capital Drydock apron. Walk aboard up the rear Boarding Ramp"
 		elif _terminal_mode == "hangar":
-			_deploy_note_lbl.text = "Spawns right inside this capital ship's open Hangar Bay — fly out or land back anytime"
+			_deploy_note_lbl.text = "Waits for you in this ship's hangar bay. Fly out or land back anytime"
 		else:
 			_deploy_note_lbl.text = "Stages directly on Mos Vespera Pad 1"
 
 		if sid == _current_ship_id:
-			_deploy_btn.text = "Recall to pad" if not is_cap else "Active capital ship"
+			_deploy_btn.text = "Repair and recall"
+			_deploy_note_lbl.text += ", with a repaired hull"
 			_deploy_btn.disabled = false
 		else:
 			_deploy_btn.text = "Deploy capital ship" if is_cap else "Deploy to pad"

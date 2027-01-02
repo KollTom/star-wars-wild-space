@@ -234,6 +234,11 @@
       "license": "CC0-1.0",
       "type": "glb_model"
     },
+    "assets/models/characters/hands_first_person.glb": {
+      "source": "blender_5.3_mcp_procedural",
+      "license": "CC0-1.0",
+      "type": "glb_model"
+    },
     "assets/models/weapons/lightsaber_hilt.glb": {
       "source": "blender_5.3_mcp_procedural",
       "license": "CC0-1.0",

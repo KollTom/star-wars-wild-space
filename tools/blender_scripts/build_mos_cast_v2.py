@@ -120,7 +120,7 @@ def apply_npc_pose(arm_obj, spec):
     ahl.solve_two_bone_ik_clean(arm_obj, "UpperArm.L", "Forearm.L", hl, pl, is_leg=False)
 
 
-def key_npc_action(arm_obj, name, keys):
+def key_npc_action(arm_obj, name, keys, pose=apply_npc_pose):
     act = bpy.data.actions.new(name=name)
     act.use_fake_user = True
     if not arm_obj.animation_data:
@@ -129,7 +129,7 @@ def key_npc_action(arm_obj, name, keys):
     prev_q = {}
     for frame, spec in keys:
         bpy.context.scene.frame_set(frame)
-        apply_npc_pose(arm_obj, spec)
+        pose(arm_obj, spec)
         for pb in arm_obj.pose.bones:
             q = pb.rotation_quaternion.copy()
             if pb.name in prev_q and prev_q[pb.name].dot(q) < 0.0:

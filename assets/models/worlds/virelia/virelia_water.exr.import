@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://ckdiykn8vwnk0"
+path="res://.godot/imported/virelia_water.exr-9c78e4989879615249efbe00dec693ad.image"
+
+[deps]
+
+source_file="res://assets/models/worlds/virelia/virelia_water.exr"
+dest_files=["res://.godot/imported/virelia_water.exr-9c78e4989879615249efbe00dec693ad.image"]
+
+[params]
+

@@ -235,7 +235,7 @@ func _select_vehicle(vid: String) -> void:
 	var owned_v: bool = _is_vehicle_owned(vid)
 	if _note_lbl != null:
 		_note_lbl.visible = not owned_v
-		_note_lbl.text = "Purchase at the Shipyard & Speeder Broker or earn via missions."
+		_note_lbl.text = "Buy it at the Shipyard & Speeder Broker." if BountyVendorUI.SHOP_VEHICLES.has(vid) else "Not for sale. Earn it in the mission \"%s\"." % MissionCatalog.mission_giving("vehicles", vid)
 	_deploy_btn.disabled = not owned_v
 	if not owned_v:
 		_deploy_btn.text = "Not Owned"

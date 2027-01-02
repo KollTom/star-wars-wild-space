@@ -2,7 +2,7 @@ class_name HoverVehicle
 extends CharacterBody3D
 
 # Hovering repulsor land vehicle (74-Z Speeder Bike, X-34 Landspeeder, Armored Skiff).
-# Uses 4-corner raycast spring-damper hover physics (follows dunes, short repulsor hop ONLY — never flies to orbit!).
+# Uses 4-corner raycast spring-damper hover physics (follows dunes, a short jump with a cooldown, never flies).
 # Features live 3D upgrade hardpoints and explosive/fiery/lethal crash physics via VehicleCrashFX.
 
 signal vehicle_destroyed(pilot_killed: bool)
@@ -10,19 +10,27 @@ signal pilot_impact_damage(amount: float, lethal: bool)
 
 # The mouse only looks around; the camera eases back behind the speeder after this long without mouse input.
 const LOOK_YAW_MAX: float = 2.4
+const COCKPIT_FOV: float = 80.0
 const LOOK_RECENTER_DELAY: float = 1.4
+# How high a speeder jumps is in the VehicleCatalog, how far depends on its speed.
+const JUMP_GRAVITY: float = 26.0
+const JUMP_COOLDOWN: float = 3.0
+const JUMP_MIN_SPEED: float = 4.0  # no hopping on the spot
 
 var vehicle_spec: Dictionary = {}
 var vehicle_id: String = "speeder_74z"
 var hull: float = 110.0
 var max_hull: float = 110.0
 var boost_fuel: float = 100.0
+var boost_key := BoostKey.new()
 var pilot_active: bool = false
 var is_cockpit_cam: bool = true
 var controls_locked: bool = false
 var is_destroyed: bool = false
 var current_clearance: float = 1.15
 var grounded: bool = true
+var jumping: bool = false  # until it hovers over ground again
+var jump_cooldown: float = 0.0
 var upgrade_speed_mult: float = 1.0
 var upgrade_damage_mult: float = 1.0
 var has_weapon: bool = false
@@ -43,11 +51,13 @@ var _bank_rad: float = 0.0
 var _cam_shake: float = 0.0
 var _applied_upgrades: Dictionary = {}
 var _rider: Node3D = null
+var _scoped: bool = false  # the rider looks through a scope, which always is from their eyes
 
 
 func _ready() -> void:
 	add_to_group("force_telekinesis_vehicles")
 	add_to_group("targetable_vehicles")
+	add_to_group(SaberCuts.GROUP)
 	is_cockpit_cam = GameSettings.prefer_first_person if GameSettings != null else true
 	collision_layer = 1 << 0
 	collision_mask = 1 << 0
@@ -70,7 +80,7 @@ func _ready() -> void:
 
 	_cockpit_cam = Camera3D.new()
 	_cockpit_cam.name = "VehicleCockpitCam"
-	_cockpit_cam.fov = 80.0
+	_cockpit_cam.fov = COCKPIT_FOV
 	_cockpit_cam.far = 1600.0
 	_cockpit_cam.position = Vector3(0.0, 1.05, -0.35)
 	_cockpit_cam.cull_mask = (1 << 0) | (1 << 1)
@@ -103,6 +113,7 @@ func _ready() -> void:
 
 
 func load_vehicle_spec(spec: Dictionary) -> void:
+	SaberCuts.clear(self)
 	vehicle_spec = spec.duplicate(true)
 	var next_id: String = str(spec.get("id", "speeder_74z"))
 	if next_id != vehicle_id:
@@ -119,6 +130,8 @@ func load_vehicle_spec(spec: Dictionary) -> void:
 	hull = max_hull
 	is_destroyed = false
 	boost_fuel = 100.0
+	jumping = false
+	jump_cooldown = 0.0
 	velocity = Vector3.ZERO
 	if _model_root != null:
 		_model_root.queue_free()
@@ -299,7 +312,7 @@ func enter_vehicle() -> void:
 	collision_layer = 1 << 1
 	sync_camera_preference()
 	GameSettings.capture_mouse_if_focused()
-	GameEvents.toast_message.emit("%s online — W/S gas & brake · A/D steer · Mouse look · %s boost · %s exit" % [str(vehicle_spec.get("name", "Speeder")), InputPromptHelper.key_label(&"sprint", "Shift"), InputPromptHelper.key_label(&"force_push", "F")])
+	GameEvents.toast_message.emit("%s online — W/S gas & brake · A/D steer · Mouse look · %s boost · %s jump · %s exit" % [str(vehicle_spec.get("name", "Speeder")), InputPromptHelper.key_label(&"sprint", "Shift"), InputPromptHelper.key_label(&"jump", "Space"), InputPromptHelper.key_label(&"force_push", "F")])
 
 
 func exit_vehicle() -> Vector3:
@@ -308,7 +321,9 @@ func exit_vehicle() -> Vector3:
 	_look_yaw = 0.0
 	_aim_pitch = 0.0
 	collision_layer = 1 << 0
+	_scoped = false
 	if _cockpit_cam != null:
+		_cockpit_cam.fov = COCKPIT_FOV
 		_cockpit_cam.current = false
 	if _chase_cam != null:
 		_chase_cam.current = false
@@ -317,9 +332,7 @@ func exit_vehicle() -> Vector3:
 
 func sync_camera_preference() -> void:
 	is_cockpit_cam = GameSettings.prefer_first_person if GameSettings != null else true
-	if pilot_active:
-		_cockpit_cam.current = is_cockpit_cam
-		_chase_cam.current = not is_cockpit_cam
+	_show_view()
 
 
 func toggle_camera() -> void:
@@ -327,9 +340,26 @@ func toggle_camera() -> void:
 	if GameSettings != null:
 		GameSettings.prefer_first_person = is_cockpit_cam
 		GameSettings.save_settings()
+	_show_view()
+
+
+func _show_view() -> void:
 	if pilot_active:
-		_cockpit_cam.current = is_cockpit_cam
-		_chase_cam.current = not is_cockpit_cam
+		_cockpit_cam.current = is_cockpit_cam or _scoped
+		_chase_cam.current = not _cockpit_cam.current
+
+
+# Zooms in while the rider aims a gun. chase_fov is the view from behind without aiming.
+func _zoom(delta: float, chase_fov: float) -> void:
+	var aim: float = float(_rider.call("aim_fov")) if is_instance_valid(_rider) and _rider.has_method("aim_fov") else 0.0
+	var scoped: bool = aim > 0.0 and bool(_rider.call("is_scoping"))
+	if scoped != _scoped:
+		_scoped = scoped
+		_show_view()
+	if aim > 0.0:
+		_look_idle_t = 0.0  # the view stays on the target
+	_cockpit_cam.fov = lerpf(_cockpit_cam.fov, aim if aim > 0.0 else COCKPIT_FOV, 1.0 - exp(-14.0 * delta))
+	_chase_cam.fov = lerpf(_chase_cam.fov, aim + 4.0 if aim > 0.0 and not scoped else chase_fov, 1.0 - exp(-(6.0 if aim <= 0.0 else 10.0) * delta))
 
 
 func get_aim_pitch() -> float:
@@ -342,12 +372,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := event as InputEventMouseMotion
 		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
+		if _scoped:
+			g_sens *= clampf(_cockpit_cam.fov / COCKPIT_FOV, 0.12, 1.0)
 		_look_yaw = clampf(_look_yaw - mm.screen_relative.x * 0.0028 * g_sens, -LOOK_YAW_MAX, LOOK_YAW_MAX)
 		_look_idle_t = 0.0
 		var inv_y: float = -1.0 if (GameSettings != null and GameSettings.flight_invert_y) else 1.0
 		_aim_pitch = clampf(_aim_pitch - mm.screen_relative.y * 0.0026 * g_sens * inv_y, deg_to_rad(-38.0), deg_to_rad(52.0))
 	elif event.is_action_pressed("camera_toggle"):
 		toggle_camera()
+	elif event.is_action_pressed("jump"):
+		jump()
 	elif event.is_action_pressed("attack_primary") and not event.is_echo() and has_weapon:
 		if _rider == null or not is_instance_valid(_rider) or int(_rider.get("weapon_mode")) == 2:
 			fire_cannon()
@@ -363,6 +397,35 @@ func fire_cannon() -> void:
 	parent_n.add_child(bolt)
 	bolt.setup(orig, -global_basis.z, false, 24.0 * upgrade_damage_mult, self, 58.0)
 	AudioDirector.play_sfx("blaster_fire", -3.0, 0.05)
+
+
+# Over small cliffs and gaps
+func can_jump() -> bool:
+	return grounded and not jumping and jump_cooldown <= 0.0 and not is_destroyed and Vector2(velocity.x, velocity.z).length() >= JUMP_MIN_SPEED
+
+
+func jump() -> bool:
+	if not can_jump():
+		return false
+	jumping = true
+	jump_cooldown = JUMP_COOLDOWN
+	velocity.y = jump_speed(vehicle_spec)
+	AudioDirector.play_sfx("jump_whoosh", -4.0, 0.05)
+	return true
+
+
+## Thrown up by something strong, like a jump without a choice
+func toss(speed: Vector3) -> void:
+	if is_destroyed:
+		return
+	jumping = true
+	jump_cooldown = JUMP_COOLDOWN
+	velocity += speed
+	velocity.y = speed.y
+
+
+static func jump_speed(spec: Dictionary) -> float:
+	return sqrt(2.0 * JUMP_GRAVITY * float(spec.get("jump_height", 2.0)))
 
 
 func compute_hover_force(clearance: float, vertical_vel: float, target_height: float) -> float:
@@ -427,9 +490,20 @@ func receive_projectile_hit(dmg: float, hit_pos: Vector3, source_kind: String = 
 		vehicle_destroyed.emit(false)
 
 
+# Cut in two by a lightsaber. The halves are lying around already.
+func fall_apart() -> void:
+	hull = 0.0
+	is_destroyed = true
+	pilot_active = false
+	collision_layer = 0
+	vehicle_destroyed.emit(false)
+
+
 func _physics_process(delta: float) -> void:
 	if _crash_cooldown > 0.0:
 		_crash_cooldown = maxf(0.0, _crash_cooldown - delta)
+	if jump_cooldown > 0.0:
+		jump_cooldown = maxf(0.0, jump_cooldown - delta)
 	if _fire_cd > 0.0:
 		_fire_cd = maxf(0.0, _fire_cd - delta)
 	if _cam_shake > 0.0:
@@ -463,13 +537,18 @@ func _physics_process(delta: float) -> void:
 		grounded = current_clearance <= target_h + 0.85
 		avg_n = (avg_n / float(hits)).normalized()
 		var lift: float = compute_hover_force(current_clearance, velocity.y, target_h)
-		velocity.y += (lift - 18.0 + 18.0) * delta if current_clearance < target_h + 1.1 else -18.0 * delta
+		if jumping and velocity.y <= 0.0 and grounded:
+			jumping = false
+		if jumping:
+			velocity.y -= JUMP_GRAVITY * delta
+		else:
+			velocity.y += lift * delta if current_clearance < target_h + 1.1 else -18.0 * delta
 		if current_clearance < target_h * 0.45:
 			velocity.y = maxf(velocity.y, 2.5)
 	else:
 		grounded = false
 		current_clearance = 9.0
-		velocity.y -= 18.0 * delta
+		velocity.y -= (JUMP_GRAVITY if jumping else 18.0) * delta
 
 	var boosting: bool = false
 	if pilot_active and not controls_locked:
@@ -481,7 +560,7 @@ func _physics_process(delta: float) -> void:
 		if _look_idle_t > LOOK_RECENTER_DELAY and Vector2(velocity.x, velocity.z).length() > 3.0:
 			_look_yaw = lerpf(_look_yaw, 0.0, 1.0 - exp(-3.0 * delta))
 
-		boosting = Input.is_action_pressed("sprint") and boost_fuel > 4.0 and fwd_in > 0.0
+		boosting = boost_key.wants_boost(boost_fuel) and not jumping and fwd_in > 0.0
 		if boosting:
 			boost_fuel = maxf(0.0, boost_fuel - 26.0 * delta)
 		else:
@@ -494,8 +573,8 @@ func _physics_process(delta: float) -> void:
 		velocity.x = lerpf(velocity.x, wish_v.x, 1.0 - exp(-accel_k * delta))
 		velocity.z = lerpf(velocity.z, wish_v.z, 1.0 - exp(-accel_k * delta))
 
-		# Ground-hugging repulsor cushion (NO Spacebar jump on any vehicle!)
-		if current_clearance > target_h + 0.85 and velocity.y > 0.0:
+		# Ground-hugging repulsor cushion: only a jump lifts it off
+		if not jumping and current_clearance > target_h + 0.85 and velocity.y > 0.0:
 			velocity.y = minf(velocity.y, 0.0)
 
 		var target_bank: float = clampf(-turn_in * deg_to_rad(float(vehicle_spec.get("bank_angle", 20.0))), -0.6, 0.6)
@@ -520,7 +599,7 @@ func _physics_process(delta: float) -> void:
 		var chase_d: float = float(vehicle_spec.get("chase_dist", 6.4))
 		_chase_cam.position = Vector3(0.0, chase_h - sin(_aim_pitch) * chase_d * 0.48, cos(_aim_pitch) * chase_d).rotated(Vector3.UP, _look_yaw)
 		_chase_cam.rotation = Vector3(_aim_pitch, _look_yaw, 0.0)
-		_chase_cam.fov = lerpf(_chase_cam.fov, 86.0 if boosting else 72.0, 1.0 - exp(-6.0 * delta))
+		_zoom(delta, 86.0 if boosting else 72.0)
 		_chase_cam.h_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16
 		_chase_cam.v_offset = randf_range(-1.0, 1.0) * _cam_shake * 0.16
 

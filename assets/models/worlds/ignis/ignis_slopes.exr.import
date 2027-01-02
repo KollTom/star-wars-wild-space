@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://k11x14fr72c4"
+path="res://.godot/imported/ignis_slopes.exr-886dbaa04b2070b815184496463ced3f.image"
+
+[deps]
+
+source_file="res://assets/models/worlds/ignis/ignis_slopes.exr"
+dest_files=["res://.godot/imported/ignis_slopes.exr-886dbaa04b2070b815184496463ced3f.image"]
+
+[params]
+

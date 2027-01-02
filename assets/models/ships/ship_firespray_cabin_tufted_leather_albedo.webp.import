@@ -3,9 +3,10 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://drnp4sugdr16o"
-path="res://.godot/imported/ship_firespray_cabin_tufted_leather_albedo.webp-c217e8a81f9a0ff0b29b319981628eaf.ctex"
+path.s3tc="res://.godot/imported/ship_firespray_cabin_tufted_leather_albedo.webp-c217e8a81f9a0ff0b29b319981628eaf.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "a6671c2829e77f945b91d3bd559e5ad5"
@@ -14,11 +15,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/ships/ship_firespray_cabin_tufted_leather_albedo.webp"
-dest_files=["res://.godot/imported/ship_firespray_cabin_tufted_leather_albedo.webp-c217e8a81f9a0ff0b29b319981628eaf.ctex"]
+dest_files=["res://.godot/imported/ship_firespray_cabin_tufted_leather_albedo.webp-c217e8a81f9a0ff0b29b319981628eaf.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

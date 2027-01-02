@@ -2,7 +2,7 @@ class_name MissionCatalog
 extends RefCounted
 
 # Two-track mission catalog for Star Wars: Wild Space (M7.3):
-#   - Track A: 13 one-time tiered Story & Lore missions (never repeated).
+#   - Track A: 20 one-time tiered Story & Lore missions (never repeated).
 #     Mission IDs match M7.4 HackingTerminalUI.SLICING_TARGETS exactly.
 #   - Track B: 5 dynamic scaled Frontier Operations templates (3-4 rotating ops).
 
@@ -15,9 +15,17 @@ const TRACK_A_ORDER: PackedStringArray = [
 	"q_first_ship",
 	# Tier 1 — Sector expansion
 	"q_smuggler_freighter",
+	"q_canyon_gas",
+	"q_ignis_barge",
+	"q_ignis_fleas",
 	"q_ignis_forge",
+	"q_ignis_mine",
 	"q_virelia_sanctuary",
+	"q_virelia_names",
+	"q_virelia_vault",
 	# Tier 2 — Capital ship heists & boarding
+	"q_ignis_volcano",
+	"q_virelia_light",
 	"q_cr90_heist",
 	"q_arquitens_board",
 	"q_venator_coup",
@@ -38,12 +46,13 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": [],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_kessara_dust.png",
-		"briefing": "Exile leaves you with little more than sand in your boots and a borrowed name. Speak with Mos Vespera's contact, salvage usable alloy scrap, and inspect a Fabrication Workbench to earn the DL-44 Heavy Blaster schematic.",
+		"briefing": "Last night the Empire shot down your ship, the refugee transport Meridian Star. You came down south of town in an escape pod. Talk to the Rim Outfitter who found you, search your pod and take its durasteel to a Fabrication Workbench to earn the DL-44 Heavy Blaster schematic.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "npc_talk", "label": "Speak with the Rim Outfitter or Moisture Trader", "match_npc": ["Rim Outfitter", "Moisture Trader"], "target": 1, "waypoint": Vector3(8.5, -1.2, 24.0)},
-			{"kind": "gather", "label": "Salvage Durasteel or loot a supply crate", "match_item": ["durasteel", "salvage"], "target": 1, "waypoint": Vector3(6.8, 0.0, 8.6)},
-			{"kind": "open_workbench", "label": "Open the Fabrication Workbench", "target": 1, "waypoint": Vector3(3.6, 0.0, 2.2)},
+			{"kind": "npc_talk", "label": "Speak with the Rim Outfitter or Moisture Trader", "match_npc": ["Rim Outfitter", "Moisture Trader"], "target": 1, "waypoint": KessaraPlaces.CITY["mission_first_contact"]},
+			{"kind": "gather", "label": "Search your wrecked escape pod for durasteel", "match_item": ["durasteel", "salvage"], "target": 1},
+			{"kind": "open_workbench", "label": "Open the Fabrication Workbench", "target": 1, "waypoint": KessaraPlaces.CITY["workbench"]},
 		],
 		"rewards": {
 			"credits": 200,
@@ -64,11 +73,13 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_first_blaster"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_kessara_dust.png",
-		"briefing": "Canyon lookout roofs hold the best vantage over the Badlands. Gather spare relay circuits and craft your DL-44 Heavy Blaster at the Fabrication Workbench to earn the Grappling Hook schematic.",
+		"briefing": "Two lookout relays above the canyon went dark in the night your ship came down. Craft your DL-44 Heavy Blaster at the Fabrication Workbench first, then strip the relay circuits and deal with whoever cut the lines to earn the Grappling Hook schematic.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "gather", "label": "Recover Circuits or salvage crates (2)", "match_item": ["circuits", "salvage"], "target": 2, "waypoint": Vector3(14.5, 0.0, -16.0)},
-			{"kind": "craft", "label": "Craft the DL-44 Heavy Blaster at a Fabrication Workbench", "match_template": "dl44_pistol", "target": 1, "waypoint": Vector3(3.6, 0.0, 2.2)},
+			{"kind": "craft", "label": "Craft the DL-44 Heavy Blaster at a Fabrication Workbench", "match_template": "dl44_pistol", "target": 1, "waypoint": KessaraPlaces.CITY["workbench"]},
+			{"kind": "objective", "objective": "masts", "label": "Strip the circuits from the dead relay masts", "target": 2},
+			{"kind": "objective", "objective": "scavengers", "label": "Defeat the scavengers at the second mast", "target": 3},
 		],
 		"rewards": {
 			"credits": 250,
@@ -89,11 +100,13 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_grapple_rig"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_kyber_shrine.png",
-		"briefing": "A faint chime echoes from the canyon shrine beyond Mos Vespera's north gate. Craft your Grappling Hook to scale the ledges, then meditate or attune at the Kessara Shrine to claim your class schematic reward.",
+		"briefing": "A faint chime echoes through the canyon beyond Mos Vespera's north gate. Craft your Grappling Hook, follow the singing crystals one by one, then meditate or attune at the Kessara Shrine to claim your class schematic reward.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "craft", "label": "Craft the Grappling Hook at a Fabrication Workbench", "match_template": "grappling_hook", "target": 1, "waypoint": Vector3(3.6, 0.0, 2.2)},
-			{"kind": "meditate", "label": "Meditate or attune at the Kessara Canyon Shrine", "match_planet": "kessara", "target": 1, "waypoint": Vector3(-32.0, 0.0, -34.0)},
+			{"kind": "craft", "label": "Craft the Grappling Hook at a Fabrication Workbench", "match_template": "grappling_hook", "target": 1, "waypoint": KessaraPlaces.CITY["workbench"]},
+			{"kind": "objective", "objective": "crystals", "label": "Follow the chime and touch the singing crystals", "target": 3},
+			{"kind": "meditate", "label": "Meditate or attune at the Kessara Canyon Shrine", "match_planet": "kessara", "target": 1, "waypoint": KessaraPlaces.CITY["shrine"]},
 		],
 		"rewards": {
 			"credits": 150,
@@ -123,11 +136,13 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_first_blaster"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_canyon_speeder.png",
-		"briefing": "Raiders outside Mos Vespera stripped a scout bike's repulsor coil. Clear their canyon camp and recover salvage parts to earn your own 74-Z Speeder Bike.",
+		"briefing": "Raiders stripped a scout bike's repulsor coil in their canyon chop camp. Clear the camp, take the coil back, and prove you can ride by beating the Bounty Scout's old race time to earn your own 74-Z Speeder Bike.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "enemy_defeated", "label": "Defeat Raiders on Kessara (3)", "match_role": ["raider", "imperial"], "match_planet": "kessara", "target": 3, "waypoint": Vector3(420.0, -11.5, 40.0)},
-			{"kind": "gather", "label": "Recover salvage or repulsor components", "match_item": ["salvage", "durasteel", "circuits"], "target": 1, "waypoint": Vector3(424.0, -11.5, 46.0)},
+			{"kind": "objective", "objective": "camp", "label": "Clear the raider chop camp", "target": 4},
+			{"kind": "objective", "objective": "coil", "label": "Take back the repulsor coil", "target": 1},
+			{"kind": "objective", "objective": "race", "label": "Beat the Bounty Scout's time on the loaner bike", "target": 1},
 		],
 		"rewards": {
 			"credits": 350,
@@ -148,11 +163,15 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_canyon_speeder"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_first_ship.png",
-		"briefing": "A downed transport in the Badlands carries an intact hyperdrive motivator. Drive out, break the raider salvage crew, and claim the parts needed to put your first starships into service.",
+		"briefing": "Your ship, the Meridian Star, lies on the western flats with an intact hyperdrive motivator aboard. Drive the raiders off, find out what happened to her captain and the other survivors, slice your way into the engine room and hold the wreck long enough to get your first starships flying.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "enemy_defeated", "label": "Clear Raider crew guarding the crash site (4)", "match_role": ["raider", "imperial"], "match_planet": "kessara", "target": 4, "waypoint": Vector3(320.0, 10.5, 380.0)},
-			{"kind": "gather", "label": "Recover Circuits or salvage cache", "match_item": ["circuits", "salvage"], "target": 1, "waypoint": Vector3(304.0, 10.5, 386.0)},
+			{"kind": "objective", "objective": "crew", "label": "Clear the raider crew off the crash site", "target": 5},
+			{"kind": "objective", "objective": "wreck", "label": "Search the wreck of the Meridian Star", "target": 3},
+			{"kind": "slice_target", "label": "Slice the engine room lock", "match_target": "q_first_ship_console", "target": 1, "on_site": true},
+			{"kind": "objective", "objective": "motivator", "label": "Pull the hyperdrive motivator", "target": 1},
+			{"kind": "objective", "objective": "hold", "label": "Hold the wreck against the raiders (waves)", "target": 2},
 		],
 		"rewards": {
 			"credits": 500,
@@ -173,18 +192,53 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_first_ship"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_smuggler_freighter.png",
-		"briefing": "A Corellian freighter vanished along the Kessara asteroid lane. Launch into Unified Space, neutralize the Imperial TIE wing picking over its transponder, and recover the shipyard voucher.",
+		"briefing": "The smuggler Dace Ro picked up the escape pods of the Meridian Star. Now his freighter, the Lucky Sabine, has vanished along the Kessara lane. Fly out, drive off the TIEs picking her over, dock with the drifting ship, clear the pirates out and slice her navicomputer to find the crew. Whoever brings the old YT-1300 home gets to fly her.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "enemy_defeated", "label": "Destroy Imperial TIE fighters in space (2)", "match_role": ["tie_fighter"], "match_planet": "", "target": 2},
-			{"kind": "space_encounter", "label": "Resolve a deep-space encounter or report back", "target": 1},
+			{"kind": "objective", "objective": "ties", "label": "Destroy the TIE fighters around the freighter", "target": 3},
+			{"kind": "objective", "objective": "dock", "label": "Dock with the Lucky Sabine", "target": 1},
+			{"kind": "objective", "objective": "pirates", "label": "Clear the pirates off the freighter", "target": 3},
+			{"kind": "objective", "objective": "search", "label": "Find out why the Empire wanted her", "target": 2},
+			{"kind": "slice_target", "label": "Slice the navicomputer", "match_target": "q_smuggler_freighter_console", "target": 1, "on_site": true},
 		],
 		"rewards": {
 			"credits": 900,
 			"xp": 650,
 			"resources": {"tibanna": 2, "circuits": 2},
 			"schematics": ["e11s_carbine"],
-			"lore": ["yt1300_discount"],
+			"ships": ["yt1300"],
+			"manual_unlocks": ["worlds_atlas"],
+		},
+	},
+	"q_canyon_gas": {
+		"mission_id": "q_canyon_gas",
+		"track": "A",
+		"tier": 1,
+		"difficulty": "Veteran",
+		"title": "One Seat Left",
+		"giver": "Canyon Watcher",
+		"planet": "kessara",
+		"prereqs": ["q_first_ship", "q_kyber_awakening"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_kyber_shrine.png",
+		"briefing": "Every night a small light blinks at the bottom of the canyon, where the gas kills everything in half a minute. Three short, three long. Somebody down there is still sending. Build the old gas miners' filter into a helmet, open the air posts they left behind and follow the light.",
+		"on_accept_schematics": ["scout_visor"],
+		"sequential": true,
+		"steps": [
+			{"kind": "npc_talk", "label": "Ask the Canyon Watcher about the light", "match_npc": ["Canyon Watcher"], "after": true, "target": 1, "waypoint": Vector3(16.4, -2.52, 23.2)},
+			{"kind": "craft", "label": "Build a gas filter into a helmet at the Fabrication Workbench", "match_template": "gas_filter", "target": 1},
+			{"kind": "objective", "objective": "valves", "label": "Open the miners' old air posts in the canyon", "target": 3},
+			{"kind": "objective", "objective": "pod", "label": "Search the escape pod in the gas", "target": 1},
+			{"kind": "objective", "objective": "raiders", "label": "Drive the masked raiders away from the shelter", "target": 4},
+			{"kind": "objective", "objective": "rescue", "label": "Get Hollis Dray out of the canyon", "target": 2},
+			{"kind": "objective", "objective": "surge", "label": "Climb out before the gas catches you", "target": 1},
+			{"kind": "npc_talk", "label": "See Hollis beside the Canyon Watcher", "match_npc": ["Hollis Dray"], "after": true, "target": 1, "waypoint": Vector3(17.8, -2.52, 25.8)},
+		],
+		"rewards": {
+			"credits": 1000,
+			"xp": 750,
+			"resources": {"tibanna": 3, "circuits": 3},
 			"manual_unlocks": ["worlds_atlas"],
 		},
 	},
@@ -199,18 +253,140 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_first_ship"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_ignis_forge.png",
-		"briefing": "Jump through Hyperspace to Ignis Prime. Break the raiders occupying the ashfall lanes and harvest raw Beskar ore to unlock master-forged Mandalorian armor schematics.",
+		"briefing": "Jump through Hyperspace to Ignis Prime. The Foundry Armorer's clan forge has been buried under an Imperial camp. Retake it, slice the ingot vault, wake the crucible and hold the ring while the first beskar in two hundred years is poured. The garrison's armored skiff is yours if you win.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
 			{"kind": "planet_visit", "label": "Travel to Ignis Prime", "match_planet": "ignis", "target": 1},
-			{"kind": "enemy_defeated", "label": "Clear Raiders or Imperials on Ignis Prime (4)", "match_role": ["raider", "imperial"], "match_planet": "ignis", "target": 4, "waypoint": Vector3(0.0, 0.0, 0.0)},
-			{"kind": "gather", "label": "Harvest Beskar ore on Ignis Prime", "match_item": ["beskar"], "target": 1, "waypoint": Vector3(0.0, 0.0, 0.0)},
+			{"kind": "npc_talk", "label": "Speak with the Foundry Armorer", "match_npc": ["Foundry Armorer"], "target": 1, "waypoint": Vector3(-15.4, 0.0, 11.5)},
+			{"kind": "objective", "objective": "forge", "label": "Clear the Imperials out of Cinderforge", "target": 5},
+			{"kind": "slice_target", "label": "Slice the ingot vault lock", "match_target": "q_ignis_forge_console", "target": 1, "on_site": true},
+			{"kind": "objective", "objective": "valves", "label": "Open the lava valves", "target": 3},
+			{"kind": "objective", "objective": "pour", "label": "Defend the pour (waves)", "target": 2},
+			{"kind": "gather", "label": "Take the freshly poured beskar", "match_item": ["beskar"], "target": 1},
 		],
 		"rewards": {
 			"credits": 1200,
 			"xp": 850,
 			"resources": {"beskar": 4},
 			"schematics": ["beskar_exo", "mando_tvisor"],
+			"vehicles": ["repulsor_skiff"],
+			"manual_unlocks": ["worlds_atlas"],
+		},
+	},
+	"q_ignis_barge": {
+		"mission_id": "q_ignis_barge",
+		"track": "A",
+		"tier": 1,
+		"difficulty": "Veteran",
+		"title": "The Night Barge",
+		"giver": "Harbor Factor",
+		"planet": "ignis",
+		"prereqs": ["q_first_ship"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_ignis_forge.png",
+		"briefing": "Every night a barge leaves Slag Harbor on Ignis Prime and sails over the lava to the Imperial pier. The papers say ore. The harbour says nothing, and its best pilot is gone. Ride along and find out what the barge really carries.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "planet_visit", "label": "Travel to Ignis Prime", "match_planet": "ignis", "target": 1},
+			{"kind": "npc_talk", "label": "Speak with the Harbor Factor in Slag Harbor", "match_npc": ["Harbor Factor"], "target": 1, "waypoint": Vector3(-274.4, 2.1, -257.7)},
+			{"kind": "objective", "objective": "ride", "label": "Ride the night barge across the lava", "target": 1},
+			{"kind": "objective", "objective": "pier", "label": "Clear the Imperial pier", "target": 4},
+			{"kind": "objective", "objective": "cargo", "label": "Open the cargo", "target": 3},
+			{"kind": "npc_talk", "label": "Tell the Harbor Factor what you found", "match_npc": ["Harbor Factor"], "target": 1, "after": true, "waypoint": Vector3(-274.4, 2.1, -257.7)},
+		],
+		"rewards": {
+			"credits": 900,
+			"xp": 650,
+			"resources": {"durasteel": 5, "tibanna": 2},
+			"manual_unlocks": ["worlds_atlas"],
+		},
+	},
+	"q_ignis_fleas": {
+		"mission_id": "q_ignis_fleas",
+		"track": "A",
+		"tier": 1,
+		"difficulty": "Veteran",
+		"title": "When the Fleas Run",
+		"giver": "Ridge Scout",
+		"planet": "ignis",
+		"prereqs": ["q_first_ship"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_ignis_forge.png",
+		"briefing": "The mountains of Ignis Prime have always been restless, but now they shake as if on a schedule. The Ridge Scout trusts nobody except the lava fleas. Set up the scout's gauges, run when the fleas run, and warn the refinery before the rocks come down.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "planet_visit", "label": "Travel to Ignis Prime", "match_planet": "ignis", "target": 1},
+			{"kind": "npc_talk", "label": "Speak with the Ridge Scout at Sulfur Ridge Lookout", "match_npc": ["Ridge Scout"], "target": 1, "waypoint": Vector3(262.0, 26.1, 362.0)},
+			{"kind": "objective", "objective": "gauges", "label": "Switch on the quake gauges beside the flea nests", "target": 3},
+			{"kind": "objective", "objective": "cover", "label": "Run to the shed below the lookout", "target": 1},
+			{"kind": "slice_target", "label": "Slice the storm siren of Ashfall Refinery", "match_target": "q_ignis_fleas_console", "target": 1, "on_site": true},
+			{"kind": "npc_talk", "label": "Go back to the Ridge Scout", "match_npc": ["Ridge Scout"], "target": 1, "after": true, "waypoint": Vector3(262.0, 26.1, 362.0)},
+		],
+		"rewards": {
+			"credits": 900,
+			"xp": 650,
+			"resources": {"circuits": 4, "tibanna": 2},
+			"manual_unlocks": ["worlds_atlas"],
+		},
+	},
+	"q_ignis_mine": {
+		"mission_id": "q_ignis_mine",
+		"track": "A",
+		"tier": 1,
+		"difficulty": "Heroic",
+		"title": "The Deep Shift",
+		"giver": "Smelter Boss",
+		"planet": "ignis",
+		"prereqs": ["q_ignis_barge", "q_ignis_fleas"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_ignis_forge.png",
+		"briefing": "Whoever cannot pay the Empire on Ignis Prime disappears into the Deep Shift, the mine under the Magma Bastion. People from the Meridian Star were taken there too. Break in, open the cages, find the barge pilot Tavi Brek and blow up the drill that makes the mountain shake.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "planet_visit", "label": "Travel to Ignis Prime", "match_planet": "ignis", "target": 1},
+			{"kind": "npc_talk", "label": "Speak with the Smelter Boss in the Cinderforge foundry hall", "match_npc": ["Smelter Boss"], "target": 1, "waypoint": Vector3(-52.4, 6.1, -22.3)},
+			{"kind": "objective", "objective": "yard", "label": "Clear the yard of the mine", "target": 5},
+			{"kind": "slice_target", "label": "Slice the lock of the gate and the cages", "match_target": "q_ignis_mine_console", "target": 1, "on_site": true},
+			{"kind": "objective", "objective": "cages", "label": "Free the prisoners", "target": 3},
+			{"kind": "objective", "objective": "charges", "label": "Set charges on the drill", "target": 3},
+			{"kind": "objective", "objective": "flee", "label": "Get away before the drill explodes", "target": 1},
+		],
+		"rewards": {
+			"credits": 1800,
+			"xp": 1200,
+			"resources": {"beskar": 3, "circuits": 3},
+			"manual_unlocks": ["worlds_atlas"],
+		},
+	},
+	"q_ignis_volcano": {
+		"mission_id": "q_ignis_volcano",
+		"track": "A",
+		"tier": 2,
+		"difficulty": "Heroic",
+		"title": "The Heart of the Anvil",
+		"giver": "Foundry Armorer",
+		"planet": "ignis",
+		"prereqs": ["q_ignis_mine", "q_ignis_forge"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_ignis_forge.png",
+		"briefing": "The drill is silent, but the pressure it woke is still inside the great volcano, and Slag Harbor lies in the way. Two hundred years ago Oru Varr closed a sluice at the rim. Climb the Anvil through falling rocks, open it, and send the lava back to the old forge. The best beskar on the planet waits at the top.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "npc_talk", "label": "Speak with the Foundry Armorer in Cinderforge", "match_npc": ["Foundry Armorer"], "target": 1, "after": true, "waypoint": IgnisPlaces.CITY["vendor"]},
+			{"kind": "objective", "objective": "survey", "label": "Drive the Imperial surveyors off the volcano", "target": 5},
+			{"kind": "objective", "objective": "lamps", "label": "Climb the volcano and light the old lamps", "target": 3},
+			{"kind": "objective", "objective": "sluice", "label": "Open the sluice at the rim", "target": 1},
+			{"kind": "gather", "label": "Take the beskar from the rim", "match_item": ["beskar"], "target": 1},
+		],
+		"rewards": {
+			"credits": 2600,
+			"xp": 1700,
+			"resources": {"beskar": 10, "kyber": 1},
 			"manual_unlocks": ["worlds_atlas"],
 		},
 	},
@@ -225,18 +401,109 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_first_ship"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_virelia_sanctuary.png",
-		"briefing": "Poachers have encroached on Virelia's mist-shrouded sanctuary. Travel to the emerald moon, drive them from the groves, and meditate at Sylvan Spire to earn long-range marksman gear.",
+		"briefing": "Survivors of the Meridian Star are hiding on Virelia. But poachers cage the mistwings there and drill into the living crystal below the groves. Travel to the emerald moon, drive them out, free the animals, shut the drill down and rest at the temple. The bounty hunter they hired came in a Firespray, and that ship will need a new owner.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
 			{"kind": "planet_visit", "label": "Travel to Virelia", "match_planet": "virelia", "target": 1},
-			{"kind": "enemy_defeated", "label": "Defeat Kyber Poachers on Virelia (3)", "match_role": ["raider", "imperial"], "match_planet": "virelia", "target": 3, "waypoint": Vector3(0.0, 0.0, 0.0)},
-			{"kind": "meditate", "label": "Meditate at Sylvan Sanctuary Shrine", "match_planet": "virelia", "target": 1, "waypoint": Vector3(0.0, 0.0, 0.0)},
+			{"kind": "objective", "objective": "poachers", "label": "Drive out the kyber poachers", "target": 5},
+			{"kind": "objective", "objective": "cages", "label": "Free the caged mistwings", "target": 3},
+			{"kind": "slice_target", "label": "Slice the crystal drill and shut it down", "match_target": "q_virelia_sanctuary_console", "target": 1, "on_site": true},
+			{"kind": "meditate", "label": "Meditate at Sylvan Sanctuary Shrine", "match_planet": "virelia", "target": 1, "waypoint": VireliaPlaces.CITY["shrine"]},
 		],
 		"rewards": {
 			"credits": 1200,
 			"xp": 850,
 			"resources": {"kyber": 2},
 			"schematics": ["dlt19x_sniper", "ion_emp_grenade"],
+			"ships": ["firespray"],
+			"manual_unlocks": ["worlds_atlas", "force_training"],
+		},
+	},
+	"q_virelia_names": {
+		"mission_id": "q_virelia_names",
+		"track": "A",
+		"tier": 1,
+		"difficulty": "Veteran",
+		"title": "The Names That Don't Answer",
+		"giver": "Lio Farren",
+		"planet": "virelia",
+		"prereqs": ["q_virelia_sanctuary"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_virelia_sanctuary.png",
+		"briefing": "Every evening Lio Farren counts the survivors of the Meridian Star, and every evening some names don't answer. The night Dace Ro's freighter came in, something fell at the Kyber Mirror Lagoon. Find the pod, find out who took its passenger, and bring somebody home.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "npc_talk", "label": "Speak with Lio Farren on the plaza of Sylvan Spire", "match_npc": ["Lio Farren"], "target": 1, "waypoint": Vector3(9.6, 0.1, 19.2)},
+			{"kind": "npc_talk", "label": "Ask the Crystal Listener at the lagoon", "match_npc": ["Crystal Listener"], "target": 1, "after": true, "waypoint": Vector3(284.5, 3.0, -220.0)},
+			{"kind": "objective", "objective": "pod", "label": "Read the log of the pod at the shore", "target": 1},
+			{"kind": "objective", "objective": "camp", "label": "Clear the poachers' camp at the Sunken Vault", "target": 5},
+			{"kind": "objective", "objective": "cages", "label": "Free the prisoners", "target": 2},
+			{"kind": "npc_talk", "label": "Bring the news to Dov Marrin in Mistwood", "match_npc": ["Dov Marrin"], "target": 1, "after": true, "waypoint": Vector3(-324.0, 12.6, -213.5)},
+		],
+		"rewards": {
+			"credits": 1300,
+			"xp": 900,
+			"resources": {"kyber": 1, "tibanna": 3},
+			"manual_unlocks": ["worlds_atlas"],
+		},
+	},
+	"q_virelia_vault": {
+		"mission_id": "q_virelia_vault",
+		"track": "A",
+		"tier": 1,
+		"difficulty": "Heroic",
+		"title": "The Song Under the Water",
+		"giver": "Relic Broker",
+		"planet": "virelia",
+		"prereqs": ["q_virelia_names"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_virelia_sanctuary.png",
+		"briefing": "The poachers pump the Sunken Vault dry for the Empire. The old treasure hall has already come out of the water, and it sings at night. Clear the terrace, walk down into the flooded temple, stop the pumps, and then listen: the hall only gives its treasure to somebody who can sing back.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "npc_talk", "label": "Speak with the Relic Broker on the Emerald Terraces", "match_npc": ["Relic Broker"], "target": 1, "after": true, "waypoint": Vector3(382.9, 7.5, 90.6)},
+			{"kind": "objective", "objective": "ledge", "label": "Clear the terrace before the treasure hall", "target": 5},
+			{"kind": "objective", "objective": "pumps", "label": "Stop the pumps on the flooded floors", "target": 3},
+			{"kind": "objective", "objective": "song", "label": "Repeat the song of the crystals", "target": 3},
+			{"kind": "gather", "label": "Take the Homing Stone", "match_item": ["kyber"], "target": 1},
+		],
+		"rewards": {
+			"credits": 1700,
+			"xp": 1150,
+			"resources": {"kyber": 3, "circuits": 2},
+			"manual_unlocks": ["worlds_atlas"],
+		},
+	},
+	"q_virelia_light": {
+		"mission_id": "q_virelia_light",
+		"track": "A",
+		"tier": 2,
+		"difficulty": "Heroic",
+		"title": "The Homeward Light",
+		"giver": "Star Reader",
+		"planet": "virelia",
+		"prereqs": ["q_virelia_vault"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_virelia_sanctuary.png",
+		"briefing": "Three thousand years long, a singing light on Virelia led lost ships home. Its keepers put it out themselves, because their enemies could follow it too. You carry the stone that wakes it. Read the warning at the Elder Monoliths, light the great crystal and hold it, and see who is still out there.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "npc_talk", "label": "Speak with the Star Reader at the Starlight Observatory", "match_npc": ["Star Reader"], "target": 1, "after": true, "waypoint": Vector3(281.0, 35.0, 387.5)},
+			{"kind": "objective", "objective": "stones", "label": "Read the Elder Monoliths", "target": 3},
+			{"kind": "objective", "objective": "bioworks", "label": "Fight off the Imperial Bioworks squad", "target": 5},
+			{"kind": "objective", "objective": "light", "label": "Put the Homing Stone into the great crystal", "target": 1},
+			{"kind": "objective", "objective": "defend", "label": "Hold the observatory until the light sings (waves)", "target": 2},
+			{"kind": "objective", "objective": "pod", "label": "Find the pod at the southern cliffs", "target": 1},
+			{"kind": "objective", "objective": "lantern", "label": "Light your own lantern at the end of the lantern path", "target": 1},
+		],
+		"rewards": {
+			"credits": 2600,
+			"xp": 1800,
+			"resources": {"kyber": 5, "beskar": 1},
 			"manual_unlocks": ["worlds_atlas", "force_training"],
 		},
 	},
@@ -251,11 +518,15 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_smuggler_freighter"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_capital_heist.png",
-		"briefing": "An Imperial-held CR90 Blockade Runner sits vulnerable in the sector. Slice the CR90 Hangar Shield Relay from a Slicing Console, breach the bay, and clear the garrison to claim the vessel.",
+		"briefing": "The Imperial corvette Tantive's Shadow sits in the sector. Slice her hangar relay from a Slicing Console, break her escort, land in the bay, clear the garrison and overwrite her command codes to claim the vessel.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
 			{"kind": "slice_target", "label": "Slice the CR90 Hangar Shield Relay at a Slicing Console", "match_target": "cr90_hangar_relay", "target": 1},
-			{"kind": "enemy_defeated", "label": "Eliminate Imperial boarding defenders (4)", "match_role": ["imperial", "raider"], "match_planet": "", "target": 4},
+			{"kind": "objective", "objective": "escort", "label": "Destroy the corvette's TIE escort", "target": 3},
+			{"kind": "objective", "objective": "dock", "label": "Land in the corvette's hangar", "target": 1},
+			{"kind": "objective", "objective": "garrison", "label": "Clear the garrison", "target": 5},
+			{"kind": "slice_target", "label": "Overwrite the command codes on the command deck", "match_target": "q_cr90_heist_console", "target": 1, "on_site": true},
 		],
 		"rewards": {
 			"credits": 2500,
@@ -273,15 +544,18 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"title": "Ironclad Coup",
 		"giver": "Holonet Syndicate",
 		"planet": "space",
-		"prereqs": ["q_cr90_heist", "q_ignis_forge"],
+		"prereqs": ["q_cr90_heist", "q_ignis_forge", "q_ignis_mine"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_capital_heist.png",
-		"briefing": "An Arquitens Light Cruiser patrols the volcanic lanes. Break its escort TIE wing, override its magnetic docking locks at a Slicing Console, and seize the command deck.",
+		"briefing": "The light cruiser Ironclad patrols the lanes above Ignis Prime and takes prisoners away. Break her escort wing, override her docking locks at a Slicing Console, sabotage the generators in her hangar and take the command deck from Commander Rhess.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "enemy_defeated", "label": "Destroy escort TIE fighters (4)", "match_role": ["tie_fighter"], "match_planet": "", "target": 4},
+			{"kind": "objective", "objective": "escort", "label": "Destroy the escort TIE fighters", "target": 4},
 			{"kind": "slice_target", "label": "Slice the Arquitens Docking Locks at a Slicing Console", "match_target": "arquitens_docking_locks", "target": 1},
-			{"kind": "enemy_defeated", "label": "Clear Imperial security troops (5)", "match_role": ["imperial", "raider"], "match_planet": "", "target": 5},
+			{"kind": "objective", "objective": "dock", "label": "Land in the Ironclad's hangar", "target": 1},
+			{"kind": "objective", "objective": "generators", "label": "Set charges on the generators", "target": 3},
+			{"kind": "objective", "objective": "command", "label": "Defeat the commander's guard", "target": 5},
 		],
 		"rewards": {
 			"credits": 4000,
@@ -302,12 +576,16 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_arquitens_board", "q_virelia_sanctuary"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_capital_heist.png",
-		"briefing": "A rogue Venator-class Star Destroyer drifts in deep Wild Space. Thin its fighter screen, crack the Venator Hangar Grid at a Slicing Console, and liberate its dorsal command deck.",
+		"briefing": "The Republic star destroyer Resolute Dawn vanished with her clone crew nineteen years ago. Now she hangs above Virelia under Imperial colors. Thin her fighter screen, crack the hangar grid at a Slicing Console, stop the crew from scuttling her and hold the bridge.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
-			{"kind": "enemy_defeated", "label": "Destroy Venator TIE screen (6)", "match_role": ["tie_fighter"], "match_planet": "", "target": 6},
+			{"kind": "objective", "objective": "screen", "label": "Destroy the Venator's TIE screen", "target": 6},
 			{"kind": "slice_target", "label": "Slice the Venator Hangar Grid at a Slicing Console", "match_target": "venator_hangar_grid", "target": 1},
-			{"kind": "enemy_defeated", "label": "Clear Imperial command garrison (6)", "match_role": ["imperial", "raider"], "match_planet": "", "target": 6},
+			{"kind": "objective", "objective": "dock", "label": "Land in the Resolute Dawn's hangar", "target": 1},
+			{"kind": "objective", "objective": "hangar", "label": "Clear the hangar", "target": 6},
+			{"kind": "slice_target", "label": "Slice the reactor override in the hangar", "match_target": "q_venator_coup_console", "target": 1, "on_site": true},
+			{"kind": "objective", "objective": "bridge", "label": "Hold the bridge (waves)", "target": 2},
 		],
 		"rewards": {
 			"credits": 7000,
@@ -330,9 +608,12 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"card_image": "res://assets/textures/ui/missions/card_darth_vader.png",
 		"briefing": "Dark rumors echo across Ignis Prime: Darth Vader himself awaits inside the Obsidian Sanctum. Steel your blade, gather your squad, and survive the crimson duel.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
 			{"kind": "planet_visit", "label": "Deploy to Ignis Prime", "match_planet": "ignis", "target": 1},
-			{"kind": "enemy_defeated", "label": "Defeat Darth Vader inside the Obsidian Sanctum", "match_role": ["boss"], "match_planet": "ignis", "target": 1, "waypoint": Vector3(0.0, 0.0, 0.0)},
+			{"kind": "objective", "objective": "guards", "label": "Defeat the guards at the Obsidian Sanctum", "target": 4},
+			{"kind": "slice_target", "label": "Slice the seal on the gate", "match_target": "q_darth_vader_console", "target": 1, "on_site": true},
+			{"kind": "enemy_defeated", "label": "Defeat Darth Vader inside the Obsidian Sanctum", "match_role": ["boss"], "match_planet": "ignis", "target": 1},
 		],
 		"rewards": {
 			"credits": 10000,
@@ -354,32 +635,69 @@ const TRACK_A_MISSIONS: Dictionary = {
 		"prereqs": ["q_venator_coup"],
 		"force_only": false,
 		"card_image": "res://assets/textures/ui/missions/card_death_star.png",
-		"briefing": "A moon-sized Imperial battle station has entered Wild Space. Slice Docking Bay 327's magnetic forcefield from a Slicing Console, engage its TIE wings, and prepare to destroy the reactor or seize command.",
+		"briefing": "DS-1, where the Empire sent the captured survivors, is a battle station the size of a moon, and it has entered Wild Space. Slice Docking Bay 327's forcefield from a Slicing Console, fight through its TIE wings, land inside, break the tractor beam, desynchronize the reactor column under the bay and get out before it blows.",
 		"on_accept_schematics": [],
+		"sequential": true,
 		"steps": [
 			{"kind": "slice_target", "label": "Slice Death Star Docking Bay 327 Forcefield", "match_target": "death_star_bay_327", "target": 1},
-			{"kind": "enemy_defeated", "label": "Destroy DS-1 defending TIE wings (6)", "match_role": ["tie_fighter"], "match_planet": "", "target": 6},
+			{"kind": "objective", "objective": "wings", "label": "Destroy the defending TIE wings", "target": 6},
+			{"kind": "objective", "objective": "dock", "label": "Land in Docking Bay 327", "target": 1},
+			{"kind": "objective", "objective": "bay", "label": "Clear the bay", "target": 6},
+			{"kind": "objective", "objective": "tractor", "label": "Power down the tractor beam couplings", "target": 3},
+			{"kind": "slice_target", "label": "Slice the core control on the gallery", "match_target": "q_death_star_console", "target": 1, "on_site": true},
+			{"kind": "objective", "objective": "escape", "label": "Escape the bay before it blows", "target": 1},
 		],
 		"rewards": {
 			"credits": 15000,
 			"xp": 6500,
 			"resources": {"beskar": 6, "kyber": 4, "circuits": 6},
+			"ships": ["tie_in"],
 			"lore": ["death_star_hero_medal"],
 			"manual_unlocks": ["death_star_dossier"],
 		},
 	},
+	# Given by a person, never by the Mission Table: it is not in TRACK_A_ORDER, NpcDialogue.TALKS hands it out
+	"q_lost_calf": {
+		"mission_id": "q_lost_calf",
+		"track": "A",
+		"tier": 0,
+		"difficulty": "Favour",
+		"title": "The Smallest of the Herd",
+		"giver": "Jorru",
+		"planet": "kessara",
+		"prereqs": ["q_grapple_rig"],
+		"force_only": false,
+		"card_image": "res://assets/textures/ui/missions/card_kessara_dust.png",
+		"briefing": "Nila, the youngest bantha of old Jorru's herd, ran from a pack of massiffs and has not come home. Find her north of the camp, get the massiffs off her and bring her back to her herd.",
+		"on_accept_schematics": [],
+		"sequential": true,
+		"steps": [
+			{"kind": "objective", "objective": "pack", "label": "Drive the massiffs away from the calf", "target": 1},
+			{"kind": "objective", "objective": "calm", "label": "Calm Nila down", "target": 1},
+			{"kind": "objective", "objective": "lead", "label": "Lead Nila back to Jorru's camp", "target": 1},
+			{"kind": "objective", "objective": "herder", "label": "Talk to Jorru", "target": 1},
+		],
+		"rewards": {
+			"credits": 260,
+			"xp": 220,
+			"resources": {"durasteel": 3, "circuits": 1},
+		},
+	},
 }
 
+# "needs": story mission that must be finished first (space and other planets need a ship)
 const TRACK_B_TEMPLATES: Array[Dictionary] = [
 	{
 		"template_id": "dyn_convoy_intercept",
+		"needs": "q_first_ship",
 		"title": "Convoy Interception",
 		"planet": "space",
 		"card_image": "res://assets/textures/ui/missions/card_frontier_ops.png",
-		"briefing": "An Imperial supply convoy is running dark through the sector. Intercept its escort patrol and secure the shipping lane.",
-		"step_kind": "space_encounter",
-		"step_label": "Intercept & resolve Imperial space encounters (%d)",
-		"base_target": 1,
+		"briefing": "An Imperial supply convoy is running dark through the sector. Break its escort and tag the cargo it dumps on the run.",
+		"steps": [
+			{"kind": "objective", "objective": "ties", "label": "Destroy the convoy escort", "target": 2, "scale": true},
+			{"kind": "objective", "objective": "pods", "label": "Fly past the cargo pods to tag them", "target": 4},
+		],
 		"base_credits": 240,
 		"base_xp": 180,
 		"base_res": {"durasteel": 2, "circuits": 1},
@@ -389,59 +707,110 @@ const TRACK_B_TEMPLATES: Array[Dictionary] = [
 		"title": "Raider Outpost Sweep",
 		"planet": "kessara",
 		"card_image": "res://assets/textures/ui/missions/card_canyon_speeder.png",
-		"briefing": "Freelance marauders are taxing moisture caravans along the outer canyons. Thin their numbers before the next convoy departs.",
-		"step_kind": "enemy_defeated",
-		"match_role": ["raider", "imperial"],
-		"match_planet": "kessara",
-		"step_label": "Eliminate Raiders on Kessara (%d)",
-		"base_target": 3,
+		"briefing": "Marauders are taxing moisture caravans along the outer canyons. Find their camp, clear it and tag the stolen goods.",
+		"steps": [
+			{"kind": "objective", "objective": "camp", "label": "Clear the raider camp", "target": 3, "scale": true},
+			{"kind": "objective", "objective": "goods", "label": "Tag the stolen goods", "target": 2},
+		],
 		"base_credits": 220,
 		"base_xp": 165,
 		"base_res": {"durasteel": 2, "tibanna": 1},
 	},
 	{
 		"template_id": "dyn_orbital_tie_purge",
+		"needs": "q_first_ship",
 		"title": "Orbital TIE Wing Purge",
 		"planet": "space",
 		"card_image": "res://assets/textures/ui/missions/card_smuggler_freighter.png",
-		"briefing": "Imperial fighter patrols are locking down orbital lanes. Scramble into space and clear the hostile wing.",
-		"step_kind": "enemy_defeated",
-		"match_role": ["tie_fighter"],
-		"match_planet": "",
-		"step_label": "Destroy Imperial TIE fighters (%d)",
-		"base_target": 3,
+		"briefing": "Imperial fighters guard a listening post in the orbital lanes. Clear them and slice the relay with your ship's computer.",
+		"steps": [
+			{"kind": "objective", "objective": "ties", "label": "Destroy the TIE wing", "target": 3, "scale": true},
+			{"kind": "objective", "objective": "uplink", "label": "Stay close to the relay while your ship slices it", "target": 1},
+		],
 		"base_credits": 300,
 		"base_xp": 220,
 		"base_res": {"circuits": 2, "tibanna": 1},
 	},
 	{
 		"template_id": "dyn_ore_defense",
+		"needs": "q_first_ship",
 		"title": "Ore Extraction Run",
 		"planet": "ignis",
 		"card_image": "res://assets/textures/ui/missions/card_ignis_forge.png",
-		"briefing": "Refinery crews are short on alloys and circuit packs. Harvest surface veins and salvage caches to keep the foundries running.",
-		"step_kind": "gather",
-		"match_item": ["durasteel", "circuits", "tibanna", "beskar", "salvage"],
-		"step_label": "Harvest alloy nodes or salvage caches (%d)",
-		"base_target": 2,
+		"briefing": "A drill rig on Ignis Prime stands still since raiders chased the crew away. Start it, defend it and load the ore.",
+		"steps": [
+			{"kind": "objective", "objective": "start", "label": "Start the drill rig", "target": 1},
+			{"kind": "objective", "objective": "defend", "label": "Defend the drill rig (waves)", "target": 2},
+			{"kind": "gather", "label": "Load the ore", "match_item": ["durasteel"], "target": 1},
+		],
 		"base_credits": 200,
 		"base_xp": 150,
 		"base_res": {"durasteel": 3, "circuits": 1},
 	},
 	{
+		"template_id": "dyn_shipyard",
+		"needs": "q_first_ship",
+		"title": "Shift Change at the Shipyard",
+		"planet": "ignis",
+		"card_image": "res://assets/textures/ui/missions/card_ignis_forge.png",
+		"briefing": "The crews of the big shipyard on Ignis Prime repair Imperial ships as badly as they can. The Empire has noticed and planted bombs. Defuse them and hold the deck until the next shift arrives.",
+		"steps": [
+			{"kind": "objective", "objective": "bombs", "label": "Defuse the bombs", "target": 3},
+			{"kind": "objective", "objective": "deck", "label": "Hold the shipyard deck (waves)", "target": 2},
+		],
+		"base_credits": 280,
+		"base_xp": 200,
+		"base_res": {"durasteel": 2, "beskar": 1},
+	},
+	{
+		"template_id": "dyn_mistwings",
+		"needs": "q_virelia_sanctuary",
+		"title": "Open the Cages",
+		"planet": "virelia",
+		"card_image": "res://assets/textures/ui/missions/card_virelia_sanctuary.png",
+		"briefing": "Poachers have set up new cages for mistwings on Virelia. Slip in while the mist is closed, open the cages, and deal with the friends they call.",
+		"steps": [
+			{"kind": "objective", "objective": "poachers", "label": "Clear the poachers' camp", "target": 3, "scale": true},
+			{"kind": "objective", "objective": "cages", "label": "Free the mistwings", "target": 3},
+			{"kind": "objective", "objective": "defend", "label": "Fight off the poachers' friends (waves)", "target": 1},
+		],
+		"base_credits": 260,
+		"base_xp": 190,
+		"base_res": {"kyber": 1, "tibanna": 1},
+	},
+	{
 		"template_id": "dyn_distress_beacon",
 		"title": "Emergency Distress Beacon",
-		"planet": "space",
+		"planet": "kessara",
 		"card_image": "res://assets/textures/ui/missions/card_frontier_ops.png",
-		"briefing": "A faint SOS beacon repeats on frontier Holonet frequencies. Track down the skirmish and eliminate hostile forces.",
-		"step_kind": "enemy_defeated",
-		"match_role": ["raider", "imperial", "tie_fighter"],
-		"match_planet": "",
-		"step_label": "Neutralize hostile contacts (%d)",
-		"base_target": 4,
+		"briefing": "A faint SOS repeats on frontier frequencies. Find the escape pod on Kessara, protect the survivor and slice the recorder.",
+		"steps": [
+			{"kind": "objective", "objective": "find", "label": "Find the escape pod", "target": 1},
+			{"kind": "objective", "objective": "defend", "label": "Protect the survivor (waves)", "target": 2},
+			{"kind": "slice_target", "label": "Slice the pod's recorder", "target": 1, "on_site": true},
+		],
 		"base_credits": 260,
 		"base_xp": 195,
 		"base_res": {"circuits": 1, "tibanna": 2},
+	},
+	{
+		"template_id": "dyn_cruiser_hijack",
+		"needs": "q_smuggler_freighter",
+		"title": "Hijack the Tyrant's Hand",
+		"planet": "space",
+		"card_image": "res://assets/textures/ui/missions/card_capital_heist.png",
+		"briefing": "A 128 meter Imperial cruiser crosses the Kessara lanes. Hack her from your cockpit, land in her hangar, take the bridge and turn her guns on the relief wing. She is yours until you fly away in your own ship.",
+		"steps": [
+			{"kind": "objective", "objective": "ties", "label": "Break the cruiser's escort", "target": 3, "scale": true},
+			{"kind": "objective", "objective": "hack", "label": "Stay close while your ship hacks her docking locks", "target": 1},
+			{"kind": "objective", "objective": "dock", "label": "Land in her hangar", "target": 1},
+			{"kind": "objective", "objective": "deck", "label": "Clear the crew off the decks", "target": 5},
+			{"kind": "slice_target", "label": "Hack the helm on the bridge", "target": 1, "on_site": true},
+			{"kind": "objective", "objective": "guns", "label": "Turn her guns on the relief wing", "target": 5},
+		],
+		"base_credits": 700,
+		"base_xp": 420,
+		"base_res": {"circuits": 3, "beskar": 1},
 	},
 ]
 
@@ -450,6 +819,14 @@ static func get_track_a_spec(mission_id: String) -> Dictionary:
 	if TRACK_A_MISSIONS.has(mission_id):
 		return (TRACK_A_MISSIONS[mission_id] as Dictionary).duplicate(true)
 	return {}
+
+
+# Title of the story mission that gives this ship ("ships") or speeder ("vehicles"), "" when none does
+static func mission_giving(reward_kind: String, id: String) -> String:
+	for m: Dictionary in TRACK_A_MISSIONS.values():
+		if id in (m["rewards"].get(reward_kind, []) as Array):
+			return str(m["title"])
+	return ""
 
 
 static func squad_scale_mult(squad_size: int) -> float:
@@ -463,8 +840,7 @@ static func build_dynamic_op(template: Dictionary, hero_level: int, squad_size: 
 	var lvl_mult: float = 1.0 + float(lvl - 1) * 0.14
 	var tpl_id: String = str(template.get("template_id", "dyn_op"))
 	var mid: String = "%s_d%d_s%d" % [tpl_id, day_seed, slot_idx]
-	var base_tgt: int = int(template.get("base_target", 2))
-	var scaled_tgt: int = maxi(1, int(ceil(float(base_tgt) * (1.0 + 0.35 * float(sq - 1)) * (1.0 + float(lvl - 1) * 0.08))))
+	var target_mult: float = (1.0 + 0.35 * float(sq - 1)) * (1.0 + float(lvl - 1) * 0.08)
 	var credits: int = maxi(80, int(round(float(template.get("base_credits", 200)) * lvl_mult * smult)))
 	var xp: int = maxi(80, int(round(float(template.get("base_xp", 160)) * lvl_mult * smult)))
 	var res_out: Dictionary = {}
@@ -472,23 +848,14 @@ static func build_dynamic_op(template: Dictionary, hero_level: int, squad_size: 
 	for rk in base_res.keys():
 		res_out[str(rk)] = maxi(1, int(ceil(float(base_res[rk]) * (1.0 + float(sq - 1) * 0.4))))
 
-	var step_d := {
-		"kind": str(template.get("step_kind", "enemy_defeated")),
-		"label": str(template.get("step_label", "Complete objective (%d)")) % scaled_tgt,
-		"target": scaled_tgt,
-		"progress": 0,
-	}
-	if template.has("match_role"):
-		step_d["match_role"] = (template["match_role"] as Array).duplicate()
-	if template.has("match_planet"):
-		step_d["match_planet"] = str(template["match_planet"])
-	if template.has("match_item"):
-		step_d["match_item"] = (template["match_item"] as Array).duplicate()
-	var op_planet: String = str(template.get("planet", "kessara"))
-	if tpl_id == "dyn_raider_sweep":
-		step_d["waypoint"] = Vector3(420.0, -11.5, 40.0)
-	elif tpl_id == "dyn_ore_defense" and op_planet == "ignis":
-		step_d["waypoint"] = Vector3(0.0, 0.0, 0.0)
+	var steps: Array = (template.get("steps", []) as Array).duplicate(true)
+	for s_var in steps:
+		var step_d: Dictionary = s_var
+		step_d["progress"] = 0
+		if bool(step_d.get("scale", false)):
+			step_d["target"] = int(ceil(float(step_d["target"]) * target_mult))
+		if str(step_d["kind"]) == "slice_target":
+			step_d["match_target"] = mid + "_console"
 
 	var diff_lbl: String = "Standard" if lvl < 4 else ("Veteran" if lvl < 8 else "Heroic")
 	if sq > 1:
@@ -508,7 +875,8 @@ static func build_dynamic_op(template: Dictionary, hero_level: int, squad_size: 
 		"enemy_hp_mult": roundf((1.0 + float(lvl - 1) * 0.12) * smult * 100.0) / 100.0,
 		"enemy_dmg_mult": roundf((1.0 + float(lvl - 1) * 0.08) * (1.0 + 0.25 * float(sq - 1)) * 100.0) / 100.0,
 		"squad_mult": roundf(smult * 100.0) / 100.0,
-		"steps": [step_d],
+		"sequential": true,
+		"steps": steps,
 		"rewards": {
 			"credits": credits,
 			"xp": xp,

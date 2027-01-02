@@ -74,6 +74,102 @@ var _override_timer: float = 0.0
 var _initialized: bool = false
 var _filter_match_count: int = 0
 var _skel_rel_path: String = ""
+var _lean_mod: _LeanModifier
+
+
+# Tilts the upper body sideways on top of the running animation (leaning around corners), or bends the legs to sit
+class _LeanModifier extends SkeletonModifier3D:
+	var amount: float = 0.0
+	var seated: bool = false
+	var heavy_gun: Node3D = null  # carried at the hip with both hands instead of at the end of a stretched arm
+	var gun_held: bool = true
+	var aim_pitch: float = 0.0
+	var astride: bool = false  # on an animal's broad back: knees out, shins down its sides
+	var on_fire: float = 0.0  # 0..1, beats at the flames with both arms
+
+	func _process_modification_with_delta(_delta: float) -> void:
+		var skel := get_skeleton()
+		if astride:
+			for side: Array in [[".L", 1.0], [".R", -1.0]]:
+				_bend(skel, "Thigh" + side[0], deg_to_rad(50.0))
+				_bend(skel, "Thigh" + side[0], deg_to_rad(60.0) * side[1], Vector3.BACK)
+				_bend(skel, "Shin" + side[0], deg_to_rad(35.0) * side[1], Vector3.BACK)
+				_bend(skel, "Shin" + side[0], deg_to_rad(-70.0))
+				_bend(skel, "UpperArm" + side[0], deg_to_rad(14.0))
+		elif seated:
+			for part: Array in [["Thigh", 82.0], ["Shin", -78.0], ["UpperArm", 38.0], ["Forearm", 25.0]]:
+				for side: String in [".L", ".R"]:
+					_bend(skel, str(part[0]) + side, deg_to_rad(part[1]))
+		if is_instance_valid(heavy_gun) and heavy_gun.visible and gun_held:
+			_carry_heavy(skel)
+		elif on_fire > 0.01:
+			var t: float = Time.get_ticks_msec() * 0.001
+			_bend(skel, "Spine", sin(t * 5.3) * 0.16 * on_fire - 0.10 * on_fire)
+			_bend(skel, "Spine", sin(t * 7.9 + 1.0) * 0.20 * on_fire, Vector3.BACK)
+			_bend(skel, "Head", sin(t * 9.1) * 0.24 * on_fire, Vector3.UP)
+			for side: Array in [[".L", 0.0, 1.0], [".R", 2.3, -1.0]]:
+				var beat: float = sin(t * 13.0 + side[1])
+				_bend(skel, "UpperArm" + side[0], (0.95 + 0.55 * sin(t * 6.1 + side[1])) * on_fire)
+				_bend(skel, "UpperArm" + side[0], (0.38 + 0.34 * beat) * side[2] * on_fire, Vector3.BACK)
+				_bend(skel, "Forearm" + side[0], (1.15 + 0.60 * beat) * on_fire)
+		var bone: int = skel.find_bone("Spine")
+		if bone == -1 or absf(amount) < 0.01:
+			return
+		var pose: Transform3D = skel.get_bone_global_pose(bone)
+		# The model's forward is -Z in the hero's space, whatever axes the skeleton uses
+		var axis: Vector3 = (skel.global_basis.inverse() * (get_meta("model") as Node3D).global_basis.z).normalized()
+		pose.basis = Basis(axis, -amount * deg_to_rad(24.0)) * pose.basis
+		skel.set_bone_global_pose(bone, pose)
+
+	func _carry_heavy(skel: Skeleton3D) -> void:
+		var hand: int = skel.find_bone("Hand.R")
+		var socket: int = skel.find_bone("WeaponSocket.R")
+		var chest: int = skel.find_bone("Chest")
+		if hand == -1 or socket == -1 or chest == -1:
+			return
+		# where the gun should be, in the skeleton's space: beside the right hip, barrels along the view
+		var model: Basis = (skel.global_basis.inverse() * (get_meta("model") as Node3D).global_basis).orthonormalized()
+		var barrels := heavy_gun.get_node_or_null("RotaryBarrels") as RotaryBarrels
+		var kick: float = barrels.spin * randf() * 0.012 if barrels != null and barrels.is_firing() else 0.0
+		var hold: Basis = model * Basis(Vector3.RIGHT, clampf(aim_pitch, -0.8, 0.8))
+		var gun := Transform3D(hold, skel.get_bone_global_pose(chest).origin + model * Vector3(0.15, -0.23, -0.13) + hold.z * kick)
+		var in_gun: Transform3D = (skel.get_bone_global_pose(socket) * heavy_gun.transform).affine_inverse() * skel.get_bone_global_pose(hand)
+		_reach(skel, ".R", gun * in_gun, model * Vector3(0.5, -0.7, 0.6))
+		# the left hand does the same as the right one, mirrored, at the fore grip
+		var flip := Basis.from_scale(Vector3(-1.0, 1.0, 1.0))
+		var grip: Vector3 = (heavy_gun.find_child("ForeGrip", true, false) as Node3D).position + Vector3(0.0, -0.038, -0.012)
+		_reach(skel, ".L", gun * Transform3D(flip * in_gun.basis * flip, grip + flip * in_gun.origin), model * Vector3(-0.8, -0.8, 0.1))
+
+	# Bends one arm so that its hand arrives at a pose; the elbow points towards pole
+	func _reach(skel: Skeleton3D, side: String, to: Transform3D, pole: Vector3) -> void:
+		var upper: int = skel.find_bone("UpperArm" + side)
+		var fore: int = skel.find_bone("Forearm" + side)
+		var hand: int = skel.find_bone("Hand" + side)
+		var a: Transform3D = skel.get_bone_global_pose(upper)
+		var b: Transform3D = skel.get_bone_global_pose(fore)
+		var c: Vector3 = skel.get_bone_global_pose(hand).origin
+		var la: float = a.origin.distance_to(b.origin)
+		var lb: float = b.origin.distance_to(c)
+		var way: Vector3 = to.origin - a.origin
+		var d: float = clampf(way.length(), absf(la - lb) + 0.01, la + lb - 0.002)
+		way = way.normalized()
+		var along: float = (la * la + d * d - lb * lb) / (2.0 * d)
+		var elbow: Vector3 = way * along + (pole - way * pole.dot(way)).normalized() * sqrt(maxf(0.0, la * la - along * along))
+		a.basis = Basis(Quaternion((b.origin - a.origin).normalized(), elbow.normalized())) * a.basis
+		skel.set_bone_global_pose(upper, a)
+		b = skel.get_bone_global_pose(fore)
+		c = skel.get_bone_global_pose(hand).origin
+		b.basis = Basis(Quaternion((c - b.origin).normalized(), (a.origin + way * d - b.origin).normalized())) * b.basis
+		skel.set_bone_global_pose(fore, b)
+		skel.set_bone_global_pose(hand, Transform3D(to.basis.orthonormalized(), skel.get_bone_global_pose(hand).origin))
+
+	func _bend(skel: Skeleton3D, bone_name: String, angle: float, about: Vector3 = Vector3.RIGHT) -> void:
+		var bone: int = skel.find_bone(bone_name)
+		if bone == -1:
+			return
+		var pose: Transform3D = skel.get_bone_global_pose(bone)
+		pose.basis = Basis((skel.global_basis.inverse() * ((get_meta("model") as Node3D).global_basis * about)).normalized(), angle) * pose.basis
+		skel.set_bone_global_pose(bone, pose)
 
 
 func setup(model_root: Node3D) -> bool:
@@ -82,6 +178,10 @@ func setup(model_root: Node3D) -> bool:
 	if anim_player == null or skeleton == null:
 		push_error("HeroAnimator: missing AnimationPlayer or Skeleton3D in hero model")
 		return false
+
+	_lean_mod = _LeanModifier.new()
+	_lean_mod.set_meta("model", model_root)
+	skeleton.add_child(_lean_mod)
 
 	# Ensure looping clips actually loop in Godot's imported library
 	for lib_name in anim_player.get_animation_library_list():
@@ -186,6 +286,41 @@ func get_skeleton_rel_path() -> String:
 func _process(delta: float) -> void:
 	if _override_timer > 0.0:
 		_override_timer = maxf(0.0, _override_timer - delta)
+	if _lean_mod != null and _lean_mod.heavy_gun != null:
+		# rolls, flips and throws need their own arms
+		_lean_mod.gun_held = _override_timer <= 0.0 and not _current_loco_state in [&"dodge_roll", &"double_jump_flip"] \
+				and (_action_anim_node.animation == &"blaster_fire_recoil" or not anim_tree.get("parameters/ActionShot/active"))
+
+
+## The machine gun in the hero's hand, or null for every gun that one arm can hold
+func hold_heavy_gun(gun: Node3D) -> void:
+	if _lean_mod != null:
+		_lean_mod.heavy_gun = gun
+
+
+func set_aim_pitch(pitch: float) -> void:
+	if _lean_mod != null:
+		_lean_mod.aim_pitch = pitch
+
+
+func set_lean(amount: float) -> void:
+	if _lean_mod != null:
+		_lean_mod.amount = amount
+
+
+func set_seated(on: bool) -> void:
+	if _lean_mod != null:
+		_lean_mod.seated = on
+
+
+func set_astride(on: bool) -> void:
+	if _lean_mod != null:
+		_lean_mod.astride = on
+
+
+func set_on_fire(amount: float) -> void:
+	if _lean_mod != null:
+		_lean_mod.on_fire = amount
 
 
 func update_locomotion(target_state: StringName) -> void:

@@ -7,7 +7,10 @@ extends Node3D
 
 signal hit_target(target: Node, hit_pos: Vector3, is_crit: bool)
 
-@export var blade_color: Color = Color(0.08, 0.58, 1.0)
+@export var blade_color: Color = Color(0.08, 0.58, 1.0):
+	set(value):
+		blade_color = value
+		_tint_crystal()
 @export var blade_length: float = 1.06
 @export var is_first_person: bool = false
 
@@ -20,6 +23,11 @@ var _swing_is_heavy: bool = false
 var _hit_ids: Dictionary[int, bool] = {}
 var _prev_tip_pos: Vector3 = Vector3.ZERO
 var _owner_body: Node3D
+var _hulls: Array[Node3D] = []  # ships and speeders this swing can reach
+var _last_blade: Array = []  # [emitter, tip, eye] a tick ago
+var _burning: Array = []  # [SaberCuts, mesh, point] the blade is in
+var _struck: bool = false  # this swing has already counted as a hit on a hull
+var _spark_t: float = 0.0
 
 var hilt_node: Node3D
 var blade_mesh: MeshInstance3D
@@ -50,6 +58,7 @@ func _build_components() -> void:
 		# Note: Blender hilt emitter points along +Y; glTF export_yup rotates Blender +Y -> Godot -Z!
 		# Rotate +90° around X so Godot -Z aligns cleanly with local +Y (pointing up out of palm).
 		hilt_node.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		_tint_crystal()
 
 	emitter_marker = Marker3D.new()
 	emitter_marker.position = Vector3(0.0, 0.16, 0.0)
@@ -155,6 +164,20 @@ func _build_components() -> void:
 	add_child(sparks)
 
 
+# The crystal in the hilt's window has the colour of the blade
+func _tint_crystal() -> void:
+	if hilt_node == null:
+		return
+	for mi: MeshInstance3D in hilt_node.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var crystal := mi.mesh.surface_get_material(i) as StandardMaterial3D
+			if crystal != null and crystal.resource_name == "GunCyan":
+				crystal = crystal.duplicate() as StandardMaterial3D
+				crystal.albedo_color = blade_color.darkened(0.9)
+				crystal.emission = blade_color
+				mi.set_surface_override_material(i, crystal)
+
+
 func set_visual_layer(mask: int) -> void:
 	for node in find_children("*", "VisualInstance3D", true, false):
 		var vi := node as VisualInstance3D
@@ -217,12 +240,19 @@ func begin_swing(damage: float, is_heavy: bool = false) -> void:
 	_swing_damage = damage
 	_swing_is_heavy = is_heavy
 	_hit_ids.clear()
+	_stop_burning()
+	_last_blade = []
+	_struck = false
+	_hulls.clear()
+	if _owner_body != null and _owner_body.is_in_group("player"):
+		_hulls = SaberCuts.near(_owner_body.global_position, get_tree())
 	if trail != null:
 		trail.emitting = true
 
 
 func end_swing() -> void:
 	_swing_active = false
+	_stop_burning()
 	if trail != null:
 		trail.emitting = false
 
@@ -257,9 +287,66 @@ func _process(delta: float) -> void:
 		trail.sample_blade(base_p, tip_p)
 
 
-func _physics_process(_delta: float) -> void:
+const HULL_REACH: float = 2.6  # from the eyes
+const BLADE_STEPS: int = 5  # a swing moves half a metre in a tick, the burnt line has to follow the hull in between
+
+
+# Draws the burnt line on a hull where the blade that is seen touches it. Where it ends just before the hull, the line is
+# right behind its tip, as seen by the player.
+func _burn_hulls(delta: float) -> void:
+	var rig: Node3D = _owner_body.get("fp_rig")
+	var seen: Lightsaber = rig.saber if rig != null and _owner_body.get("is_first_person") else self
+	var eye: Vector3 = _owner_body.call("get_eye_position")
+	var blade: Array = [seen.emitter_marker.global_position, seen.tip_marker.global_position, eye]
+	if _last_blade.is_empty():
+		_last_blade = blade
+	_spark_t -= delta
+	for i in range(1, BLADE_STEPS + 1):
+		var b: Array = range(3).map(func(k: int) -> Vector3: return (_last_blade[k] as Vector3).lerp(blade[k], float(i) / BLADE_STEPS))
+		var hit: Array = SaberCuts.touch(_hulls, b[0], b[1])
+		if hit.is_empty():
+			hit = SaberCuts.touch(_hulls, b[2], b[2] + ((b[1] as Vector3) - b[2]).normalized() * HULL_REACH)
+		if hit.is_empty():
+			_stop_burning()
+			continue
+		if not _struck:
+			_struck = true
+			AudioDirector.play_sfx("saber_clash_hit", -3.0, 0.08, 0.8)
+			GameEvents.request_shake.emit(0.3 if _swing_is_heavy else 0.16)
+			if not SaberCuts.is_safe(hit[0]):
+				SaberCuts.of(hit[0]).strike(hit[2], _swing_is_heavy, not _from_outside(hit[0]))
+		if _spark_t <= 0.0:
+			_spark_t = 0.07
+			seen.sparks.global_position = hit[2]
+			seen.sparks.restart()
+		if SaberCuts.is_safe(hit[0]) or not is_instance_valid(hit[1]) or not (hit[1] as Node3D).is_visible_in_tree():
+			_stop_burning()
+			continue
+		var cuts: SaberCuts = SaberCuts.of(hit[0])
+		if not _burning.is_empty() and (_burning[0] != cuts or _burning[1] != hit[1] or (_burning[2] as Vector3).distance_to(hit[2]) > 0.8):
+			_stop_burning()
+		_burning = [cuts, hit[1], hit[2]]
+		cuts.burn(hit[1], hit[2], hit[3])
+	_last_blade = blade
+
+
+# From inside a ship, or while it flies, the blade only leaves marks
+func _from_outside(hull: Node3D) -> bool:
+	var w: Node = FightSync.now.world if FightSync.now != null else null
+	return not hull is SixDofShip or (hull.is_landed and not (w != null and w._hero_aboard_ship and w._boarded_ship == hull))
+
+
+func _stop_burning() -> void:
+	if not _burning.is_empty() and is_instance_valid(_burning[0]):
+		_burning[0].lift()
+	_burning = []
+
+
+func _physics_process(delta: float) -> void:
 	if not _swing_active or not ignited or _owner_body == null:
 		return
+	if not _hulls.is_empty():
+		_burn_hulls(delta)
 	# Swept segment check along blade base -> tip (plus generous melee arc ray ahead)
 	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(emitter_marker.global_position, tip_marker.global_position)
@@ -282,6 +369,8 @@ func _physics_process(_delta: float) -> void:
 		if _hit_ids.has(id):
 			return
 		_hit_ids[id] = true
+		if col is HoverVehicle or col is SixDofShip:
+			return  # see _burn_hulls
 		var hpos: Vector3 = hit["position"]
 		trigger_deflect_flash(hpos, _swing_is_heavy)
 		hit_target.emit(col, hpos, _swing_is_heavy)

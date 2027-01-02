@@ -2,6 +2,7 @@ extends Node
 
 # Main bootstrap scene:
 #   --server                        -> headless authoritative Holonet Core ENet server
+#                                      (the Windows server program is an export with the feature wild_space_server)
 #   --join <host> [--smoke-test]    -> auto-connect client (automated 2-instance gate with --smoke-test)
 #   --quickplay                     -> skip menu straight into Offline Solo Mos Vespera
 #   default                         -> unslopped Main Menu / Hero Creator / Co-op Lobby
@@ -15,6 +16,9 @@ var _smoke_hero_id: String = ""
 
 func _ready() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if OS.has_feature("wild_space_server"):
+		add_child((load("res://scripts/boot/server_window.gd") as GDScript).new())
+		return
 	if args.has("--server"):
 		var err: Error = HolonetNet.start_dedicated_server(ServerConfig.get_port())
 		if err != OK:

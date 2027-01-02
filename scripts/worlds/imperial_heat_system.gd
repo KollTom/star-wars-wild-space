@@ -66,6 +66,10 @@ func _spawn_escalation_wave(pip: int, hero_pos: Vector3) -> void:
 		return
 	if absf(hero_pos.y - _ground_height(hero_pos.x, hero_pos.z)) > 60.0:
 		return  # up in space or aboard a capital ship
+	if not FightSync.goes_first():
+		await get_tree().create_timer(1.0).timeout
+	if FightSync.patrol_is_here(hero_pos):
+		return
 	match pip:
 		1:
 			_spawn_patrol(2, pip, hero_pos)
@@ -81,12 +85,13 @@ func _spawn_escalation_wave(pip: int, hero_pos: Vector3) -> void:
 func _spawn_patrol(count: int, pip: int, hero_pos: Vector3) -> void:
 	var base: Vector3 = _find_spawn_point(hero_pos, 50.0, 65.0)
 	for i in count:
-		var u: FrontierNPC = _make_trooper(pip)
+		var u: FrontierNPC = _make_trooper(pip, i)
 		spawn_parent.add_child(u)
 		var spot: Vector3 = base + Vector3(float(i % 2) * 2.4 - 1.2, 0.0, float(i / 2) * 2.4 - 1.2)
 		spot.y = maxf(base.y, _ground_height(spot.x, spot.z)) + 0.3
 		u.global_position = spot
 		spawned_units.append(u)
+		FightSync.share(u, _key())
 
 
 func _spawn_skiff(count: int, pip: int, hero_pos: Vector3) -> void:
@@ -96,23 +101,41 @@ func _spawn_skiff(count: int, pip: int, hero_pos: Vector3) -> void:
 	dir = dir.rotated(Vector3.UP, 1.2 if randf() < 0.5 else -1.2)
 	var squad: Array[FrontierNPC] = []
 	for i in count:
-		squad.append(_make_trooper(pip, pip >= 5 and i == 0))
+		squad.append(_make_trooper(pip, i))
 	spawned_units.append_array(squad)
 	var skiff := ImperialTroopSkiff.new()
 	spawn_parent.add_child(skiff)
 	skiff.setup(squad, landing, dir, _ground_height)
 	spawned_units.append(skiff)
+	for u: Node3D in squad + [skiff]:
+		FightSync.share(u, _key())
 	GameEvents.toast_message.emit("Imperial troop skiff inbound!")
 
 
-func _make_trooper(pip: int, inquisitor: bool = false) -> FrontierNPC:
+# Co-op: a patrol belongs to the player it is after
+func _key() -> String:
+	return FightSync.HUNTER_PREFIX + str(multiplayer.get_unique_id())
+
+
+# The first soldier of a squad leads it: an officer from pip 2 on, an Inquisitor at pip 5
+func _make_trooper(pip: int, place: int) -> FrontierNPC:
 	var u := NPC_SCENE.instantiate() as FrontierNPC
 	u.role = FrontierNPC.Role.RAIDER_ENEMY
-	u.display_name = "Elite Inquisitor" if inquisitor else ["Imperial Scout", "Stormtrooper", "Heavy Trooper"][clampi(pip - 1, 0, 2)]
+	if pip >= 5 and place == 0:
+		u.visual_variant = "inquisitor"
+	elif pip >= 2 and place == 0:
+		u.visual_variant = "officer"
+	elif pip == 1:
+		u.visual_variant = "scout_trooper"
+	elif pip >= 3 and place % 3 == 1:
+		u.visual_variant = "heavy_trooper"
+	else:
+		u.visual_variant = "magma_trooper" if current_planet == "ignis" else "stormtrooper"
+	u.display_name = {"inquisitor": "Elite Inquisitor", "officer": "Imperial Officer", "scout_trooper": "Imperial Scout", "heavy_trooper": "Heavy Trooper", "magma_trooper": "Magma Trooper", "stormtrooper": "Stormtrooper"}[u.visual_variant]
+	(u.get_node("HealthComponent") as HealthComponent).max_hp = {"inquisitor": 300.0, "heavy_trooper": 150.0}.get(u.visual_variant, 90.0)
 	u.is_imperial = true
 	u.hunter = true
 	u.planet_id = current_planet
-	u.outfit_tint = Color(0.12, 0.10, 0.12, 0.8) if inquisitor else Color(0.88, 0.89, 0.92, 0.75)
 	u.fire_interval = maxf(1.4, 2.9 - float(pip) * 0.25)
 	return u
 

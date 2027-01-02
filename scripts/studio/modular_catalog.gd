@@ -17,6 +17,12 @@ const CATEGORY_LABELS: Dictionary = {
 	"special": "Special",
 }
 
+# The same on every helmet, see canyon_gas.gd for what it does
+const BREATHING_FILTER := {"slot": "filter", "label": "Breathing filter", "pos": Vector3(0.0, -0.135, -0.15), "normal": Vector3(0, 0, -1), "options": [
+	{"id": "none", "label": "No filter", "req_level": 1, "style": "none", "cost": {}, "chip": ""},
+	{"id": "gas_filter", "label": "Miner's gas filter", "req_level": 8, "style": "gas_filter", "cost": {"durasteel": 8, "circuits": 6, "tibanna": 4}, "chip": "gas_filter"},
+]}
+
 const TEMPLATES: Dictionary = {
 	"weapon": [
 		{
@@ -98,9 +104,36 @@ const TEMPLATES: Dictionary = {
 			],
 		},
 		{
+			"id": "z6_repeater",
+			"name": "Z-6 Rotary Blaster",
+			"req_level": 16,
+			"kind": "blaster",
+			"base_dps": 54.0,
+			"base_crit": 0.04,
+			"base_bolt_speed": 92.0,
+			# Seconds between shots at full spin, share of a normal shot's damage, seconds to spin up,
+			# seconds of fire until it overheats, spread in degrees from the hip
+			"repeater": {"interval": 0.065, "shot": 0.42, "spin_up": 0.55, "heat_sec": 6.0, "spread": 1.9},
+			"base_cost": {"durasteel": 14, "circuits": 8, "tibanna": 6, "beskar": 2},
+			"hardpoints": [
+				{"slot": "optic", "label": "Optic", "pos": Vector3(0.0, 0.114, -0.02), "normal": Vector3(0, 1, 0), "options": [
+					{"id": "std", "label": "Open sights", "req_level": 1, "style": "none", "cost": {}, "crit": 0.0, "dps": 0.0, "bolt_speed_bonus": 0.0},
+					{"id": "holo_sight", "label": "Holo reflex sight", "req_level": 4, "style": "holo_sight", "cost": {"circuits": 1}, "crit": 0.04, "dps": 2.0, "bolt_speed_bonus": 6.0},
+				]},
+				{"slot": "barrel", "label": "Barrels", "pos": Vector3(0.0, 0.056, -0.74), "normal": Vector3(0, 0, -1), "options": [
+					{"id": "std", "label": "Six open barrels", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "crit": 0.0, "bolt_speed_bonus": 0.0},
+					{"id": "cryo_collar", "label": "Cryo collar (overheats later)", "req_level": 18, "style": "cryo_collar", "cost": {"circuits": 3, "tibanna": 3}, "dps": 2.0, "crit": 0.0, "bolt_speed_bonus": 0.0, "heat_mult": 0.65},
+				]},
+				{"slot": "core", "label": "Power core", "pos": Vector3(0.046, 0.030, 0.045), "normal": Vector3(1, 0, 0), "options": [
+					{"id": "std", "label": "Standard gas cylinder", "req_level": 1, "style": "none", "cost": {}, "dps": 0.0, "mod": ""},
+					{"id": "overcharge", "label": "Overcharge module", "req_level": 20, "style": "core_amber", "cost": {"circuits": 4, "tibanna": 5}, "dps": 8.0, "mod": "overcharge"},
+				]},
+			],
+		},
+		{
 			"id": "exile_saber",
 			"name": "Exile Lightsaber Hilt",
-			"req_level": 8,
+			"req_level": 1, # gated by its schematic (lightsaber mission or holocron), not by level
 			"kind": "lightsaber",
 			"base_dps": 44.0,
 			"base_crit": 0.12,
@@ -438,7 +471,7 @@ const TEMPLATES: Dictionary = {
 					{"id": "buckler", "label": "Energy buckler", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2}, "hp_bonus": 15.0, "gadget": "buckler"},
 					{"id": "beskar_pauldron", "label": "Heavy Beskar pauldrons", "req_level": 19, "style": "armor_plate", "cost": {"beskar": 2}, "hp_bonus": 45.0},
 				]},
-				{"slot": "gadget", "label": "Tactical gadget", "pos": Vector3(-0.22, 0.05, -0.18), "normal": Vector3(-1, 0, 0), "options": [
+				{"slot": "gadget", "label": "Tactical gadget", "pos": Vector3(-0.15, 0.05, -0.20), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "none", "label": "None", "req_level": 1, "style": "none", "cost": {}, "gadget": ""},
 					{"id": "bacta", "label": "Bacta auto-injector", "req_level": 6, "style": "core_green", "cost": {"circuits": 2}, "gadget": "bacta"},
 					{"id": "sensor_pulse", "label": "Sensor pulse ping", "req_level": 11, "style": "core_blue", "cost": {"circuits": 2}, "gadget": "sensor_pulse"},
@@ -457,7 +490,7 @@ const TEMPLATES: Dictionary = {
 					{"id": "std", "label": "Core pack", "req_level": 1, "style": "none", "cost": {}, "gadget": ""},
 					{"id": "jetpack", "label": "Z-6 Jetpack", "req_level": 9, "style": "jetpack", "cost": {"durasteel": 3, "tibanna": 2}, "gadget": "jetpack"},
 				]},
-				{"slot": "gadget", "label": "Tactical gadget", "pos": Vector3(-0.22, 0.05, -0.18), "normal": Vector3(-1, 0, 0), "options": [
+				{"slot": "gadget", "label": "Tactical gadget", "pos": Vector3(-0.15, 0.05, -0.20), "normal": Vector3(-1, 0, 0), "options": [
 					{"id": "bacta", "label": "Bacta auto-injector", "req_level": 6, "style": "core_green", "cost": {"circuits": 2}, "gadget": "bacta"},
 					{"id": "sensor_pulse", "label": "Sensor pulse ping", "req_level": 11, "style": "core_blue", "cost": {"circuits": 2}, "gadget": "sensor_pulse"},
 				]},
@@ -471,16 +504,17 @@ const TEMPLATES: Dictionary = {
 			"req_level": 1,
 			"base_cost": {"durasteel": 3, "circuits": 1},
 			"hardpoints": [
-				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.02, -0.16), "normal": Vector3(0, 0, -1), "options": [
+				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.085, -0.15), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "std", "label": "Tinted glasteel", "req_level": 1, "style": "none", "cost": {}, "chip": ""},
 					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
 					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 14, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
 				]},
-				{"slot": "side", "label": "Side mount", "pos": Vector3(0.18, 0.14, 0.0), "normal": Vector3(1, 0, 0), "options": [
+				{"slot": "side", "label": "Side mount", "pos": Vector3(0.145, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "none", "label": "Clean rim", "req_level": 1, "style": "none", "cost": {}, "chip": ""},
 					{"id": "rangefinder", "label": "Rangefinder antenna", "req_level": 4, "style": "antenna", "cost": {"circuits": 1}, "chip": "rangefinder"},
 					{"id": "minimap", "label": "Minimap holo-array", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2}, "chip": "minimap"},
 				]},
+				BREATHING_FILTER,
 			],
 		},
 		{
@@ -489,14 +523,15 @@ const TEMPLATES: Dictionary = {
 			"req_level": 9,
 			"base_cost": {"beskar": 2, "circuits": 2},
 			"hardpoints": [
-				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.02, -0.16), "normal": Vector3(0, 0, -1), "options": [
+				{"slot": "visor", "label": "Visor sensor", "pos": Vector3(0.0, 0.085, -0.15), "normal": Vector3(0, 0, -1), "options": [
 					{"id": "threat_tracker", "label": "Tactical tracker (LOS)", "req_level": 6, "style": "core_amber", "cost": {"circuits": 2}, "chip": "threat_tracker"},
 					{"id": "thermal_xray", "label": "Thermal X-ray (walls)", "req_level": 14, "style": "core_blue", "cost": {"circuits": 3, "kyber": 1}, "chip": "thermal_xray"},
 				]},
-				{"slot": "side", "label": "Side mount", "pos": Vector3(0.18, 0.16, 0.0), "normal": Vector3(1, 0, 0), "options": [
+				{"slot": "side", "label": "Side mount", "pos": Vector3(0.145, 0.0, 0.0), "normal": Vector3(1, 0, 0), "options": [
 					{"id": "rangefinder", "label": "Rangefinder antenna", "req_level": 4, "style": "antenna", "cost": {"circuits": 1}, "chip": "rangefinder"},
 					{"id": "minimap", "label": "Minimap holo-array", "req_level": 9, "style": "core_blue", "cost": {"circuits": 2}, "chip": "minimap"},
 				]},
+				BREATHING_FILTER,
 			],
 		},
 	],
@@ -596,6 +631,7 @@ static func get_option_description(opt: Dictionary) -> String:
 		"thermal_xray": bonus.append("Sees targets through walls up to 38m (toggle w/ Y)")
 		"rangefinder": bonus.append("Displays live distance to aimed target")
 		"minimap": bonus.append("Enables corner radar minimap overlay")
+		"gas_filter": bonus.append("Breathe in poisonous gas for 3 minutes, then it has to clear in fresh air")
 	if explicit == "" and bonus.is_empty():
 		if oid in ["std", "none", "timed"]:
 			parts.append("Standard stock configuration with no extra bonuses or material cost.")
@@ -755,21 +791,17 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 					h_inst.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 					root.add_child(h_inst)
 					_pbox(root, Vector3(0.024, 0.78, 0.024), Vector3(0, 0.56, 0), glow)
+					root.get_child(-1).name = "PreviewBlade"
 					return root
 		else:
-			var bp := "res://assets/models/weapons/blaster_frontier.glb"
-			if ResourceLoader.exists(bp):
-				var ps := load(bp) as PackedScene
-				if ps != null:
-					var b_inst := ps.instantiate() as Node3D
-					b_inst.name = "GLB_Blaster_" + template_id
-					# blaster_frontier.glb exported from Blender +Y forward -> ALREADY -Z forward in Godot!
-					if template_id == "e11s_carbine":
-						b_inst.scale = Vector3(1.04, 1.04, 1.48)
-					elif template_id == "dlt19x_sniper":
-						b_inst.scale = Vector3(1.06, 1.06, 1.88)
-					root.add_child(b_inst)
-					return root
+			# Grip at the origin, barrel along -Z.
+			var file: String = {"e11s_carbine": "blaster_e11s", "dlt19x_sniper": "blaster_dlt19x", "z6_repeater": "blaster_z6"}.get(template_id, "blaster_dl44")
+			var b_inst := (load("res://assets/models/weapons/%s.glb" % file) as PackedScene).instantiate() as Node3D
+			b_inst.name = "GLB_Blaster_" + template_id
+			root.add_child(b_inst)
+			if template_id == "z6_repeater":
+				root.add_child(RotaryBarrels.new(b_inst))
+			return root
 	elif category == "special":
 		var g_inst := (load("res://assets/models/weapons/grapple_launcher.glb") as PackedScene).instantiate() as Node3D
 		g_inst.name = "GLB_Special_" + template_id
@@ -837,8 +869,36 @@ static func build_base_preview_mesh(category: String, template_id: String) -> No
 	return root
 
 
+## Where the shots of a gun leave it, in the world: the front end of the barrel with everything screwed onto it
+static func muzzle_of(gun: Node3D) -> Vector3:
+	var rotary := gun.get_node_or_null("RotaryBarrels") as Node3D
+	if rotary != null:
+		return rotary.global_position
+	if not gun.has_meta("tip"):
+		var box := AABB()
+		var parts: Array = gun.find_children("*", "MeshInstance3D", true, false)
+		if gun is MeshInstance3D:
+			parts.append(gun)
+		for m: MeshInstance3D in parts:
+			var b: AABB = gun.global_transform.affine_inverse() * m.global_transform * m.get_aabb()
+			box = b if box.size == Vector3.ZERO else box.merge(b)
+		var mark := gun.find_child("Muzzle", true, false) as Node3D
+		var tip := box.get_center()
+		if mark != null:
+			tip = gun.global_transform.affine_inverse() * mark.global_position
+			tip.z = minf(tip.z, box.position.z)
+		else:  # a gun from the sculptor lies along Y, its longer end is the barrel
+			tip.y = box.end.y if box.end.y > -box.position.y else box.position.y
+		gun.set_meta("tip", tip)
+	return gun.global_transform * (gun.get_meta("tip") as Vector3)
+
+
 static func build_assembled_mesh(category: String, template_id: String, equipped_parts: Dictionary) -> Node3D:
 	var root: Node3D = build_base_preview_mesh(category, template_id)
+	# The Studio picture shows a blue blade; a finished saber gets its real one from Lightsaber
+	var preview_blade: Node = root.get_node_or_null("PreviewBlade")
+	if preview_blade != null:
+		preview_blade.free()
 	var tpl: Dictionary = get_template(category, template_id)
 	for hp in (tpl.get("hardpoints", []) as Array):
 		var slot: String = str(hp["slot"])
@@ -847,7 +907,7 @@ static func build_assembled_mesh(category: String, template_id: String, equipped
 			if str(opt["id"]) == chosen_id:
 				var st: String = str(opt.get("style", "none"))
 				if st != "none" and st != "":
-					var pn: Node3D = build_part_mesh(st)
+					var pn: Node3D = build_part_mesh(st, template_id)
 					pn.position = hp["pos"]
 					root.add_child(pn)
 				break
@@ -859,7 +919,22 @@ static func default_option_id(hardpoint: Dictionary) -> String:
 	return str(((hardpoint["options"] as Array)[0] as Dictionary)["id"])
 
 
-static func build_part_mesh(style: String) -> Node3D:
+## The plain metal of the Mandalorian helmet, read from its model so that parts always match it
+static func _mando_metal() -> StandardMaterial3D:
+	var helmet := (load("res://assets/models/weapons/helmet_mando.glb") as PackedScene).instantiate()
+	var metal: StandardMaterial3D = null
+	for mi: MeshInstance3D in helmet.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i) as StandardMaterial3D
+			if m != null and m.resource_name == "Beskar":
+				metal = m.duplicate() as StandardMaterial3D
+				metal.albedo_texture = null  # painted for the helmet's own shape
+	helmet.free()
+	return metal
+
+
+## template_id: what the part is fitted to, a filter on the Mandalorian helmet takes the helmet's metal
+static func build_part_mesh(style: String, template_id: String = "") -> Node3D:
 	if style.begins_with("grapple_"):
 		return (load("res://assets/models/weapons/%s.glb" % style) as PackedScene).instantiate() as Node3D
 	var root := Node3D.new()
@@ -970,6 +1045,17 @@ static func build_part_mesh(style: String) -> Node3D:
 				_pbox_rot(root, Vector3(0.005, 0.010, 0.042), Vector3(sx * 0.85, 0.0, -0.155), Vector3(0.0, -sgn_f(sx) * 18.0, 0.0), steel)
 			_psphere(root, 0.011, Vector3(0.0, 0.0, -0.132), glow_cyan)
 
+		"cryo_collar":
+			# Cooling ring around the front of all six barrels: frosted core, copper windings, six lugs
+			_ptorus(root, 0.052, 0.063, Vector3(0.0, 0.0, 0.040), Vector3(90.0, 0.0, 0.0), dark_ti)
+			_ptorus(root, 0.052, 0.063, Vector3(0.0, 0.0, 0.004), Vector3(90.0, 0.0, 0.0), dark_ti)
+			_ptorus(root, 0.053, 0.0605, Vector3(0.0, 0.0, 0.022), Vector3(90.0, 0.0, 0.0), glow_cyan)
+			for rz in [0.013, 0.031]:
+				_ptorus(root, 0.053, 0.0612, Vector3(0.0, 0.0, rz), Vector3(90.0, 0.0, 0.0), copper)
+			for k in 6:
+				var a: float = TAU * (k + 0.5) / 6.0
+				_pbox_rot(root, Vector3(0.016, 0.009, 0.050), Vector3(cos(a) * 0.0605, sin(a) * 0.0605, 0.022), Vector3(0.0, 0.0, rad_to_deg(a) + 90.0), steel)
+
 		"crossguard":
 			# Sculpted Beskar emitter collar + angled side-vent quillons + recessed glowing amber blades
 			_pcyl(root, 0.032, 0.028, 0.056, Vector3(0.0, 0.0, 0.0), Vector3.ZERO, beskar)
@@ -1069,6 +1155,46 @@ static func build_part_mesh(style: String) -> Node3D:
 			# Lies along a vertical saber hilt instead of along a -Z barrel
 			_build_energy_core(root, dark_ti, steel, copper, glow_amber)
 			root.rotation_degrees.x = 90.0
+		"gas_filter":
+			# Two big screw-in canisters on the cheeks, a snout with the breathing valve between them, hoses to the back
+			var rubber := StandardMaterial3D.new()
+			rubber.albedo_color = Color(0.07, 0.07, 0.075)
+			rubber.roughness = 0.9
+			var paint := StandardMaterial3D.new()
+			paint.albedo_color = Color(0.62, 0.42, 0.13)
+			paint.metallic = 0.25
+			paint.roughness = 0.55
+			if template_id == "mando_tvisor":
+				var metal := _mando_metal()
+				if metal != null:
+					paint = metal
+					copper = metal
+					steel = gunmetal  # the insert stays dark
+			_pcyl(root, 0.030, 0.042, 0.055, Vector3(0.0, 0.0, -0.012), Vector3(-90.0, 0.0, 0.0), rubber, 20)
+			_pcyl(root, 0.027, 0.031, 0.016, Vector3(0.0, 0.0, -0.044), Vector3(-90.0, 0.0, 0.0), gunmetal, 20)
+			_ptorus(root, 0.022, 0.030, Vector3(0.0, 0.0, -0.051), Vector3(90.0, 0.0, 0.0), copper)
+			for y in [-0.012, -0.004, 0.004, 0.012]:
+				_pbox(root, Vector3(0.034, 0.0035, 0.006), Vector3(0.0, y, -0.053), steel)
+			for side: float in [-1.0, 1.0]:
+				var can := Node3D.new()
+				can.position = Vector3(side * 0.058, -0.014, -0.004)
+				can.rotation_degrees = Vector3(-14.0, -side * 42.0, 0.0)
+				root.add_child(can)  # its own -Z points away from the face
+				_pcyl(can, 0.021, 0.025, 0.030, Vector3(0.0, 0.0, 0.006), Vector3(-90.0, 0.0, 0.0), rubber, 18)
+				_pcyl(can, 0.037, 0.037, 0.046, Vector3(0.0, 0.0, -0.030), Vector3(-90.0, 0.0, 0.0), paint, 24)
+				for rz in [-0.009, -0.030, -0.051]:
+					_ptorus(can, 0.033, 0.0395, Vector3(0.0, 0.0, rz), Vector3(90.0, 0.0, 0.0), gunmetal)
+				_pcyl(can, 0.031, 0.036, 0.008, Vector3(0.0, 0.0, -0.057), Vector3(-90.0, 0.0, 0.0), steel, 24)
+				for hole in 7:
+					var a: float = float(hole) * TAU / 6.0
+					var at := Vector3.ZERO if hole == 6 else Vector3(cos(a), sin(a), 0.0) * 0.019
+					_pcyl(can, 0.0062, 0.0062, 0.004, at + Vector3(0.0, 0.0, -0.0605), Vector3(90.0, 0.0, 0.0), dark_ti, 10)
+				_psphere(can, 0.0048, Vector3(0.0, 0.040, -0.020), glow_green, 8)
+				_pbox(can, Vector3(0.012, 0.007, 0.016), Vector3(0.0, 0.0375, -0.020), dark_ti)
+				# Ribbed hose along the jaw
+				for i in 22:
+					var t: float = float(i) / 21.0
+					_psphere(root, 0.0125 if i % 2 == 0 else 0.0108, Vector3(side * lerpf(0.060, 0.120, sin(t * PI * 0.5)), lerpf(-0.030, -0.012, t), lerpf(0.004, 0.125, t)), rubber, 10)
 	return root
 
 

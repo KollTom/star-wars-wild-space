@@ -28,6 +28,7 @@ SolidCompression=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
+SetupIconFile=..\..\assets\icon\wild_space.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 VersionInfoVersion=0.6.1.0
 VersionInfoProductName={#MyAppName}

@@ -7,7 +7,7 @@ extends Control
 signal ability_toggled(chip_id: String, enabled: bool)
 
 const SLICE_DEFS: Array[Dictionary] = [
-	{"id": "threat_tracker", "label": "Tactical Tracker", "sub": "LOS entities",   "color": Color(0.95, 0.42, 0.24)},
+	{"id": "threat_tracker", "label": "Tactical Tracker", "sub": "Targets in view",   "color": Color(0.95, 0.42, 0.24)},
 	{"id": "thermal_xray",   "label": "Thermal X-Ray",    "sub": "38m wall scan",  "color": Color(0.28, 0.90, 1.00)},
 	{"id": "rangefinder",    "label": "Rangefinder",      "sub": "Eye distance",   "color": Color(0.42, 0.92, 0.58)},
 	{"id": "minimap",        "label": "Holo Minimap",     "sub": "Radar overlay",  "color": Color(0.32, 0.72, 1.00)},

@@ -3,11 +3,13 @@ extends PanelContainer
 
 # Interactive Slicing / Hacking Terminal modal styled with FrontierTheme.
 # Lists ONLY active mission targets (zero random ship clutter) and scales
-# stage count, sequence length, frequency lock window, and time limit by INT + Slicer Spikes.
+# sequence length, frequency lock window, and time limit by INT + Slicer Spikes.
+# A hack is always ROUNDS rounds in a row; one mistake goes back to round 1 while the clock keeps running.
 
 signal slice_succeeded(target_id: String, ship_id: String, target_info: Dictionary)
 signal closed()
 
+const ROUNDS: int = 3
 const SEQ_KEYS: PackedStringArray = ["W", "A", "S", "D"]
 
 const SLICING_TARGETS: Dictionary = {
@@ -62,7 +64,7 @@ var _rng := RandomNumberGenerator.new()
 # Live minigame state
 var _phase: String = "idle"  # "idle" | "sequence" | "frequency" | "success" | "failed"
 var _stage_idx: int = 0
-var _total_stages: int = 2
+var _total_stages: int = ROUNDS
 var _sequence: PackedStringArray = PackedStringArray()
 var _seq_cursor: int = 0
 var _cursor_pos: float = 0.0
@@ -71,6 +73,7 @@ var _lock_center: float = 0.5
 var _lock_half_w: float = 0.14
 var _time_remaining: float = 0.0
 var _anim_t: float = 0.0
+var _error_t: float = 0.0  # seconds the red "back to round 1" warning still shows
 var _boot_lines: PackedStringArray = PackedStringArray()
 var _spike_active: bool = false
 
@@ -127,15 +130,13 @@ static func get_available_targets(hero_stats: HeroStats, active_missions_overrid
 static func compute_slicing_params(target: Dictionary, int_attr: int, use_spike: bool) -> Dictionary:
 	var diff: int = clampi(int(target.get("difficulty", 1)), 1, 5)
 	var intel: int = clampi(int_attr, 1, 20)
-	var base_stages: int = clampi(1 + diff, 2, 5)
-	var stages: int = base_stages - (1 if (intel >= 7 or use_spike) else 0)
-	stages = maxi(1, stages)
-	var seq_len: int = clampi(2 + diff - int(intel / 4) - (1 if use_spike else 0), 2, 6)
-	var lock_window: float = clampf(0.18 + float(intel) * 0.022 + (0.14 if use_spike else 0.0) - float(diff) * 0.022, 0.10, 0.50)
-	var cursor_speed: float = clampf(0.85 + float(diff) * 0.24 - float(intel) * 0.032 - (0.18 if use_spike else 0.0), 0.42, 1.85)
-	var time_limit: float = clampf(26.0 + float(intel) * 2.4 + (12.0 if use_spike else 0.0) - float(diff) * 1.5, 18.0, 68.0)
+	var spike: float = 1.0 if use_spike else 0.0
+	var seq_len: int = clampi(3 + diff - int(intel / 4) - int(spike), 3, 7)
+	var lock_window: float = clampf(0.17 + float(intel) * 0.015 + 0.10 * spike - float(diff) * 0.012, 0.10, 0.45)
+	var cursor_speed: float = clampf(0.80 + float(diff) * 0.10 - float(intel) * 0.02 - 0.15 * spike, 0.45, 1.40)
+	var time_limit: float = clampf(20.0 + float(intel) + 8.0 * spike - float(diff), 15.0, 45.0)
 	return {
-		"stages": stages,
+		"stages": ROUNDS,
 		"seq_length": seq_len,
 		"lock_window": lock_window,
 		"cursor_speed": cursor_speed,
@@ -175,7 +176,7 @@ func _build_ui() -> void:
 	title_v.add_child(_title_lbl)
 
 	_sub_lbl = Label.new()
-	_sub_lbl.text = "Active mission relays only · INT scales windows & stages"
+	_sub_lbl.text = "3 rounds in a row · one mistake sends you back to round 1"
 	_sub_lbl.add_theme_font_size_override("font_size", 11)
 	_sub_lbl.add_theme_color_override("font_color", FrontierTheme.COL_INK_MUTED)
 	title_v.add_child(_sub_lbl)
@@ -286,10 +287,10 @@ func _build_ui() -> void:
 
 	_start_btn = Button.new()
 	_start_btn.name = "StartSliceButton"
-	_start_btn.text = "INITIATE SLICE"
+	_start_btn.text = "START [Space]"
 	_start_btn.custom_minimum_size = Vector2(168, 36)
 	FrontierTheme.apply_button(_start_btn, true, 14, 7)
-	_start_btn.pressed.connect(start_slice)
+	_start_btn.pressed.connect(_continue)
 	act_row.add_child(_start_btn)
 
 	_seq_btn_row = HBoxContainer.new()
@@ -387,7 +388,7 @@ func _refresh_target_summary() -> void:
 	var tid: String = str(_selected_target["target_id"])
 	var already: bool = HolonetNet != null and HolonetNet.is_target_sliced(tid)
 	_desc_lbl.text = str(_selected_target.get("desc", "")) + ("  [ALREADY DISABLED]" if already else "")
-	_stats_lbl.text = "INT %d%s  ·  Stages: %d  ·  Seq: %d keys  ·  Lock Window: %.0f%%  ·  Timer: %.0fs" % [
+	_stats_lbl.text = "INT %d%s  ·  Rounds: %d  ·  Sequence: %d keys  ·  Green band: %.0f%%  ·  Time: %.0fs" % [
 		intel,
 		" + SPIKE" if use_sp else "",
 		int(_params["stages"]),
@@ -398,6 +399,7 @@ func _refresh_target_summary() -> void:
 
 
 func start_slice(use_spike_override: int = -1) -> bool:
+	_error_t = 0.0
 	if _selected_target.is_empty():
 		return false
 	var st: HeroStats = _get_hero_stats()
@@ -434,7 +436,7 @@ func _begin_stage() -> void:
 	_cursor_dir = 1.0
 	_lock_center = _rng.randf_range(0.24, 0.76)
 	_phase = "sequence"
-	_append_log("> Stage %d/%d — Match node routing sequence." % [_stage_idx + 1, _total_stages])
+	_append_log("> Round %d/%d: match the key sequence." % [_stage_idx + 1, _total_stages])
 	_sync_controls_for_phase()
 
 
@@ -450,29 +452,29 @@ func submit_sequence_key(key_char: String) -> bool:
 			_append_log("> Routing accepted. Lock carrier frequency [Space]!")
 		_sync_controls_for_phase()
 		return true
-	# Wrong key resets current sequence cursor & costs 2.0s penalty
-	_seq_cursor = 0
-	_time_remaining = maxf(0.0, _time_remaining - 2.0)
-	_append_log("> Mismatch '%s' (expected '%s')! -2.0s." % [k, expected])
-	_sync_controls_for_phase()
+	_back_to_first_round("Wrong key '%s', '%s' was next." % [k, expected])
 	return false
+
+
+func _back_to_first_round(why: String) -> void:
+	_append_log("> ERROR: %s Back to round 1." % why)
+	_stage_idx = 0
+	_error_t = 1.6
+	_begin_stage()
 
 
 func attempt_frequency_lock() -> bool:
 	if _phase != "frequency":
 		return false
 	if absf(_cursor_pos - _lock_center) <= _lock_half_w:
-		_append_log("> Frequency locked! Node %d bypassed." % (_stage_idx + 1))
+		_append_log("> Frequency locked! Round %d done." % (_stage_idx + 1))
 		_stage_idx += 1
 		if _stage_idx >= _total_stages:
 			_complete_slice_success()
 		else:
 			_begin_stage()
 		return true
-	_time_remaining = maxf(0.0, _time_remaining - 2.5)
-	_append_log("> Carrier drift! Wait for green band (-2.5s).")
-	if _time_remaining <= 0.0:
-		_fail_slice("Signal trace completed — slice aborted.")
+	_back_to_first_round("Missed the green band.")
 	return false
 
 
@@ -503,17 +505,17 @@ func _sync_controls_for_phase() -> void:
 	var has_target: bool = not _selected_target.is_empty()
 	_start_btn.visible = (_phase in ["idle", "success", "failed"])
 	_start_btn.disabled = not has_target
-	_start_btn.text = "RETRY SLICE" if _phase == "failed" else ("SLICE COMPLETE" if _phase == "success" else "INITIATE SLICE")
+	_start_btn.text = "TRY AGAIN [Space]" if _phase == "failed" else ("DONE [Space]" if _phase == "success" else "START [Space]")
 	_seq_btn_row.visible = (_phase == "sequence")
 	_lock_btn.visible = (_phase == "frequency")
 	if _target_opt != null:
 		_target_opt.disabled = (not has_target) or (_phase in ["sequence", "frequency"])
 
 	if _phase == "idle":
-		_phase_lbl.text = "Ready — select an active mission relay" if has_target else "No active mission relays"
+		_phase_lbl.text = "Ready. Finish 3 rounds in a row, one mistake sends you back to round 1" if has_target else "No active mission relays"
 		_seq_lbl.text = ""
 	elif _phase == "sequence":
-		_phase_lbl.text = "STAGE %d/%d — Enter node routing sequence (W/A/S/D)" % [_stage_idx + 1, _total_stages]
+		_phase_lbl.text = _round_text("enter the key sequence (W/A/S/D)")
 		var parts: PackedStringArray = PackedStringArray()
 		for i in _sequence.size():
 			if i < _seq_cursor:
@@ -524,14 +526,18 @@ func _sync_controls_for_phase() -> void:
 				parts.append(" %s " % _sequence[i])
 		_seq_lbl.text = "   ".join(parts)
 	elif _phase == "frequency":
-		_phase_lbl.text = "STAGE %d/%d — Lock carrier inside the green band [Space]" % [_stage_idx + 1, _total_stages]
+		_phase_lbl.text = _round_text("press [Space] while the needle is in the green band")
 		_seq_lbl.text = "CARRIER LOCK"
 	elif _phase == "success":
-		_phase_lbl.text = "RELAY DISABLED — Squad boarding approach open!"
+		_phase_lbl.text = "All 3 rounds done. The hack is complete."
 		_seq_lbl.text = "ACCESS GRANTED"
 	else:
-		_phase_lbl.text = "TRACE FAILED — Retry when ready"
+		_phase_lbl.text = "Out of time. Try again when you are ready."
 		_seq_lbl.text = "DISCONNECTED"
+
+
+func _round_text(todo: String) -> String:
+	return ("MISTAKE, BACK TO " if _error_t > 0.0 else "") + "ROUND %d OF %d: %s" % [_stage_idx + 1, _total_stages, todo]
 
 
 func _append_log(line: String) -> void:
@@ -542,11 +548,17 @@ func _append_log(line: String) -> void:
 		_log_lbl.text = "\n".join(_boot_lines)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+# _input, so a button that was clicked before can't swallow Space or the arrow keys
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or get_tree().paused:
 		return
-	if _phase == "sequence" and event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
-		var kc: int = (event as InputEventKey).physical_keycode
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var kc: int = (event as InputEventKey).physical_keycode
+	if kc == KEY_SPACE:
+		_continue()
+		get_viewport().set_input_as_handled()
+	elif _phase == "sequence":
 		var map_k: String = ""
 		match kc:
 			KEY_W, KEY_UP: map_k = "W"
@@ -556,22 +568,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		if map_k != "":
 			submit_sequence_key(map_k)
 			get_viewport().set_input_as_handled()
-	elif _phase == "frequency" and event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
-		if (event as InputEventKey).physical_keycode == KEY_SPACE:
-			attempt_frequency_lock()
-			get_viewport().set_input_as_handled()
+
+
+# Space: the next step, whatever that is right now
+func _continue() -> void:
+	match _phase:
+		"frequency": attempt_frequency_lock()
+		"success": closed.emit()
+		"idle", "failed": start_slice()
 
 
 func _process(delta: float) -> void:
-	if not visible:
+	if not is_visible_in_tree() or get_tree().paused:
 		return
 	_anim_t += delta
+	if _error_t > 0.0:
+		_error_t -= delta
+		if _error_t <= 0.0:
+			_sync_controls_for_phase()
+	_phase_lbl.add_theme_color_override("font_color", FrontierTheme.COL_ERR if _error_t > 0.0 else FrontierTheme.COL_INK)
 	if _phase in ["sequence", "frequency"]:
 		_time_remaining = maxf(0.0, _time_remaining - delta)
 		if _timer_bar != null:
 			_timer_bar.value = _time_remaining
 		if _time_remaining <= 0.0:
-			_fail_slice("Signal trace completed — slice aborted.")
+			_fail_slice("Out of time.")
 		if _phase == "frequency":
 			var spd: float = float(_params.get("cursor_speed", 1.0))
 			_cursor_pos += _cursor_dir * spd * delta
@@ -597,7 +618,7 @@ func _draw_crt() -> void:
 		_crt.draw_line(Vector2(x, 0), Vector2(x, sz.y), Color(0.14, 0.44, 0.30, 0.12), 1.0)
 
 	# Node routing diagram at top third
-	var n_nodes: int = maxi(2, _total_stages if _phase != "idle" else 3)
+	var n_nodes: int = _total_stages
 	var ny: float = sz.y * 0.24
 	for i in n_nodes:
 		var nx: float = lerpf(44.0, sz.x - 44.0, float(i) / float(maxi(1, n_nodes - 1)))
@@ -622,7 +643,7 @@ func _draw_crt() -> void:
 		var x: float = lerpf(20.0, sz.x - 20.0, t)
 		var y: float = wy + sin(x * freq + _anim_t * 5.2) * amp * (0.65 + 0.35 * cos(t * PI * 3.0 - _anim_t * 2.1))
 		pts.append(Vector2(x, y))
-	_crt.draw_polyline(pts, COL_PHOSPHOR if _phase != "failed" else FrontierTheme.COL_ERR, 2.2)
+	_crt.draw_polyline(pts, COL_PHOSPHOR if _phase != "failed" and _error_t <= 0.0 else FrontierTheme.COL_ERR, 2.2)
 
 	# Frequency lock bar at bottom quarter
 	var bar_x0: float = 28.0

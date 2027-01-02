@@ -5,7 +5,9 @@ extends RefCounted
 # and live 3D applicator for hero_exile.glb (3P Hero, RemoteHero, & 3D Studio Turntable).
 # Verified hero_exile.glb surfaces:
 #   0: TunicSand, 1: PonchoOchre, 2: LeatherDark, 3: ArmorDurasteel, 4: TrimBrass,
-#   5: SkinWarm, 6: HairUmber, 7: JetpackGlow, 8: EyeWhite, 9: EyeIris
+#   5: SkinWarm, 6: HairUmber, 7: JetpackGlow, 8: EyeWhite, 9: EyeIris, HairBrows (brows and beard)
+# The heroes' textures are neutral painted shading, so a picked colour multiplies them.
+# Built by tools/character_sculpt/build_heroes.py.
 
 const SKIN_ORDER: PackedStringArray = ["fair", "warm_tan", "bronze", "deep_umber", "twilek_cyan", "mirialan_sage"]
 const SKIN_SWATCHES: Dictionary = {
@@ -200,7 +202,6 @@ static func _dup_tinted(src: Material, col: Color, roughness_override: float = -
 	var m: StandardMaterial3D
 	if src is StandardMaterial3D:
 		m = (src as StandardMaterial3D).duplicate() as StandardMaterial3D
-		m.albedo_texture = null
 	else:
 		m = StandardMaterial3D.new()
 	m.albedo_color = col
@@ -209,6 +210,15 @@ static func _dup_tinted(src: Material, col: Color, roughness_override: float = -
 	if metallic_override >= 0.0:
 		m.metallic = metallic_override
 	return m
+
+
+## Every style except the hero's own cut replaces the sculpted hair and what ties it; brows, beard and head bands stay.
+static func _hair_material(base_mat: Material, mname: String, hair_style: String, hair_col: Color) -> Material:
+	if hair_style != "frontier" and not (mname.contains("brows") or mname.contains("band")):
+		return _make_hidden_material()
+	if mname.contains("band") or mname.contains("tie"):
+		return base_mat
+	return _dup_tinted(base_mat, hair_col, 0.84)
 
 
 static func _is_equipment_socket_node(node: Node, root: Node) -> bool:
@@ -238,7 +248,7 @@ static func set_helmet_hair_hidden(model_root: Node3D, hide_hair: bool, appearan
 
 	for mi_var in model_root.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_var as MeshInstance3D
-		if mi == null or mi.mesh == null or _is_equipment_socket_node(mi, model_root):
+		if mi == null or mi.mesh == null or _is_equipment_socket_node(mi, model_root) or mi.has_meta("_custom_hair"):
 			continue
 		var is_hero_main: bool = (mi.name == "HeroExileMesh")
 		for si in mi.mesh.get_surface_count():
@@ -249,15 +259,32 @@ static func set_helmet_hair_hidden(model_root: Node3D, hide_hair: bool, appearan
 				continue
 			if hide_hair:
 				mi.set_surface_override_material(si, _make_hidden_material())
+			elif app.is_empty():
+				mi.set_surface_override_material(si, null)
 			else:
-				if app.is_empty():
-					mi.set_surface_override_material(si, null)
-				elif hair_style == "lekku":
-					mi.set_surface_override_material(si, _make_hidden_material())
-				elif hair_style == "hood":
-					mi.set_surface_override_material(si, _dup_tinted(base_mat, hair_col.darkened(0.55), 0.96))
-				else:
-					mi.set_surface_override_material(si, _dup_tinted(base_mat, hair_col, 0.84))
+				mi.set_surface_override_material(si, _hair_material(base_mat, mname, hair_style, hair_col))
+
+
+## Outfit pieces worn on the chest and shoulders ("Vest" materials) come off under armour, so they never poke through.
+static func set_armor_worn(model_root: Node3D, worn: bool) -> void:
+	if model_root == null:
+		return
+	model_root.set_meta("_armor_worn", worn)
+	var mi := model_root.find_child("HeroExileMesh", true, false) as MeshInstance3D
+	if mi == null or mi.mesh == null:
+		return
+	for si in mi.mesh.get_surface_count():
+		var base_mat: Material = mi.mesh.surface_get_material(si)
+		if base_mat == null or not base_mat.resource_name.contains("Vest"):
+			continue
+		var cur: Material = mi.get_surface_override_material(si)
+		var is_off: bool = cur != null and cur.has_meta("_worn_look")
+		if worn and not is_off:
+			var off := _make_hidden_material()
+			off.set_meta("_worn_look", [cur])
+			mi.set_surface_override_material(si, off)
+		elif not worn and is_off:
+			mi.set_surface_override_material(si, cur.get_meta("_worn_look")[0])
 
 
 static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_layer_mask: int = 1, hide_hair_for_helmet: bool = false) -> void:
@@ -300,12 +327,7 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 			elif mname.contains("skin") or (mname == "" and si == 5):
 				override_mat = _dup_tinted(base_mat, skin_col, 0.76)
 			elif mname.contains("hair") or (mname == "" and si == 6):
-				if hair_style == "lekku":
-					override_mat = _make_hidden_material()
-				elif hair_style == "hood":
-					override_mat = _dup_tinted(base_mat, hair_col.darkened(0.55), 0.96)
-				else:
-					override_mat = _dup_tinted(base_mat, hair_col, 0.84)
+				override_mat = _hair_material(base_mat, mname, hair_style, hair_col)
 			elif mname.contains("jetpack") or (mname == "" and si == 7):
 				var jm := _dup_tinted(base_mat, kyber_col, 0.35)
 				jm.emission_enabled = true
@@ -319,8 +341,10 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 					em.emission = eye_col
 					em.emission_energy_multiplier = 0.75
 				override_mat = em
-			if override_mat != null:
+			if override_mat != null or mname.contains("vest"):
 				hero_mesh.set_surface_override_material(si, override_mat)
+		if model_root.get_meta("_armor_worn", false):
+			set_armor_worn(model_root, true)
 
 	# 2. Rebuild sculpted 3D Hair / Hood / Twi'lek Lekku attachment on Head bone
 	var skels := model_root.find_children("*", "Skeleton3D", true, false)
@@ -344,88 +368,18 @@ static func apply_to_model(model_root: Node3D, appearance_raw: Variant, visual_l
 	att.bone_name = "Head"
 	skel.add_child(att)
 
-	var holder := Node3D.new()
+	var holder := (load("res://assets/models/characters/hair_%s.glb" % hair_style) as PackedScene).instantiate() as Node3D
 	holder.name = "Style_" + hair_style
 	att.add_child(holder)
-
-	match hair_style:
-		"ponytail":
-			var hmat := StandardMaterial3D.new()
-			hmat.albedo_color = hair_col; hmat.roughness = 0.84
-			var band_mat := StandardMaterial3D.new()
-			band_mat.albedo_color = acc_col; band_mat.roughness = 0.65
-			# Head bone local +Z points to model front (-Z), so BACK of head is local -Z!
-			_add_part(holder, _cap(0.056, 0.14, hmat), Vector3(0.0, 0.14, -0.115), Vector3(-52.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cyl(0.048, 0.048, 0.036, band_mat), Vector3(0.0, 0.13, -0.11), Vector3(-40.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.042, 0.24, hmat), Vector3(0.0, 0.01, -0.165), Vector3(-16.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.026, 0.18, hmat), Vector3(0.0, -0.13, -0.185), Vector3(-6.0, 0.0, 0.0), visual_layer_mask)
-		"crest":
-			var hmat := StandardMaterial3D.new()
-			hmat.albedo_color = hair_col; hmat.roughness = 0.82
-			_add_part(holder, _cap(0.046, 0.20, hmat), Vector3(0.0, 0.225, 0.02), Vector3(72.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.038, 0.18, hmat), Vector3(0.0, 0.235, -0.04), Vector3(88.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.032, 0.12, hmat), Vector3(0.0, 0.20, 0.095), Vector3(52.0, 0.0, 0.0), visual_layer_mask)
-		"hood":
-			var hood_mat := StandardMaterial3D.new()
-			hood_mat.albedo_color = acc_col; hood_mat.roughness = 0.92; hood_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			var trim_mat := StandardMaterial3D.new()
-			trim_mat.albedo_color = Color(0.76, 0.58, 0.30); trim_mat.roughness = 0.52; trim_mat.metallic = 0.45
-			# Outer draped desert wanderer hood cowl framing face cleanly (drapes toward local -Z back!)
-			var cowl := SphereMesh.new()
-			cowl.radius = 0.168; cowl.height = 0.33; cowl.radial_segments = 16; cowl.rings = 10
-			cowl.material = hood_mat
-			_add_part(holder, cowl, Vector3(0.0, 0.11, -0.025), Vector3(-12.0, 0.0, 0.0), visual_layer_mask)
-			_add_part(holder, _cap(0.10, 0.18, hood_mat), Vector3(0.0, 0.12, -0.11), Vector3(-62.0, 0.0, 0.0), visual_layer_mask)
-			# Mantle rim collar framing shoulders
-			var rim := TorusMesh.new()
-			rim.inner_radius = 0.125; rim.outer_radius = 0.168; rim.rings = 20; rim.ring_segments = 6
-			rim.material = trim_mat
-			_add_part(holder, rim, Vector3(0.0, -0.02, 0.005), Vector3(12.0, 0.0, 0.0), visual_layer_mask)
-		"lekku":
-			# Iconic twin curved Twi'lek head-tails tinted to skin_col + leather browband & brass studs!
-			# Head bone local -Z points behind the head (back of shoulders)!
-			var lmat := StandardMaterial3D.new()
-			lmat.albedo_color = skin_col; lmat.roughness = 0.74
-			var band_mat := StandardMaterial3D.new()
-			band_mat.albedo_color = glove_col; band_mat.roughness = 0.78
-			var stud_mat := StandardMaterial3D.new()
-			stud_mat.albedo_color = Color(0.84, 0.66, 0.32); stud_mat.metallic = 0.72; stud_mat.roughness = 0.34
-			# Leather forehead headband & side studs
-			var band := TorusMesh.new()
-			band.inner_radius = 0.112; band.outer_radius = 0.132; band.rings = 20; band.ring_segments = 6
-			band.material = band_mat
-			_add_part(holder, band, Vector3(0.0, 0.155, 0.008), Vector3(-8.0, 0.0, 0.0), visual_layer_mask)
-			for side in [-1.0, 1.0]:
-				# Brass ear-cone studs
-				_add_part(holder, _cyl(0.028, 0.036, 0.04, stud_mat), Vector3(side * 0.118, 0.12, 0.0), Vector3(0.0, 0.0, 90.0), visual_layer_mask)
-				# 4 smooth tapering lekku segments draping gracefully down BEHIND shoulders (Head local -Z!)
-				_add_part(holder, _cap(0.068, 0.18, lmat), Vector3(side * 0.072, 0.11, -0.085), Vector3(-48.0, side * 12.0, 0.0), visual_layer_mask)
-				_add_part(holder, _cap(0.056, 0.22, lmat), Vector3(side * 0.095, -0.02, -0.145), Vector3(-16.0, side * 8.0, side * -6.0), visual_layer_mask)
-				_add_part(holder, _cap(0.042, 0.22, lmat), Vector3(side * 0.105, -0.18, -0.160), Vector3(-4.0, side * 4.0, side * -4.0), visual_layer_mask)
-				_add_part(holder, _cap(0.026, 0.16, lmat), Vector3(side * 0.102, -0.32, -0.145), Vector3(10.0, 0.0, side * 6.0), visual_layer_mask)
+	var tints: Dictionary = {"hair": hair_col, "accent": acc_col, "skin": skin_col, "leather": glove_col}
+	for mi_var in holder.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_var as MeshInstance3D
+		mi.set_meta("_custom_hair", true)
+		mi.layers = visual_layer_mask
+		for si in mi.mesh.get_surface_count():
+			var base_mat: Material = mi.mesh.surface_get_material(si)
+			for key: String in tints:
+				if base_mat.resource_name.to_lower().begins_with(key):
+					mi.set_surface_override_material(si, _dup_tinted(base_mat, tints[key]))
 	if hide_hair_for_helmet:
 		set_helmet_hair_hidden(model_root, true, app)
-
-
-static func _cap(rad: float, h: float, mat: Material) -> CapsuleMesh:
-	var c := CapsuleMesh.new()
-	c.radius = rad; c.height = h; c.radial_segments = 10; c.rings = 4
-	c.material = mat
-	return c
-
-
-static func _cyl(r_top: float, r_bot: float, h: float, mat: Material) -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = r_top; c.bottom_radius = r_bot; c.height = h; c.radial_segments = 10
-	c.material = mat
-	return c
-
-
-static func _add_part(parent: Node3D, mesh: Mesh, pos: Vector3, rot_deg: Vector3, layer_mask: int) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.position = pos
-	mi.rotation_degrees = rot_deg
-	mi.layers = layer_mask
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	parent.add_child(mi)

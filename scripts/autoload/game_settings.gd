@@ -21,6 +21,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Movement", "action": "crouch",          "label": "Crouch / Drop"},
 	{"group": "Movement", "action": "slide",           "label": "Slide / Evade"},
 	{"group": "Movement", "action": "grapple",         "label": "Grapple hook"},
+	{"group": "Movement", "action": "animal_whistle",  "label": "Whistle for your animal"},
 	{"group": "Movement", "action": "interact",        "label": "Interact / Board / Exit"},
 	{"group": "Combat",   "action": "attack_primary",  "label": "Primary attack / Fire"},
 	{"group": "Combat",   "action": "block_deflect",   "label": "Block / Deflect / ADS"},
@@ -28,6 +29,8 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Combat",   "action": "weapon_blaster",  "label": "Equip blaster"},
 	{"group": "Combat",   "action": "weapon_unarmed",  "label": "Unarmed / Holster"},
 	{"group": "Combat",   "action": "weapon_swap",     "label": "Swap weapon"},
+	{"group": "Combat",   "action": "lean_left",       "label": "Lean left (while aiming)", "shared": true},
+	{"group": "Combat",   "action": "lean_right",      "label": "Lean right (while aiming)", "shared": true},
 	{"group": "Combat",   "action": "saber_ignite",    "label": "Ignite / Retract saber"},
 	{"group": "Combat",   "action": "force_push",      "label": "Force push"},
 	{"group": "Combat",   "action": "force_telekinesis", "label": "Force telekinesis (hold)"},
@@ -42,28 +45,43 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"group": "Ship & UI","action": "galaxy_map",      "label": "Galaxy / Surface map"},
 	{"group": "Ship & UI","action": "inventory",       "label": "Inventory"},
 	{"group": "Ship & UI","action": "character_sheet", "label": "Character sheet"},
+	{"group": "Ship & UI","action": "voice_ptt",       "label": "Voice chat: push to talk (hold)"},
 	{"group": "Ship & UI","action": "power_wep",       "label": "Ship power: Weapons"},
 	{"group": "Ship & UI","action": "power_eng",       "label": "Ship power: Engines"},
 	{"group": "Ship & UI","action": "power_shd",       "label": "Ship power: Shields"},
 	{"group": "Ship & UI","action": "power_bal",       "label": "Ship power: Balanced"},
+	{"group": "Ship & UI","action": "ship_lights",     "label": "Ship lights"},
+	{"group": "Ship & UI","action": "ship_ramp",       "label": "Ship ramp"},
+	{"group": "Ship & UI","action": "ship_scan",       "label": "Ship scanner"},
+	{"group": "Ship & UI","action": "ship_repair",     "label": "Ship repairs"},
+	{"group": "Ship & UI","action": "ship_land",       "label": "Landing assist"},
+	{"group": "Ship & UI","action": "ship_hyperdrive", "label": "Hyperdrive"},
 ]
 
 var flight_sensitivity: float = 0.65
 var flight_invert_y: bool = false
 var flight_auto_bank: bool = true
-var flight_mouse_roll: bool = true
+var ship_zoom: Dictionary = {}  # ship id -> how far the third-person camera is, 1.0 is normal
 var ground_sensitivity: float = 1.0
 var jetpack_flight_mode: bool = true
 var prefer_first_person: bool = true
 var fp_head_bob: bool = true
 var fov_deg: float = 76.0
 var graphics_preset: String = "igpu"
+## Virelia's woods draw so much that 2x edge smoothing costs a third of the picture rate there; FXAA stays.
+var dense_forest: bool = false:
+	set(value):
+		if value != dense_forest:
+			dense_forest = value
+			apply_graphics_preset(graphics_preset, false)
 var camera_shake_enabled: bool = true
 var flash_effects_enabled: bool = true
 var dev_mode: bool = false
 # Runtime-only developer toggles (reset when dev_mode is disabled; removed in M7 pre-ship)
-var dev_unlock_all: bool = false
+var dev_unlock_all: bool = false  # schematics, studio, vehicles, ships
+var dev_unlock_missions: bool = false  # missions, operations, bounties
 var dev_god_mode: bool = false
+var dev_free_fly: bool = false
 
 # All 6 buses matching default_bus_layout.tres
 var master_volume: float = 0.85
@@ -72,11 +90,14 @@ var sfx_volume: float = 0.85
 var ambience_volume: float = 0.75
 var voice_volume: float = 0.90
 var ui_volume: float = 0.80
+var push_to_talk: bool = true  # off: the voice is sent when it is louder than mic_threshold
+var mic_threshold: float = 0.35  # 0 = always sent
 
 var _default_bindings: Dictionary = {}  # StringName -> Array[Dictionary]
 
 
 func _ready() -> void:
+	GpuMemoryReserve.claim()
 	_capture_default_bindings()
 	load_settings()
 	apply_audio()
@@ -89,6 +110,7 @@ func _notification(what: int) -> void:
 
 
 func _exit_tree() -> void:
+	GpuMemoryReserve.release()
 	release_mouse()
 
 
@@ -118,37 +140,63 @@ func _capture_default_bindings() -> void:
 		_default_bindings[act] = list
 
 
-func reset_defaults() -> void:
-	flight_sensitivity = 0.65
-	flight_invert_y = false
-	flight_auto_bank = true
-	flight_mouse_roll = true
-	ground_sensitivity = 1.0
-	jetpack_flight_mode = true
-	prefer_first_person = true
-	fp_head_bob = true
-	fov_deg = 76.0
-	graphics_preset = "igpu"
-	camera_shake_enabled = true
-	flash_effects_enabled = true
-	dev_mode = false
-	dev_unlock_all = false
-	dev_god_mode = false
-	master_volume = 0.85
-	music_volume = 0.70
-	sfx_volume = 0.85
-	ambience_volume = 0.75
-	voice_volume = 0.90
-	ui_volume = 0.80
-	reset_keybindings(false)
-	apply_audio()
-	apply_graphics_preset(graphics_preset, false)
+const SETTINGS_TABS: PackedStringArray = ["controls", "keys", "graphics", "audio"]
+
+
+# tab: one of SETTINGS_TABS, or "" for everything
+func reset_defaults(tab: String = "") -> void:
+	if tab in ["", "controls"]:
+		flight_sensitivity = 0.65
+		flight_invert_y = false
+		flight_auto_bank = true
+		ship_zoom = {}
+		ground_sensitivity = 1.0
+		jetpack_flight_mode = true
+		dev_mode = false
+		clear_dev_toggles()
+	if tab in ["", "keys"]:
+		reset_keybindings(false)
+	if tab in ["", "graphics"]:
+		prefer_first_person = true
+		fp_head_bob = true
+		fov_deg = 76.0
+		graphics_preset = "igpu"
+		camera_shake_enabled = true
+		flash_effects_enabled = true
+		apply_graphics_preset(graphics_preset, false)
+	if tab in ["", "audio"]:
+		master_volume = 0.85
+		music_volume = 0.70
+		sfx_volume = 0.85
+		ambience_volume = 0.75
+		voice_volume = 0.90
+		ui_volume = 0.80
+		push_to_talk = true
+		mic_threshold = 0.35
+		apply_audio()
 	settings_changed.emit()
 	save_settings()
 
 
+func clear_dev_toggles() -> void:
+	dev_unlock_all = false
+	dev_unlock_missions = false
+	dev_god_mode = false
+	dev_free_fly = false
+
+
 func is_dev_unlock_active() -> bool:
 	return dev_mode and dev_unlock_all
+
+
+func are_missions_unlocked() -> bool:
+	return dev_mode and dev_unlock_missions
+
+
+# Switches show their state on the developer buttons
+func dev_button_text(text: String, action_id: String) -> String:
+	var prop: String = {"unlock_all": "dev_unlock_all", "unlock_missions": "dev_unlock_missions", "god_mode": "dev_god_mode", "free_fly": "dev_free_fly"}.get(action_id, "")
+	return text if prop == "" else "%s: %s" % [text, "ON" if get(prop) else "OFF"]
 
 
 func apply_audio() -> void:
@@ -176,7 +224,7 @@ func apply_graphics_preset(preset: String, persist: bool = true) -> void:
 				vp.scaling_3d_scale = 0.85
 				RenderingServer.directional_shadow_atlas_set_size(1024, true)
 			"balanced":
-				vp.msaa_3d = Viewport.MSAA_2X
+				vp.msaa_3d = Viewport.MSAA_DISABLED if dense_forest else Viewport.MSAA_2X
 				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 				vp.scaling_3d_scale = 1.0
 				RenderingServer.directional_shadow_atlas_set_size(2048, true)
@@ -229,6 +277,10 @@ func _events_match(a: InputEvent, b: InputEvent) -> bool:
 	return not da.is_empty() and da == db
 
 
+func _is_shared(act: StringName) -> bool:
+	return REBINDABLE_ACTIONS.any(func(e: Dictionary) -> bool: return StringName(e["action"]) == act and e.has("shared"))
+
+
 func _action_label(act: StringName) -> String:
 	for entry in REBINDABLE_ACTIONS:
 		if StringName(entry["action"]) == act:
@@ -277,9 +329,10 @@ func rebind_action(action: StringName, new_event: InputEvent, persist: bool = tr
 	var swapped_lbl: String = ""
 
 	# Conflict swap: find any other rebindable action using this exact binding
+	# ("shared" actions only work while aiming, so they may use the same key as another action)
 	for entry in REBINDABLE_ACTIONS:
 		var other := StringName(entry["action"])
-		if other == action or not InputMap.has_action(other):
+		if other == action or not InputMap.has_action(other) or entry.has("shared") or _is_shared(action):
 			continue
 		for ev in InputMap.action_get_events(other):
 			if _events_match(ev, clean_new):
@@ -329,7 +382,7 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("flight", "sensitivity", clampf(flight_sensitivity, 0.20, 3.0))
 	cfg.set_value("flight", "invert_y", flight_invert_y)
 	cfg.set_value("flight", "auto_bank", flight_auto_bank)
-	cfg.set_value("flight", "mouse_roll", flight_mouse_roll)
+	cfg.set_value("flight", "ship_zoom", ship_zoom)
 	cfg.set_value("ground", "sensitivity", clampf(ground_sensitivity, 0.25, 3.0))
 	cfg.set_value("ground", "jetpack_flight_mode", jetpack_flight_mode)
 	cfg.set_value("camera", "first_person", prefer_first_person)
@@ -345,6 +398,8 @@ func save_settings(path: String = DEFAULT_PATH) -> Error:
 	cfg.set_value("audio", "ambience_volume", clampf(ambience_volume, 0.0, 1.0))
 	cfg.set_value("audio", "voice_volume",    clampf(voice_volume, 0.0, 1.0))
 	cfg.set_value("audio", "ui_volume",       clampf(ui_volume, 0.0, 1.0))
+	cfg.set_value("audio", "push_to_talk",    push_to_talk)
+	cfg.set_value("audio", "mic_threshold",   clampf(mic_threshold, 0.0, 1.0))
 	for entry in REBINDABLE_ACTIONS:
 		var act := StringName(entry["action"])
 		var prim: InputEvent = get_primary_event(act)
@@ -363,7 +418,7 @@ func load_settings(path: String = DEFAULT_PATH) -> bool:
 	flight_sensitivity = clampf(float(cfg.get_value("flight", "sensitivity", 0.65)), 0.20, 3.0)
 	flight_invert_y = bool(cfg.get_value("flight", "invert_y", false))
 	flight_auto_bank = bool(cfg.get_value("flight", "auto_bank", true))
-	flight_mouse_roll = bool(cfg.get_value("flight", "mouse_roll", true))
+	ship_zoom = cfg.get_value("flight", "ship_zoom", {})
 	ground_sensitivity = clampf(float(cfg.get_value("ground", "sensitivity", 1.0)), 0.25, 3.0)
 	jetpack_flight_mode = bool(cfg.get_value("ground", "jetpack_flight_mode", true))
 	prefer_first_person = bool(cfg.get_value("camera", "first_person", true))
@@ -376,14 +431,15 @@ func load_settings(path: String = DEFAULT_PATH) -> bool:
 	flash_effects_enabled = bool(cfg.get_value("accessibility", "flash_effects", true))
 	dev_mode = bool(cfg.get_value("dev", "enabled", false))
 	if not dev_mode:
-		dev_unlock_all = false
-		dev_god_mode = false
+		clear_dev_toggles()
 	master_volume = clampf(float(cfg.get_value("audio", "master_volume", 0.85)), 0.0, 1.0)
 	music_volume = clampf(float(cfg.get_value("audio", "music_volume", 0.70)), 0.0, 1.0)
 	sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", 0.85)), 0.0, 1.0)
 	ambience_volume = clampf(float(cfg.get_value("audio", "ambience_volume", 0.75)), 0.0, 1.0)
 	voice_volume = clampf(float(cfg.get_value("audio", "voice_volume", 0.90)), 0.0, 1.0)
 	ui_volume = clampf(float(cfg.get_value("audio", "ui_volume", 0.80)), 0.0, 1.0)
+	push_to_talk = bool(cfg.get_value("audio", "push_to_talk", true))
+	mic_threshold = clampf(float(cfg.get_value("audio", "mic_threshold", 0.35)), 0.0, 1.0)
 	if cfg.has_section("keybindings"):
 		for entry in REBINDABLE_ACTIONS:
 			var act := StringName(entry["action"])

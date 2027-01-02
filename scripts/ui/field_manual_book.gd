@@ -22,7 +22,7 @@ const SPREADS: Array[Dictionary] = [
 		"starter": true,
 		"tab": "I. Move",
 		"title": "Chapter I · Movement & Traversal",
-		"body": "Move across settlements and frontier canyons with {move_forward} {move_left} {move_back} {move_right}. Hold {sprint} to sprint, and press {jump} to jump, double jump (with Force Mastery), or fly with an equipped jetpack.\n\nPress {slide} to slide-evade with brief dodge frames, and hold {crouch} to crouch quietly behind cover. Walk into low steps or boarding ramps to step up automatically.\n\nWhile jumping against a wall, hold {move_forward} and {jump} to climb and mantle over ledges. Press {grapple} to launch your grappling hook onto roofs and mesas, and press {camera_toggle} anytime to switch between first-person and third-person view.",
+		"body": "Move across settlements and frontier canyons with {move_forward} {move_left} {move_back} {move_right}. Hold {sprint} to sprint, and press {jump} to jump[f], double jump (with Force Mastery)[/f], or fly with an equipped jetpack. Sprinting[f] and air jumps[/f] cost stamina, in the air too.\n\nPress {slide} to slide-evade with brief dodge frames, and hold {crouch} to crouch quietly behind cover. Walk into low steps or boarding ramps to step up automatically.\n\nWhile jumping against a wall, hold {move_forward} and {jump} to climb and mantle over ledges. Anything too steep to walk on can be climbed, and {jump} lets go again. Press {grapple} to launch your grappling hook onto roofs and mesas, and press {camera_toggle} anytime to switch between first-person and third-person view.",
 		"tips": "{move_forward}{move_left}{move_back}{move_right} Move  ·  {sprint} Sprint  ·  {jump} Jump/Jetpack\n{slide} Slide  ·  {crouch} Crouch  ·  {grapple} Grapple  ·  {camera_toggle} Camera",
 		"image": "res://assets/textures/ui/manual/manual_movement.png",
 		"caption": "Climb canyon masonry and ride grappling lines over Mos Vespera.",
@@ -32,8 +32,8 @@ const SPREADS: Array[Dictionary] = [
 		"starter": true,
 		"tab": "II. Combat",
 		"title": "Chapter II · Combat, Dual Blasters & Grenades",
-		"body": "Press {weapon_saber} for your Lightsaber (Force-sensitive heroes only), {weapon_blaster} for your Primary Blaster, {weapon_unarmed} for your Secondary Blaster, and {throw_grenade} to equip Grenades. Hold {weapon_wheel} or {weapon_swap} to open the radial Weapon Wheel.\n\n{attack_primary} swings a three-hit saber combo, fires blasters, throws equipped grenades, or hurls Force-lifted objects. {block_deflect} blocks with a blade (timed blocks deflect bolts), aims down sights with blasters, or shows the parabolic landing arc for grenades.\n\nScoped rifles zoom in and out with the mouse wheel. Press {saber_ignite} to ignite or stow your blade, and hold {helmet_wheel} to open the Helmet Ability Wheel for X-Ray tracking and rangefinder chips.",
-		"tips": "{weapon_saber}/{weapon_blaster}/{weapon_unarmed}/{throw_grenade} Weapons  ·  Hold {weapon_wheel}/{weapon_swap} Wheel\n{attack_primary} Attack/Throw  ·  {block_deflect} Block/ADS/Arc  ·  Hold {helmet_wheel} Helmet Wheel",
+		"body": "Press [f]{weapon_saber} for your Lightsaber, {weapon_blaster} for your Primary Blaster, {weapon_unarmed}[/f][n]{weapon_saber} for your Primary Blaster, {weapon_blaster}[/n] for your Secondary Blaster, and {throw_grenade} to equip Grenades. Hold {weapon_wheel} or {weapon_swap} to open the radial Weapon Wheel.\n\n{attack_primary} [f]swings a three-hit saber combo, [/f]fires blasters[f],[/f][n] or[/n] throws equipped grenades[f], or hurls Force-lifted objects[/f]. {block_deflect} [f]blocks with a blade (timed blocks deflect bolts), [/f]aims down sights with blasters, or shows the parabolic landing arc for grenades.\n\nWhile you aim a blaster, {lean_left} and {lean_right} lean around a corner.\n\nScoped rifles zoom in and out with the mouse wheel. [f]Press {saber_ignite} to ignite or stow your blade, and hold[/f][n]Hold[/n] {helmet_wheel} to open the Helmet Ability Wheel for X-Ray tracking and rangefinder chips.",
+		"tips": "{weapon_saber}/{weapon_blaster}/{weapon_unarmed}/{throw_grenade} Weapons  ·  Hold {weapon_wheel}/{weapon_swap} Wheel\n{attack_primary} Attack/Throw  ·  {block_deflect} [f]Block/[/f]ADS/Arc  ·  Hold {helmet_wheel} Helmet Wheel",
 		"image": "res://assets/textures/ui/manual/manual_combat.png",
 		"caption": "Keep both a heavy sidearm and a scoped rifle ready for the frontier.",
 	},
@@ -42,7 +42,7 @@ const SPREADS: Array[Dictionary] = [
 		"starter": false,
 		"tab": "III. Loot",
 		"title": "Chapter III · Materials & Credits",
-		"body": "There are 5 crafting materials used in the Outfitter Studio:\n• Durasteel — Scrap piles, ore veins, supply crates, and bandit salvage.\n• Circuits — Salvage crates, relay stations, and defeated tech enemies.\n• Tibanna — Fuel canisters, desert/refinery nodes, and starport trade.\n• Beskar — Rare armored veins, especially on Ignis Prime, and high-tier bounties.\n• Kyber — Rare crystal formations near Force Shrines and Virelia's sanctuary.\n\nHOW TO EARN CREDITS: Take contracts from Mission Tables and Bounty Boards in town, defeat raiders in the wilds, loot crates (which respawn slowly over time), or try your luck at the Cantina Sabacc table.",
+		"body": "There are 5 crafting materials used in the Outfitter Studio:\n• Durasteel — Scrap piles, ore veins, supply crates, and bandit salvage.\n• Circuits — Salvage crates, relay stations, and defeated tech enemies.\n• Tibanna — Fuel canisters, desert/refinery nodes, and starport trade.\n• Beskar — Rare armored veins, especially on Ignis Prime, and high-tier bounties.\n• Kyber — Rare crystal formations near Force Shrines and Virelia's sanctuary.\n\nHOW TO EARN CREDITS: Take missions at a Mission Table, defeat raiders in the wilds, loot crates (which respawn slowly over time), or try your luck at the Cantina Sabacc table.\n\nBOUNTIES: Pick a wanted target at a Bounty Board, follow the blue marker and defeat them. You are paid on the spot.",
 		"tips": "{interact} Harvest Nodes / Open Crates  ·  Mission Tables for Story Rewards\nKessara: Common Scrap  ·  Ignis: Beskar/Ore  ·  Virelia: Kyber",
 		"image": "res://assets/textures/ui/manual/manual_materials.png",
 		"caption": "Refined frontier alloys, gas cells, beskar ingots, and kyber shards.",
@@ -52,7 +52,7 @@ const SPREADS: Array[Dictionary] = [
 		"starter": false,
 		"tab": "IV. Studio",
 		"title": "Chapter IV · Outfitter Studio & Schematics",
-		"body": "Visit any physical Fabrication Workbench (in town plazas or onboard walkable starships) and press {interact} to open the 3D Outfitter Studio. Only unlocked gear schematics and owned ships or vehicles can be modified here.\n\nHover any modifier on the right to read its exact stats and effects. Clicking Build & Equip crafts gear and moves your previous equipped item safely into your backpack (you can carry two blasters in slots #1 and #2!).\n\nShip and vehicle upgrades are PAY-ONCE: click Save and every future spawn keeps those upgrades for free. Press {character_sheet} to spend attribute points, swap equipped gear, or loan items to co-op friends.",
+		"body": "Visit any physical Fabrication Workbench (in town plazas or onboard walkable starships) and press {interact} to open the 3D Outfitter Studio. Only unlocked gear schematics and owned ships or vehicles can be modified here.\n\nHover any modifier on the right to read its exact stats and effects. Clicking Build & Equip crafts gear and moves your previous equipped item safely into your backpack (you can carry two blasters in slots #1 and #2!).\n\nShip and vehicle upgrades are PAY-ONCE: click Save and that ship or vehicle keeps those upgrades for free, forever. Press {character_sheet} to spend attribute points, swap equipped gear, or loan items to co-op friends.",
 		"tips": "{interact} at Fabrication Workbench: Outfitter Studio  ·  {character_sheet} Hero & Gear\nBuild & Equip (Gear)  ·  Save (Ships/Vehicles, Pay-Once)",
 		"image": "res://assets/textures/ui/manual/manual_studio.png",
 		"caption": "Craft and tune every unlocked schematic, armor rig, and owned hull.",
@@ -72,18 +72,18 @@ const SPREADS: Array[Dictionary] = [
 		"starter": false,
 		"tab": "VI. Flight",
 		"title": "Chapter VI · Vehicles, Starships & Space",
-		"body": "Walk near any owned starfighter, speeder, or terminal and press {interact} to board or deploy. Press {force_push} to exit back to foot (or onto a capital ship's interior deck).\n\nIn starships, hold {move_forward} for gas and {move_back} to brake. Steer with the mouse, use {move_left}/{move_right} for yaw, {sprint} to boost, and {grapple} for landing gear. Press {gadget_pulse} in an X-Wing to open or close S-foils. Use {power_wep}–{power_bal} to route power to Weapons, Engines, Shields, or Balanced.\n\nClimb steeply past 980m to enter the unified Wild Space Sector connecting Kessara, Ignis Prime, Virelia, and distant megastructures.",
-		"tips": "{interact} Board/Interact  ·  {force_push} Exit  ·  {move_forward}/{move_back} Gas/Brake  ·  {sprint} Boost\n{grapple} Gear  ·  {gadget_pulse} X-Wing S-Foils  ·  {power_wep}–{power_bal} Power Routing",
+		"body": "Walk near any owned starfighter, speeder, or terminal and press {interact} to board or deploy. Press {force_push} to exit back to foot (or onto a capital ship's interior deck).\n\nOn a speeder, {jump} hops over small cliffs and gaps. The faster you ride, the further you get. The repulsors need a few seconds before the next jump.\n\nIn starships, hold {move_forward} for gas and {move_back} to brake. The ship flies where you look: move the mouse and it turns there by itself, leans into the turn and levels out again. The blue crosshair shows where your guns point. Tap {move_left} or {move_right} twice for a barrel roll. The mouse wheel moves the outside camera closer or further away. Without gas the ship slows down and hovers where it is. {jump} lifts it, {crouch} lowers it, and {ship_land} lands it for you. Broken engines can't hold it up, then it sinks. Use {sprint} to boost, and {grapple} for landing gear. Press {gadget_pulse} in an X-Wing to open or close S-foils. Use {power_wep}–{power_bal} to route power to Weapons, Engines, Shields, or Balanced.\n\n{ship_lights} switches the ship lights, {ship_ramp} the rear ramp or the hangar door of a big ship (a small ship in or near the hangar can open it by radio too, and there are switches beside the door inside), {ship_scan} marks ships around you, {ship_repair} sends your ship's droid out for repairs (they take a while and a heavy hit stops them; without a droid it only puts out fires, and a shipyard terminal repairs the hull; talk to a ship's droid to hear what is broken and what to repair first), and {ship_land} lands for you.\n\nHits break engines, weapons and steering one by one. Without engines you glide: dive for speed and pull up just before the ground, a hard crash explodes. Press {interact} at a broken ship to patch it up, faster with a Portable Repair Droid. The ship you shot down last is marked where it crashed. Its crew defends it while one of them repairs, and after four minutes they fly away. Beat them and the cargo is yours, and patched up the ship flies for a few minutes.\n\nClimb steeply past 980m to reach space. HYPERDRIVE: right-click any place on the map ({galaxy_map}), fly clear of planets and enemy fighters, turn the ship towards the goal, press {ship_hyperdrive} and wait for the power-up. TIE fighters have no hyperdrive, but every ship can fly from world to world.\n\nOnce you own all three big ships, you can hack the ones you meet in space: fly close in a small ship, press {interact}, land in the open hangar, defeat the crew and take the helm. She is yours until you leave her, and the Empire wants her back.",
+		"tips": "{interact} Board/Interact  ·  {force_push} Exit  ·  {move_forward}/{move_back} Gas/Brake  ·  {sprint} Boost\n{grapple} Gear  ·  {gadget_pulse} X-Wing S-Foils  ·  {power_wep}–{power_bal} Power Routing  ·  {ship_hyperdrive} Hyperdrive",
 		"image": "res://assets/textures/ui/manual/manual_flight.png",
-		"caption": "Cockpit instruments, vector lead pip, and unified sector flight.",
+		"caption": "Cockpit instruments, aiming marker, and free flight between the worlds.",
 	},
 	{
 		"id": "slicing_hacking",
 		"starter": false,
 		"tab": "VII. Slice",
 		"title": "Chapter VII · Slicing Consoles & Boarding",
-		"body": "Capital ship heists and megastructure raids require disabling hangar shield relays before your squad can fly inside. Visit any physical Slicing Console in town plazas or onboard walkable starships and press {interact}.\n\nThe target dropdown lists ONLY relays tied to your active missions. Match the node routing sequence ({move_forward}/{move_left}/{move_back}/{move_right}), then lock the oscillating carrier wave inside the green band with {jump}.\n\nHigher Intelligence (INT) and Black-Market Slicer Spikes widen timing windows, extend the trace timer, and reduce required stages. Success syncs immediately to every teammate in your Co-op room.",
-		"tips": "Match W/A/S/D Node Sequence  ·  Lock Carrier [Space]\nINT & Slicer Spikes make capital relays easier to crack",
+		"body": "Capital ship heists and megastructure raids require disabling hangar shield relays before your squad can fly inside. Visit any physical Slicing Console in town plazas or onboard walkable starships and press {interact}.\n\nThe target dropdown lists ONLY relays tied to your active missions. Every hack takes three rounds in a row, and one mistake sends you back to round 1. Match the node routing sequence ({move_forward}/{move_left}/{move_back}/{move_right}), then lock the oscillating carrier wave inside the green band with {jump}.\n\nHigher Intelligence (INT) and Black-Market Slicer Spikes widen the green band, slow the carrier down, shorten the key sequence and give you more time. Success syncs immediately to every teammate in your Co-op room.",
+		"tips": "3 Rounds: W/A/S/D Sequence, then Lock [Space]\nINT & Slicer Spikes make capital relays easier to crack",
 		"image": "res://assets/textures/ui/manual/manual_slicing.png",
 		"caption": "Override docking clamps and magnetic shields from any Slicing Console.",
 	},
@@ -92,8 +92,8 @@ const SPREADS: Array[Dictionary] = [
 		"starter": false,
 		"tab": "VIII. Atlas",
 		"title": "Chapter VIII · Wild Space Worlds & Atlas",
-		"body": "KESSARA (Mos Vespera) — Sunlit canyon desert settlement with cantina, Sabacc hall, 6 market stalls, shipyard pad, Badlands drydock, Mission Table, and your Exile Quarters.\n\nIGNIS PRIME (Cinderforge Citadel) — Volcanic forge world of basalt spires, lava rivers, slag harbors, and ashfall refineries. Rich in Durasteel, Tibanna, and Beskar ore.\n\nVIRELIA (Sylvan Sanctuary) — Misty emerald moon of terraced villages, ancient temples, and strong Force Shrines. Best hunting ground for rare Kyber crystals.\n\nPress {galaxy_map} on a planet for the hand-drawn map (right-click to drop a waypoint beacon), or in space to open the Astrogation Map and plot hyperspace jumps.",
-		"tips": "{galaxy_map} Planet / Galaxy Map  ·  Right-Click Waypoint Pin\nSelect a world on the right page to inspect its cartographer's chart",
+		"body": "KESSARA (Mos Vespera) — Sunlit canyon desert settlement with cantina, Sabacc hall, 6 market stalls, shipyard pad, Badlands drydock, Mission Table, and your Exile Quarters.\n\nIGNIS PRIME (Cinderforge Citadel) — Volcanic forge world of basalt spires, lava rivers, slag harbors, and ashfall refineries. Rich in Durasteel, Tibanna, and Beskar ore.\n\nVIRELIA (Sylvan Sanctuary) — Misty emerald moon of terraced villages, ancient temples, and strong Force Shrines. Best hunting ground for rare Kyber crystals.\n\nPress {galaxy_map} on a planet for the hand-drawn map (double-click to set or remove a marker), or in space to open the Astrogation Map and plot hyperspace jumps.",
+		"tips": "{galaxy_map} Planet / Galaxy Map  ·  Double-Click sets a Marker\nSelect a world on the right page to inspect its cartographer's chart",
 		"image": "res://assets/textures/ui/manual/manual_worlds.png",
 		"caption": "Three distinct worlds linked in one continuous Wild Space sector.",
 		"is_map_spread": true,
@@ -103,8 +103,8 @@ const SPREADS: Array[Dictionary] = [
 		"starter": false,
 		"tab": "IX. Vader",
 		"title": "Dossier · Lord Vader & Obsidian Sanctum",
-		"body": "Intercepted Holonet transmissions place Darth Vader inside the fortified Obsidian Sanctum on Ignis Prime. Standard stormtrooper tactics fail utterly against him.\n\nCOMBAT BRIEFING: Vader deflects incoming blaster bolts straight back at reckless shooters. Wait for openings between his telegraphed heavy crimson combos, stay mobile with dodge slides and Force dashes, and prepare to break his second-phase Force choke hold before he closes the gap.\n\nCoordinate squad flanks carefully: bringing Beskar armor, Ion EMP charges, and fully tuned Force powers greatly improves survival odds.",
-		"tips": "Obsidian Sanctum · Ignis Prime  ·  Watch crimson combo telegraphs\nBreak Phase 2 holds with Dash or Force Push",
+		"body": "Intercepted Holonet transmissions place Darth Vader inside the fortified Obsidian Sanctum on Ignis Prime. Standard stormtrooper tactics fail utterly against him.\n\nCOMBAT BRIEFING: Vader deflects incoming blaster bolts straight back at reckless shooters. Wait for openings between his telegraphed heavy crimson combos, stay mobile with dodge slides[f] and Force dashes[/f], and prepare to break his second-phase Force choke hold before he closes the gap.\n\nCoordinate squad flanks carefully: bringing Beskar armor, Ion EMP charges, and[f] fully tuned Force powers[/f][n] a good team[/n] greatly improves survival odds.",
+		"tips": "Obsidian Sanctum · Ignis Prime  ·  Watch crimson combo telegraphs\nBreak Phase 2 holds with Dash[f] or Force Push[/f]",
 		"image": "res://assets/textures/ui/manual/manual_vader.png",
 		"caption": "Classified Holonet field sketch — Obsidian Sanctum threat assessment.",
 	},
@@ -114,7 +114,7 @@ const SPREADS: Array[Dictionary] = [
 		"tab": "X. DS-1",
 		"title": "Dossier · DS-1 Orbital Battle Station",
 		"body": "Imperial command has deployed a moon-sized battle station into Wild Space. Once Sector Tier 3 activates, Holonet alerts broadcast its fixed orbital coordinates and approaching strike timer.\n\nTWO PATHS TO VICTORY:\n• Path A (Destruction): Breach the TIE screen, follow the trench run vector to the thermal shaft, and fire proton torpedoes into the Main Reactor Core before outrunning the shockwave.\n• Path B (Capture): Slice Docking Bay 327's magnetic forcefield from a Slicing Console, fly inside with your squad, clear the Imperial garrison, and claim the Command Overbridge.",
-		"tips": "Fixed location in Unified Space  ·  Slice Bay 327 OR destroy the Reactor\nCaptured station remains docked & flyable at dreadnought speed",
+		"tips": "Always at the same place in space  ·  Slice Bay 327 OR destroy the Reactor\nCaptured station remains docked & flyable at dreadnought speed",
 		"image": "res://assets/textures/ui/manual/manual_death_star.png",
 		"caption": "Tactical schematic — Docking Bay 327 & Main Reactor Core.",
 	},
@@ -128,6 +128,7 @@ const PLANET_MAPS: Array[Dictionary] = [
 
 var _visible_spreads: Array[Dictionary] = []
 var _spread_idx: int = 0
+var _has_force: bool = true
 var _map_idx: int = 0
 var _book_spread: Control
 var _tab_row: HBoxContainer
@@ -167,6 +168,8 @@ static func is_spread_unlocked(hero_stats: HeroStats, spread_id: String) -> bool
 static func get_unlocked_spreads(hero_stats: HeroStats) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for sp in SPREADS:
+		if str(sp["id"]) == "force_training" and hero_stats != null and not hero_stats.has_force_access():
+			continue
 		if is_spread_unlocked(hero_stats, str(sp["id"])):
 			out.append(sp)
 	if out.is_empty():
@@ -203,7 +206,7 @@ static func sync_progression_unlocks(hero_stats: HeroStats, emit_toast: bool = t
 		try_u.call("materials_loot")
 	if hero_stats.level >= 2 or not hero_stats.unlocked_schematics.is_empty():
 		try_u.call("outfitter_studio")
-	if hero_stats.force_rank >= 1 or hero_stats.has_visited_shrine("kessara") or hero_stats.has_visited_shrine("virelia"):
+	if hero_stats.force_rank >= 1 or (hero_stats.has_force_access() and (hero_stats.has_visited_shrine("kessara") or hero_stats.has_visited_shrine("virelia"))):
 		try_u.call("force_training")
 	if hero_stats.level >= 3 or not hero_stats.owned_ships.is_empty() or not hero_stats.owned_vehicles.is_empty():
 		try_u.call("flight_ships")
@@ -234,7 +237,14 @@ func _on_keybindings_changed() -> void:
 	set_spread(_spread_idx, false)
 
 
+# [f]..[/f] is only for Force heroes, [n]..[/n] only for the others, who never read about powers they can't have
+static func for_hero(text: String, has_force: bool) -> String:
+	var hide := RegEx.create_from_string("(?s)\\[n\\].*?\\[/n\\]" if has_force else "(?s)\\[f\\].*?\\[/f\\]")
+	return RegEx.create_from_string("\\[/?[fn]\\]").sub(hide.sub(text, "", true), "", true)
+
+
 func refresh_for_hero(hero_stats: HeroStats = null) -> void:
+	_has_force = hero_stats == null or hero_stats.has_force_access()
 	_visible_spreads = get_unlocked_spreads(hero_stats)
 	_rebuild_tabs()
 	set_spread(clampi(_spread_idx, 0, _visible_spreads.size() - 1), false)
@@ -273,8 +283,8 @@ func set_spread(idx: int, animate: bool = true) -> void:
 	_spread_idx = clampi(idx, 0, _visible_spreads.size() - 1)
 	var sp: Dictionary = _visible_spreads[_spread_idx]
 	_left_title.text = str(sp["title"])
-	_left_body.text = InputPromptHelper.format_tokens(str(sp["body"]))
-	_left_tips.text = InputPromptHelper.format_tokens(str(sp["tips"]))
+	_left_body.text = InputPromptHelper.format_tokens(for_hero(str(sp["body"]), _has_force))
+	_left_tips.text = InputPromptHelper.format_tokens(for_hero(str(sp["tips"]), _has_force))
 
 	var is_map: bool = bool(sp.get("is_map_spread", false))
 	_map_switch_row.visible = is_map

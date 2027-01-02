@@ -2,7 +2,7 @@ class_name ResourceNode
 extends StaticBody3D
 
 # Harvestable world resource vein (Durasteel, Circuits, Tibanna, Beskar, Kyber).
-# Harvest with [E] or weapon/lightsaber strikes. Respawns after 60s.
+# Harvest with [E] or weapon/lightsaber strikes. Comes back at the next full WorldLoot.ORE_SECONDS.
 
 const NODE_STYLES: Dictionary = {
 	"durasteel": {"label": "Durasteel vein",   "color": Color(0.56, 0.60, 0.66), "amt_min": 1, "amt_max": 3, "xp": 18},
@@ -13,11 +13,14 @@ const NODE_STYLES: Dictionary = {
 }
 
 @export var resource_type: String = "durasteel"
-@export var respawn_delay: float = 900.0
+
+static var _shapes: Dictionary = {}  # model -> its convex shape, slow to work out and the same for every ore of a kind
 
 var health: HealthComponent
-var _available: bool = true
+var _key: String
+var _shown: bool = true
 var _visual: Node3D
+var _solid := CollisionShape3D.new()
 var _beacon: OmniLight3D
 
 
@@ -26,12 +29,7 @@ func _ready() -> void:
 	collision_layer = (1 << 0) | (1 << 3) | (1 << 5)
 	collision_mask = 0
 
-	var col := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = Vector3(1.1, 1.4, 1.1)
-	col.shape = bs
-	col.position = Vector3(0.0, 0.7, 0.0)
-	add_child(col)
+	add_child(_solid)
 
 	health = HealthComponent.new()
 	health.name = "HealthComponent"
@@ -40,6 +38,12 @@ func _ready() -> void:
 	health.died.connect(func() -> void: harvest())
 
 	_build_visual()
+	_key = WorldLoot.key_of(self, resource_type)
+	var t := Timer.new()
+	t.wait_time = 3.0
+	t.autostart = true
+	t.timeout.connect(_refresh)
+	add_child(t)
 
 
 func _build_visual() -> void:
@@ -51,43 +55,13 @@ func _build_visual() -> void:
 	_visual = Node3D.new()
 	add_child(_visual)
 
-	var base := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	bm.top_radius = 0.42
-	bm.bottom_radius = 0.62
-	bm.height = 0.36
-	bm.radial_segments = 6
-	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = Color(0.24, 0.22, 0.20)
-	bmat.roughness = 0.92
-	bm.material = bmat
-	base.mesh = bm
-	base.position = Vector3(0.0, 0.18, 0.0)
-	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_visual.add_child(base)
-
-	var crystal_mat := StandardMaterial3D.new()
-	crystal_mat.albedo_color = col
-	crystal_mat.metallic = 0.65 if resource_type == "beskar" or resource_type == "durasteel" else 0.15
-	crystal_mat.roughness = 0.28
-	crystal_mat.emission_enabled = (resource_type == "kyber" or resource_type == "tibanna" or resource_type == "circuits")
-	crystal_mat.emission = col
-	crystal_mat.emission_energy_multiplier = 2.0
-
-	for off in [
-		[Vector3(0.0, 0.72, 0.0), Vector3(0.28, 1.15, 0.28), Vector3(0, 0, 8)],
-		[Vector3(-0.24, 0.52, 0.14), Vector3(0.20, 0.72, 0.20), Vector3(-12, 24, -18)],
-		[Vector3(0.22, 0.48, -0.16), Vector3(0.18, 0.68, 0.18), Vector3(14, -20, 22)],
-	]:
-		var shard := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = off[1]
-		sm.material = crystal_mat
-		shard.mesh = sm
-		shard.position = off[0]
-		shard.rotation_degrees = off[2]
-		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_visual.add_child(shard)
+	var model: String = "Ore_" + (resource_type if NODE_STYLES.has(resource_type) else "durasteel")
+	var ore := PropModels.make(model)
+	_visual.add_child(ore)
+	if not _shapes.has(model):
+		_shapes[model] = ore.mesh.create_convex_shape(true, true)
+	_solid.shape = _shapes[model]
+	_solid.transform = ore.transform
 
 	_beacon = OmniLight3D.new()
 	_beacon.position = Vector3(0.0, 1.1, 0.0)
@@ -108,16 +82,24 @@ func get_prompt_label() -> String:
 
 
 func is_available() -> bool:
-	return _available
+	return WorldLoot.is_ready(self, _key)
+
+
+func _refresh() -> void:
+	if is_available() == _shown:
+		return
+	_shown = not _shown
+	_visual.visible = _shown
+	_solid.set_deferred("disabled", not _shown)  # not the layer: that is switched with the planet
+	if _shown:
+		health.reset()
 
 
 func harvest() -> Dictionary:
-	if not _available:
+	if not is_available():
 		return {}
-	_available = false
-	collision_layer = 0
-	if _visual != null:
-		_visual.visible = false
+	WorldLoot.take(self, _key, (WorldLoot.ore_period() + 1) * WorldLoot.ORE_SECONDS)
+	_refresh()
 
 	var st: Dictionary = NODE_STYLES.get(resource_type, NODE_STYLES["durasteel"])
 	var amt: int = randi_range(int(st["amt_min"]), int(st["amt_max"]))
@@ -127,13 +109,4 @@ func harvest() -> Dictionary:
 		player.call("grant_reward", int(st["xp"]), 0, drop, "gather")
 	GameEvents.toast_message.emit("Gathered +%d %s · +%d XP" % [amt, resource_type.capitalize(), int(st["xp"])])
 	AudioDirector.play_sfx_3d("blaster_impact", global_position, -6.0, 0.08, 18.0)
-
-	get_tree().create_timer(respawn_delay).timeout.connect(func() -> void:
-		if is_instance_valid(self):
-			_available = true
-			collision_layer = (1 << 0) | (1 << 3) | (1 << 5)
-			if health != null:
-				health.reset()
-			if _visual != null:
-				_visual.visible = true)
 	return drop

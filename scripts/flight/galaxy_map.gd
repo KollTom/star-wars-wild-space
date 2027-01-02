@@ -3,7 +3,7 @@ extends Control
 
 # Stylized Original Trilogy / Clone Wars Galactic Astrogation Map modal.
 # Matches reference: wild_space_astrogation_map_concept_1798469739829.jpg
-# Left 65%: interactive polar star chart with curved hyperspace lanes & 3 planet nodes.
+# Left 65%: interactive polar star chart, a top view of the real sector. With a hyperdrive any spot on it can be a destination.
 # Right 35%: Planetary Dossier with rotating 3D wireframe hologram SubViewport.
 
 signal jump_requested(planet_id: String)
@@ -29,7 +29,6 @@ const PLANET_DATA: Dictionary = {
 		"affiliation": "Unaligned",
 		"planet_class": "Terrestrial",
 		"desc": "Twin-sun frontier canyon hub. Active spaceport at Mos Vespera with Cantina guild contracts and shipyard drydock.",
-		"uv": Vector2(0.25, 0.32),
 		"radius_px": 46.0,
 		"holo_col": Color(0.92, 0.68, 0.32),
 		"threat_col": Color(0.92, 0.66, 0.24),
@@ -42,7 +41,6 @@ const PLANET_DATA: Dictionary = {
 		"affiliation": "Imperial",
 		"planet_class": "Volcanic",
 		"desc": "Molten mining ring rich in raw Beskar ore. Heavy TIE patrols guard the orbital smelter lanes.",
-		"uv": Vector2(0.73, 0.30),
 		"radius_px": 42.0,
 		"holo_col": Color(0.98, 0.42, 0.18),
 		"threat_col": Color(0.94, 0.32, 0.24),
@@ -55,7 +53,6 @@ const PLANET_DATA: Dictionary = {
 		"affiliation": "Wild Space",
 		"planet_class": "Forest moon",
 		"desc": "Fog-veiled sanctuary moon rumored to shelter ancient Force shrines and rare natural kyber outcrops.",
-		"uv": Vector2(0.60, 0.74),
 		"radius_px": 38.0,
 		"holo_col": Color(0.32, 0.88, 0.74),
 		"threat_col": Color(0.36, 0.86, 0.62),
@@ -69,7 +66,6 @@ const PLANET_DATA: Dictionary = {
 		"affiliation": "Imperial",
 		"planet_class": "Megastructure",
 		"desc": "Moon-sized Imperial battle station holding a fixed deep-sector position. Slice Docking Bay 327 or strike its reactor core.",
-		"uv": Vector2(0.30, 0.70),
 		"radius_px": 30.0,
 		"holo_col": Color(0.92, 0.34, 0.28),
 		"threat_col": Color(0.98, 0.26, 0.22),
@@ -85,6 +81,8 @@ const LANES: Array[Dictionary] = [
 
 var current_planet: String = "kessara"
 var selected_planet: String = "kessara"
+var hyperdrive: Hyperdrive  # when set, the map plots a course to any place instead of jumping at once
+var _spot: Dictionary = {}  # a chosen place that is no planet or station: {name, pos in the sector, body}
 var _hovered_planet: String = ""
 var _anim_time: float = 0.0
 var _stars: Array[Dictionary] = []
@@ -138,12 +136,30 @@ func select_planet(planet_id: String) -> void:
 	if not PLANET_DATA.has(planet_id):
 		return
 	selected_planet = planet_id
+	_spot = {}
 	_refresh_dossier()
 	if _chart != null:
 		_chart.queue_redraw()
 
 
+func _select_spot(to: Dictionary) -> void:
+	if str(to["body"]) != "":
+		select_planet(str(to["body"]))
+		return
+	_spot = to
+	_refresh_dossier()
+
+
+func _confirm() -> void:
+	if hyperdrive != null:
+		hyperdrive.set_course(Hyperdrive.body_course(selected_planet) if _spot.is_empty() else _spot)
+		closed.emit()
+	elif selected_planet != current_planet:
+		jump_requested.emit(selected_planet)
+
+
 func grab_initial_focus() -> void:
+	_refresh_dossier()
 	if _engage_btn != null and not _engage_btn.disabled:
 		_engage_btn.grab_focus()
 	elif _close_btn != null:
@@ -219,7 +235,7 @@ func _build_ui() -> void:
 	dossier.add_child(dv)
 
 	var eyebrow := Label.new()
-	eyebrow.text = "PLANETARY DOSSIER"
+	eyebrow.text = "DESTINATION"
 	eyebrow.add_theme_font_size_override("font_size", 10)
 	eyebrow.add_theme_color_override("font_color", COL_CYAN)
 	dv.add_child(eyebrow)
@@ -280,9 +296,7 @@ func _build_ui() -> void:
 	_build_holo_orb()
 
 	_engage_btn = _make_btn("ENGAGE HYPERDRIVE", true)
-	_engage_btn.pressed.connect(func() -> void:
-		if selected_planet != current_planet:
-			jump_requested.emit(selected_planet))
+	_engage_btn.pressed.connect(_confirm)
 	dv.add_child(_engage_btn)
 
 	_close_btn = _make_btn("Close [M]")
@@ -391,6 +405,9 @@ func _build_wire_ring(radius: float, segs: int) -> ArrayMesh:
 func _refresh_dossier() -> void:
 	if _title_lbl == null:
 		return
+	if not _spot.is_empty():
+		_show_spot()
+		return
 	var d: Dictionary = PLANET_DATA[selected_planet]
 	_title_lbl.text = str(d["name"]).to_upper()
 	_coords_lbl.text = "COORDINATES:   %s" % str(d["coords"])
@@ -409,14 +426,46 @@ func _refresh_dossier() -> void:
 	if _holo_dish != null:
 		_holo_dish.visible = (selected_planet == "death_star")
 
-	var is_here: bool = (selected_planet == current_planet)
+	var is_here: bool = selected_planet == _here()
 	_engage_btn.disabled = is_here
-	_engage_btn.text = "CURRENT ORBIT" if is_here else "»  ENGAGE HYPERDRIVE  «"
+	_engage_btn.text = "CURRENT ORBIT" if is_here else ("SET COURSE" if hyperdrive != null else "»  ENGAGE HYPERDRIVE  «")
+
+
+func _show_spot() -> void:
+	var pos: Vector3 = _spot["pos"]
+	var is_target: bool = bool(_spot.get("target", false))
+	var km: float = pos.distance_to(hyperdrive.ship_sector_pos()) / 1000.0
+	_title_lbl.text = str(_spot["name"]).to_upper()
+	_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_coords_lbl.text = "COORDINATES:   %.1f  %+.1f" % [pos.x / 100.0, pos.z / 100.0]
+	_threat_lbl.text = "DISTANCE:  %.1f km" % km
+	_threat_lbl.add_theme_color_override("font_color", COL_CYAN)
+	_terrain_lbl.text = "Open space"
+	_affil_lbl.text = "Mission" if is_target else "None"
+	_class_lbl.text = "Signal" if is_target else "Free point"
+	_desc_lbl.text = "A mission target. The jump ends a short flight away from it." if is_target else "Empty space between the worlds. Patrols and freighters pass through here."
+	_holo_mat.albedo_color = Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35)
+	_holo_moons.visible = false
+	_holo_dish.visible = false
+	_engage_btn.disabled = km * 1000.0 < Hyperdrive.MIN_JUMP
+	_engage_btn.text = "YOU ARE HERE" if _engage_btn.disabled else "SET COURSE"
+
+
+func _here() -> String:
+	return hyperdrive.body_here() if hyperdrive != null else current_planet
+
+
+# Sector metres (top view) to chart pixels and back
+func _sector_to_chart(pos: Vector3, sz: Vector2) -> Vector2:
+	return Vector2(0.45 + pos.x / 60000.0, 0.46 + pos.z / 48000.0) * sz
+
+
+func _chart_to_sector(px: Vector2, sz: Vector2) -> Vector3:
+	return Vector3((px.x / sz.x - 0.45) * 60000.0, 0.0, (px.y / sz.y - 0.46) * 48000.0)
 
 
 func _planet_screen_pos(planet_id: String, sz: Vector2) -> Vector2:
-	var uv: Vector2 = PLANET_DATA[planet_id]["uv"]
-	return Vector2(uv.x * sz.x, uv.y * sz.y)
+	return _sector_to_chart(UnifiedSpaceSector.SECTOR_BODIES[planet_id]["sector_pos"], sz)
 
 
 func _on_chart_input(event: InputEvent) -> void:
@@ -435,16 +484,51 @@ func _on_chart_input(event: InputEvent) -> void:
 			_chart.queue_redraw()
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-			var sz: Vector2 = _chart.size
-			for pid in PLANET_DATA.keys():
-				var p: Vector2 = _planet_screen_pos(str(pid), sz)
-				var r: float = float(PLANET_DATA[pid]["radius_px"]) + 18.0
-				if mb.position.distance_to(p) <= r:
-					select_planet(str(pid))
-					if mb.double_click and str(pid) != current_planet:
-						jump_requested.emit(str(pid))
-					return
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			_open_menu(mb.position)
+		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			var to: Dictionary = _place_at(mb.position)
+			if not to.is_empty():
+				_select_spot(to)
+
+
+# The mission target, planet or free spot under the mouse, or {}
+func _place_at(px: Vector2) -> Dictionary:
+	var sz: Vector2 = _chart.size
+	if hyperdrive != null:
+		for m in hyperdrive.mission_points():
+			if px.distance_to(_sector_to_chart(m["pos"], sz)) <= 14.0:
+				return m
+	for pid in PLANET_DATA.keys():
+		if px.distance_to(_planet_screen_pos(str(pid), sz)) <= float(PLANET_DATA[pid]["radius_px"]) + 18.0:
+			return Hyperdrive.body_course(str(pid))
+	return Hyperdrive.point_course(_chart_to_sector(px, sz)) if hyperdrive != null else {}
+
+
+# Right-click menu: jump destination for a pilot in space, teleport in developer mode. Without either, nothing opens.
+func _open_menu(px: Vector2) -> void:
+	var to: Dictionary = _place_at(px)
+	if to.is_empty():
+		return
+	var menu := PopupMenu.new()
+	menu.name = "PlaceMenu"
+	if hyperdrive != null and hyperdrive.course_block_reason(to) == "":
+		menu.add_item("Set hyperspace destination: %s" % str(to["name"]), 0)
+	if GameSettings.dev_mode and str(to["body"]) != "":
+		menu.add_item("Teleport to %s" % str(to["name"]), 1)
+	if menu.item_count == 0:
+		menu.free()
+		return
+	menu.id_pressed.connect(func(id: int) -> void:
+		if id == 0:
+			_select_spot(to)
+			_confirm()
+		else:
+			closed.emit()
+			jump_requested.emit(str(to["body"])))
+	menu.popup_hide.connect(menu.queue_free, CONNECT_DEFERRED)
+	add_child(menu)
+	menu.popup(Rect2i(Vector2i(_chart.get_screen_transform() * px), Vector2i.ZERO))
 
 
 func _draw_chart() -> void:
@@ -515,12 +599,36 @@ func _draw_chart() -> void:
 		var center: Vector2 = _planet_screen_pos(pid, sz)
 		var rad: float = float(pd["radius_px"])
 		_draw_planet_node(pid, center, rad, font)
+	if hyperdrive != null:
+		_draw_course(sz, font)
+
+
+# Own ship, mission targets and the line to the chosen place
+func _draw_course(sz: Vector2, font: Font) -> void:
+	for m in hyperdrive.mission_points():
+		var mp: Vector2 = _sector_to_chart(m["pos"], sz)
+		_chart.draw_colored_polygon(PackedVector2Array([mp + Vector2(0, -7), mp + Vector2(7, 0), mp + Vector2(0, 7), mp + Vector2(-7, 0)]), FrontierTheme.COL_BRASS_BRIGHT)
+		_chart.draw_string(font, mp + Vector2(11, 16), str(m["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, FrontierTheme.COL_BRASS_BRIGHT)
+	var me: Vector2 = _sector_to_chart(hyperdrive.ship_sector_pos(), sz)
+	var to: Vector2 = _planet_screen_pos(selected_planet, sz) if _spot.is_empty() else _sector_to_chart(_spot["pos"], sz)
+	if me.distance_to(to) > 20.0:
+		_chart.draw_dashed_line(me, to, COL_CYAN, 2.0, 9.0)
+	if not _spot.is_empty():
+		_chart.draw_arc(to, 13.0, 0.0, TAU, 28, COL_ACCENT, 2.0)
+		for dir in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			_chart.draw_line(to + dir * 8.0, to + dir * 19.0, COL_ACCENT, 2.0)
+	var h: Vector3 = hyperdrive.ship_heading()
+	var f: Vector2 = Vector2(h.x, h.z).normalized() if Vector2(h.x, h.z).length() > 0.05 else Vector2.UP
+	var side := Vector2(-f.y, f.x)
+	_chart.draw_circle(me, 13.0, Color(0.02, 0.03, 0.05, 0.75))
+	_chart.draw_colored_polygon(PackedVector2Array([me + f * 11.0, me - f * 7.0 + side * 7.0, me - f * 3.0, me - f * 7.0 - side * 7.0]), Color.WHITE)
+	_chart.draw_string(font, me + Vector2(-60, 27), "YOUR SHIP", HORIZONTAL_ALIGNMENT_CENTER, 120, 10, Color.WHITE)
 
 
 func _draw_planet_node(pid: String, c: Vector2, r: float, font: Font) -> void:
-	var is_sel: bool = (pid == selected_planet)
+	var is_sel: bool = pid == selected_planet and _spot.is_empty()
 	var is_hov: bool = (pid == _hovered_planet)
-	var is_cur: bool = (pid == current_planet)
+	var is_cur: bool = pid == _here()
 
 	if pid == "kessara":
 		_chart.draw_circle(c, r * 1.38, Color(0.95, 0.68, 0.28, 0.10))

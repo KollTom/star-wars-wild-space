@@ -196,6 +196,53 @@ def gen_blaster(is_enemy=False):
     return lowpass_1p(samples, 0.68)
 
 
+def gen_repeater_fire():
+    """One shot of the machine gun: short and deep, so fifteen a second stay a rhythm and not a hiss."""
+    n = int(SAMPLE_RATE * 0.19)
+    rng = random.Random(305)
+    samples, phase, low = [], 0.0, 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        phase += 2 * math.pi * (105.0 + 1150.0 * math.exp(-t * 46.0)) / SAMPLE_RATE
+        zap = math.sin(phase) * math.exp(-t * 21.0)
+        edge = math.copysign(1.0, math.sin(phase * 1.5)) * math.exp(-t * 62.0) * 0.30
+        thump = math.sin(2 * math.pi * 74.0 * t) * math.exp(-t * 26.0) * 0.95
+        low += 0.35 * ((rng.random() * 2 - 1) - low)
+        crack = low * math.exp(-t * 75.0) * 1.5
+        fade = min(1.0, (n - i) / 900.0)
+        samples.append(math.tanh((zap + edge + thump + crack) * 1.7) * fade)
+    return lowpass_1p(samples, 0.50)
+
+
+def gen_repeater_spin_loop():
+    """Motor and turning barrels at full speed; the game lowers the pitch while they spin up and down."""
+    n = SAMPLE_RATE * 2
+    rng = random.Random(306)
+    samples, low = [], 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        tick = math.exp(-((t * 30.0) % 1.0) * 9.0)
+        low += 0.12 * ((rng.random() * 2 - 1) - low)
+        whine = math.sin(2 * math.pi * 320.0 * t + 0.6 * math.sin(2 * math.pi * 30.0 * t)) * 0.30 + math.sin(2 * math.pi * 640.0 * t) * 0.12 + math.sin(2 * math.pi * 960.0 * t) * 0.05
+        samples.append(whine + math.sin(2 * math.pi * 60.0 * t) * 0.28 + low * (0.5 + tick * 1.1))
+    return lowpass_1p(make_loop_seamless(samples, SAMPLE_RATE // 2), 0.42)
+
+
+def gen_repeater_overheat():
+    """Pressure valve: a clunk, then steam that dies away."""
+    n = int(SAMPLE_RATE * 1.5)
+    rng = random.Random(307)
+    samples, low = [], 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        noise = rng.random() * 2 - 1
+        low += 0.25 * (noise - low)
+        steam = (noise - low) * min(1.0, t * 18.0) * math.exp(-t * 2.9) * (0.8 + 0.2 * math.sin(2 * math.pi * 17.0 * t))
+        clunk = math.sin(2 * math.pi * 165.0 * t) * math.exp(-t * 32.0) + math.sin(2 * math.pi * 410.0 * t) * math.exp(-t * 45.0) * 0.5
+        samples.append(math.tanh(steam * 0.9 + clunk * 1.1) * min(1.0, (n - i) / 4000.0))
+    return lowpass_1p(samples, 0.62)
+
+
 def gen_blaster_impact():
     dur = 0.26
     n = int(SAMPLE_RATE * dur)
@@ -349,6 +396,8 @@ def main():
         "saber_deflect_block.wav": gen_saber_deflect(False),
         "blaster_fire.wav": gen_blaster(False),
         "blaster_enemy_fire.wav": gen_blaster(True),
+        "repeater_fire.wav": gen_repeater_fire(),
+        "repeater_overheat.wav": gen_repeater_overheat(),
         "blaster_impact.wav": gen_blaster_impact(),
         "force_push.wav": gen_force_push(),
         "footstep_sand.wav": gen_footstep_sand(),
@@ -359,6 +408,7 @@ def main():
     }
     ogg_specs = {
         "saber_hum_loop.ogg": gen_saber_hum_loop(),
+        "repeater_spin_loop.ogg": gen_repeater_spin_loop(),
         "jetpack_loop.ogg": gen_jetpack_loop(),
         "mos_vespera_ambience.ogg": gen_mos_vespera_ambience(),
         "cantina_groove.ogg": gen_cantina_groove(),

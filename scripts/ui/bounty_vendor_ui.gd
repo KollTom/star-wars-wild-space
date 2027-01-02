@@ -1,10 +1,12 @@
 class_name BountyVendorUI
 extends PanelContainer
 
-# Dual-mode /unslop modal: Bounty Guild Board AND Frontier Supply Vendor.
+# Market stalls and brokers. The Bounty Guild board is BountyBoardUI.
 
 signal closed()
 signal droid_purchased()
+
+const PORTABLE_DROID_PRICE: int = 1800
 signal heat_bribe_requested()
 signal ship_purchased(ship_id: String)
 signal vehicle_purchased(vehicle_id: String)
@@ -27,6 +29,16 @@ const SELL_PRICES: Dictionary = {
 	"kyber": 120,
 }
 
+# What the traders in the camps on Kessara have: id, name, what it is, price. Dearer than town, which is a long way off.
+const CAMP_GOODS: Array = [
+	["jerky", "Spiced Bantha Jerky", "+15% stamina regen for 3 min", 105],
+	["milk", "Blue Milk", "Gradual HP regen (+4 HP/s, 45s)", 125],
+	["fodder", "Beast Fodder", "For big animals: tame one with three meals", 70],
+	["durasteel", "Durasteel", "a plate the sand gave back", 70],
+	["circuits", "Circuits", "dry, and wrapped in hide", 110],
+]
+const CAMP_PAYS := 0.5  # of SELL_PRICES; the stall in town pays 0.6, the Jawas 0.72
+
 # Curated broker stock so most ships & speeders remain earned via missions
 const SHOP_VEHICLES: PackedStringArray = ["landspeeder_x34"]
 const SHOP_SHIPS: PackedStringArray = ["tie_ln", "delta7", "uwing"]
@@ -36,8 +48,7 @@ var _sub_lbl: Label
 var _list_scroll: ScrollContainer
 var _list_box: VBoxContainer
 var _hero_ref: HeroController
-var _bounty_ref: BountySystem
-var _mode: String = "bounties"
+var _mode: String = "vendor"
 
 
 func _ready() -> void:
@@ -86,15 +97,6 @@ func _build_ui() -> void:
 	_list_scroll.add_child(_list_box)
 
 
-func open_bounties(hero: HeroController, bsys: BountySystem) -> void:
-	_mode = "bounties"
-	_hero_ref = hero
-	_bounty_ref = bsys
-	_title_lbl.text = "Bounty Guild Board"
-	visible = true
-	_refresh()
-
-
 func open_vendor(hero: HeroController) -> void:
 	_mode = "vendor"
 	_hero_ref = hero
@@ -141,6 +143,29 @@ func open_shipyard_broker(hero: HeroController) -> void:
 	_title_lbl.text = "Shipyard & Speeder Broker"
 	visible = true
 	_refresh()
+
+
+func open_jawa_trade(hero: HeroController) -> void:
+	_mode = "jawa_trade"
+	_hero_ref = hero
+	_title_lbl.text = "Jawa Scrap Trade"
+	visible = true
+	_refresh()
+
+
+func open_camp_trade(hero: HeroController) -> void:
+	_mode = "camp_trade"
+	_hero_ref = hero
+	_title_lbl.text = "Camp Trader"
+	visible = true
+	_refresh()
+
+
+func _buy_droid(price: int) -> void:
+	_hero_ref.stats.credits -= price
+	_hero_ref.add_item_to_inventory({"name": "Portable Repair Droid", "category": "device", "tool": "repair_droid", "stats_summary": "Helps when you repair a ship"})
+	GameEvents.resources_changed.emit(_hero_ref.stats.resources.duplicate(true), _hero_ref.stats.credits)
+	GameEvents.toast_message.emit("The repair droid is in your inventory")
 
 
 static func buy_grenade_pack(hero: HeroController, kind: String, qty: int, cost: int) -> Dictionary:
@@ -205,46 +230,8 @@ func _refresh() -> void:
 	for ch in _list_box.get_children():
 		ch.queue_free()
 	if _list_scroll != null:
-		_list_scroll.custom_minimum_size = Vector2(0, 320 if _mode in ["shipyard_broker", "munitions_stall"] else 210)
-	if _mode == "bounties" and _bounty_ref != null:
-		var act: Dictionary = _bounty_ref.get_active_bounty()
-		if not act.is_empty():
-			_sub_lbl.text = "Active: %s (%d/%d on %s)" % [str(act["title"]), int(act["progress"]), int(act["target_count"]), str(act["planet_label"])]
-			var ab := Button.new()
-			ab.text = "Abandon active bounty"
-			ab.pressed.connect(func() -> void:
-				_bounty_ref.abandon_bounty()
-				if _hero_ref != null:
-					_hero_ref.stats.active_bounty = {}
-					_hero_ref.commit_hero_progress()
-				_refresh())
-			_list_box.add_child(ab)
-		else:
-			_sub_lbl.text = "Select a contract across Kessara, Ignis Prime, Virelia, or Orbit:"
-		for c in _bounty_ref.get_available_contracts():
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 8)
-			_list_box.add_child(row)
-			var info := Label.new()
-			info.text = "%s [%s] — %d cr · %d XP\n%s" % [str(c["title"]), str(c["planet_label"]), int(c["credits"]), int(c["xp"]), str(c["desc"])]
-			info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			info.add_theme_font_size_override("font_size", 11)
-			info.add_theme_color_override("font_color", COL_INK)
-			row.add_child(info)
-			var cid: String = str(c["id"])
-			var btn := Button.new()
-			btn.text = "Accept"
-			btn.custom_minimum_size = Vector2(74, 30)
-			btn.pressed.connect(func() -> void:
-				var accepted: Dictionary = _bounty_ref.accept_contract(cid)
-				if _hero_ref != null:
-					_hero_ref.stats.active_bounty = accepted
-					_hero_ref.commit_hero_progress()
-				GameEvents.toast_message.emit("Accepted bounty: %s" % str(accepted.get("title", "")))
-				_refresh())
-			row.add_child(btn)
-	elif _mode == "vendor" and _hero_ref != null and _hero_ref.stats != null:
+		_list_scroll.custom_minimum_size = Vector2(0, 320 if _mode in ["shipyard_broker", "munitions_stall", "jawa_trade", "camp_trade"] else 210)
+	if _mode == "vendor" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
 		_sub_lbl.text = "Credits: %d cr — common industrial materials only. Rare Beskar & Kyber must be mined, salvaged, or earned." % st.credits
 		for mat_key in ["durasteel", "circuits", "tibanna", "beskar", "kyber"]:
@@ -288,6 +275,12 @@ func _refresh() -> void:
 					GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
 					_refresh())
 			row.add_child(b_sell)
+
+	elif _mode == "jawa_trade" and _hero_ref != null and _hero_ref.stats != null:
+		_list_jawa_goods()
+
+	elif _mode == "camp_trade" and _hero_ref != null and _hero_ref.stats != null:
+		_list_camp_goods()
 
 	elif _mode == "munitions_stall" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
@@ -338,6 +331,7 @@ func _refresh() -> void:
 			["Spiced Bantha Jerky", "+15% stamina regen for 3 min", 90, "jerky"],
 			["Blue Milk", "Gradual HP regen (+4 HP/s, 45s)", 110, "milk"],
 			["Bacta Stimpack", "Instant 100% HP heal", 320, "bacta"],
+			["Beast Fodder", "For big animals: tame one with three meals", 60, "fodder"],
 		]:
 			_add_action_row(str(item[0]), str(item[1]), int(item[2]), st.credits >= int(item[2]), func() -> void:
 				st.credits -= int(item[2])
@@ -366,6 +360,7 @@ func _refresh() -> void:
 			["cryo_concussion", "Illicit Schematic: Cryo Concussion", 2500],
 			["e11s_carbine", "Illicit Schematic: E-11S Carbine", 4200],
 			["dlt19x_sniper", "Illicit Schematic: DLT-19X Sniper", 9000],
+			["z6_repeater", "Illicit Schematic: Z-6 Rotary Blaster", 18000],
 		]:
 			var bmid: String = str(bm_item[0])
 			var bmtitle: String = str(bm_item[1])
@@ -406,7 +401,7 @@ func _refresh() -> void:
 			_hero_ref.commit_hero_progress()
 			GameEvents.dialogue_requested.emit("Relic Trader", "Curio Stall", PackedStringArray([
 				"Follow the northern cairn road straight past the canyon arch.",
-				"The ancient Force Shrine stands in the Whispering Slot Canyon near Z -480.",
+				"The ancient Force Shrine stands in the Whispering Slot Canyon.",
 			]))
 			_refresh())
 		_add_action_row("Ignis & Virelia Shrine Rumors", "Free coordinates to off-world shrines", 0, true, func() -> void:
@@ -422,6 +417,12 @@ func _refresh() -> void:
 	elif _mode == "shipyard_broker" and _hero_ref != null and _hero_ref.stats != null:
 		var st: HeroStats = _hero_ref.stats
 		_sub_lbl.text = "Credits: %d cr — speeders & mid-tier starships. Capital Ships & Death Star require boarding missions." % st.credits
+		var has_droid: bool = _hero_ref.has_tool("repair_droid")
+		_add_action_row("Portable Repair Droid", "Repairs any ship you land next to, and any ship with room to carry it", 0 if has_droid else PORTABLE_DROID_PRICE, (not has_droid) and st.credits >= PORTABLE_DROID_PRICE, func() -> void:
+			if st.credits < PORTABLE_DROID_PRICE or _hero_ref.has_tool("repair_droid"):
+				return
+			_buy_droid(PORTABLE_DROID_PRICE)
+			_refresh(), "Owned" if has_droid else "")
 		var hdr_v := Label.new()
 		hdr_v.text = "Repulsor Speeders"
 		hdr_v.add_theme_font_size_override("font_size", 11)
@@ -460,6 +461,76 @@ func _refresh() -> void:
 					GameEvents.toast_message.emit("Purchased %s!" % str(sspec["name"]))
 					ship_purchased.emit(s_id)
 				_refresh(), "Owned" if sowned else "")
+
+
+# The Jawas pay a little more than the stall in town and have a few cheap things, but never the same ones for long
+func _list_jawa_goods() -> void:
+	var st: HeroStats = _hero_ref.stats
+	_sub_lbl.text = "Credits: %d cr — no questions about where it is from. New goods every few hours." % st.credits
+	var left: int = JawaKeeper.bags_left(st)
+	_add_action_row("Bag of scrap", "Tikkit does not know what is in it either (%d left)" % left, 70, left > 0 and st.credits >= 70, func() -> void:
+		st.credits -= 70
+		var found: Dictionary = JawaKeeper.open_bag(_hero_ref)
+		GameEvents.toast_message.emit("In the bag: %s" % ", ".join(found.keys().map(func(k: String) -> String: return "%d %s" % [found[k], k.capitalize()])))
+		_refresh())
+	for g: Array in JawaKeeper.offers():
+		var id: String = g[0]
+		var price: int = g[3]
+		var can: bool = st.credits >= price
+		if id == "ion_emp":
+			can = can and _hero_ref.grenade_count < _hero_ref.max_grenades
+		var has: bool = id == "droid" and _hero_ref.has_tool("repair_droid")
+		_add_action_row(g[1], g[2], price, can and not has, func() -> void:
+			match id:
+				"ion_emp":
+					BountyVendorUI.buy_grenade_pack(_hero_ref, id, 1, price)
+				"droid":
+					_buy_droid(price)
+				"spike":
+					st.credits -= price
+					st.slicer_spikes += 1
+					_hero_ref.grant_reward(0)
+				"fodder":
+					st.credits -= price
+					_hero_ref.add_item_to_inventory({"name": "Beast Fodder", "category": "food", "food": "fodder", "stats_summary": "For big animals: tame one with three meals"})
+				_:
+					st.credits -= price
+					_hero_ref.grant_reward(0, 0, {id: 2 if id == "durasteel" else 1}, "jawas")
+			GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+			_refresh(), "Owned" if has else "")
+	_list_sales(0.72)
+
+
+func _list_camp_goods() -> void:
+	var st: HeroStats = _hero_ref.stats
+	_sub_lbl.text = "Credits: %d cr — the town is cheaper, but the town is not here." % st.credits
+	for g: Array in CAMP_GOODS:
+		var id: String = g[0]
+		var price: int = g[3]
+		_add_action_row(g[1], g[2], price, st.credits >= price, func() -> void:
+			st.credits -= price
+			if SELL_PRICES.has(id):
+				_hero_ref.grant_reward(0, 0, {id: 1}, "camp")
+			else:
+				_hero_ref.add_item_to_inventory({"name": g[1], "category": "food", "food": id, "stats_summary": g[2]})
+				GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+				GameEvents.toast_message.emit("%s packed in your inventory" % g[1])
+			_refresh())
+	_list_sales(CAMP_PAYS)
+
+
+# A row for each material the hero can sell; share: what this trader pays of SELL_PRICES
+func _list_sales(share: float) -> void:
+	var st: HeroStats = _hero_ref.stats
+	for mat_key: String in SELL_PRICES:
+		var have: int = int(st.resources.get(mat_key, 0))
+		var pay: int = roundi(int(SELL_PRICES[mat_key]) * share)
+		_add_action_row("Your %s" % mat_key.capitalize(), "you have %d" % have, 0, have > 0, func() -> void:
+			st.resources[mat_key] = have - 1
+			st.credits += pay
+			_hero_ref.commit_hero_progress()
+			GameEvents.resources_changed.emit(st.resources.duplicate(true), st.credits)
+			_refresh(), "Sell (+%d cr)" % pay)
 
 
 func _add_action_row(title_txt: String, desc_txt: String, cost: int, enabled: bool, on_buy: Callable, custom_btn_text: String = "") -> void:

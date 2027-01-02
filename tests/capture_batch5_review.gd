@@ -113,7 +113,6 @@ func _run() -> void:
 	xw.set("is_landed", false)
 	xw.velocity = Vector3(0.0, 0.0, -92.0)
 	xw.set("forward_speed", 92.0)
-	xw.set("_aim_reticle_px", Vector2(46.0, -18.0))
 	xw.call("enter_pilot_seat")
 	xw.set("is_cockpit_cam", false)
 	xw.call("_apply_camera_mode")
@@ -138,7 +137,7 @@ func _run() -> void:
 			"max_shields": 100.0,
 			"boost": 100.0,
 			"gear_down": false,
-			"autopilot_enabled": false,
+			"still": false,
 			"vsi": 0.0,
 			"aoa_deg": 0.0,
 			"aim_reticle_offset": Vector2(46.0, -18.0),

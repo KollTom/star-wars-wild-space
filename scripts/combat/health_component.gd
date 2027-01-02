@@ -11,6 +11,7 @@ var hp: float = 100.0
 var damage_mult: float = 1.0
 var invulnerable: bool = false
 var is_dead: bool = false
+var remote: Callable  # co-op: another player's game decides about this one, damage goes there (FightSync)
 
 
 func _ready() -> void:
@@ -26,6 +27,9 @@ func reset() -> void:
 func take_damage(amount: float, is_crit: bool = false, hit_pos: Vector3 = Vector3.ZERO, source_tag: String = "") -> bool:
 	if is_dead or invulnerable or amount <= 0.0:
 		return false
+	if remote.is_valid():
+		remote.call(amount, is_crit, hit_pos, source_tag)
+		return true
 	var eff: float = amount * maxf(0.0, damage_mult)
 	hp = maxf(0.0, hp - eff)
 	var dmg_int: int = maxi(1, int(round(eff)))

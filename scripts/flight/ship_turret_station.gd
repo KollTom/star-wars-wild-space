@@ -188,6 +188,7 @@ func fire_turret() -> bool:
 	spawn_visual_bolt(origin, dir, true)
 	AudioDirector.play_sfx("ship_laser", -3.0, 0.08, 1.15)
 	turret_fired.emit(seat_idx, origin, dir)
+	FightSync.tell_shot("turret", origin, dir, seat_idx)
 	return true
 
 
