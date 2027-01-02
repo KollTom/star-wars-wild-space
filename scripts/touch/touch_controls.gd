@@ -11,7 +11,7 @@ const ACTION_LABELS: Dictionary = {
 	&"jump": "Jump", &"sprint": "Stick to the edge", &"crouch": "Crouch", &"slide": "Slide", &"grapple": "Hook",
 	&"camera_toggle": "Camera", &"attack_primary": "Fire", &"block_deflect": "Aim", &"weapon_saber": "Weapons",
 	&"weapon_blaster": "Weapons", &"weapon_unarmed": "Weapons", &"weapon_swap": "Weapons", &"weapon_wheel": "Weapons",
-	&"saber_ignite": "Blade", &"force_push": "Push", &"force_telekinesis": "Lift", &"droid_command": "Droid",
+	&"saber_ignite": "Blade", &"force_push": "Force", &"force_telekinesis": "Hold Force", &"droid_command": "Droid",
 	&"throw_grenade": "Grenade", &"helmet_wheel": "Helmet", &"interact": "Use", &"lean_left": "Lean L",
 	&"lean_right": "Lean R", &"pause_menu": "Menu", &"voice_ptt": "Talk", &"gadget_pulse": "Scanner",
 	&"gadget_cloak": "Cloak", &"character_sheet": "Hero", &"inventory": "Bag", &"saber_throw": "Throw",
@@ -28,6 +28,14 @@ const RIDE_LABELS: Dictionary = {&"force_push": "Exit", &"jump": "Hop"}
 const TURRET_LABELS: Dictionary = {&"force_push": "Exit", &"block_deflect": "Zoom"}
 
 const STICK_R := 92.0
+# Places of the buttons under the right thumb, from the lower right corner
+const SLOT_FIRE := Vector2(-165, -165)
+const SLOT_UP := Vector2(-62, -292)
+const SLOT_LOW := Vector2(-56, -58)
+const SLOT_AIM := Vector2(-310, -92)
+const SLOT_USE := Vector2(-196, -330)
+const SLOT_EXTRA := Vector2(-312, -222)
+const SLOT_HOOK := Vector2(-418, -152)
 const LOOK_SPEED := 1.7  # mouse pixels per pixel of finger movement
 const TAP_MS := 220
 const LONG_PRESS_MS := 550
@@ -44,6 +52,9 @@ var _sticky: Dictionary = {}  # action -> true while a tap keeps it on
 var _stick := Vector2.ZERO
 var _stick_at := Vector2.ZERO
 var _tray_open: bool = false
+var _hook_t: float = 0.0
+var _hook_ok: bool = false  # the hook would reach something above
+var _rolled: bool = false
 var _was_playing: bool = false
 var _wheel: StringName = &""  # the weapon or helmet wheel that is open
 var _mouse_finger: int = -1
@@ -129,12 +140,34 @@ func _process(delta: float) -> void:
 		if playing:
 			_wheel = &""
 	_buttons = _layout(w, playing)
+	for a: StringName in _sticky.keys():  # its button is gone, for example Aim after putting the gun away
+		if a != &"voice_ptt" and not _buttons.any(func(b: Dictionary) -> bool: return b["action"] == a):
+			_sticky.erase(a)
+			_send(a, false)
+	for f: Dictionary in _fingers.values():
+		if f["role"] == "btn" and f["btn"]["kind"] == "force" and Time.get_ticks_msec() - int(f["time"]) > TAP_MS:
+			_send(&"force_telekinesis", true)
 	if not playing and _mouse_finger != -1 and _fingers.has(_mouse_finger):
 		_check_long_press(_fingers[_mouse_finger])
 	if playing:
+		_hook_t -= delta
+		if _hook_t <= 0.0:
+			_hook_t = 0.25
+			_hook_ok = mode == "foot" and _hook_reaches(w.get("_hero"))
 		_apply_stick()
 		_watch_speed(delta)
 	_ui.queue_redraw()
+
+
+# A wall or roof edge above the head, near enough for try_grapple()
+func _hook_reaches(hero: HeroController) -> bool:
+	var cam: Camera3D = hero.get_active_camera()
+	if cam == null or hero._grapple_cooldown > 0.0 or -cam.global_basis.z.y < 0.05:
+		return false
+	var reach: float = HeroController.GRAPPLE_RANGE + hero._custom_grapple_reach_bonus
+	var q := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_basis.z * reach, (1 << 0) | (1 << 6), [hero.get_rid()])
+	var hit: Dictionary = hero.get_world_3d().direct_space_state.intersect_ray(q)
+	return not hit.is_empty() and hit["position"].y > hero.global_position.y + 3.0
 
 
 # Lowers the sharpness of the 3D picture step by step while the phone is too slow
@@ -183,6 +216,11 @@ func _let_go() -> void:
 func _apply_stick() -> void:
 	var v: Vector2 = _stick
 	if mode in ["pilot", "turret"]:  # the ship is steered by looking, the stick is only gas and brake
+		var side: bool = mode == "pilot" and absf(v.x) > 0.85 and absf(v.y) < 0.5
+		if side and not _rolled:  # A or D twice is a barrel roll
+			for n in 2:
+				_tap(&"move_left" if v.x < 0.0 else &"move_right")
+		_rolled = side or (_rolled and absf(v.x) > 0.5)
 		v = Vector2(0.0, signf(v.y) if absf(v.y) > 0.35 else 0.0)
 	for pair: Array in [[&"move_left", -v.x], [&"move_right", v.x], [&"move_forward", -v.y], [&"move_back", v.y]]:
 		if pair[1] > 0.12:
@@ -195,7 +233,7 @@ func _apply_stick() -> void:
 # ---------------------------------------------------------------- what is on the screen
 
 # kind: hold (pressed while touched), sticky (a tap keeps it on), tap, wheel (opens a wheel),
-#       zoom (mouse wheel), roll (the double tap of A or D), tray, skip, back
+#       force (tap to push, hold to lift), zoom (mouse wheel), tray, skip, back
 func _layout(w: Node, playing: bool) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var sz: Vector2 = _ui.size
@@ -208,56 +246,65 @@ func _layout(w: Node, playing: bool) -> Array[Dictionary]:
 		return out
 	var br := Vector2(sz.x - inset.z, sz.y)
 	var mid: float = sz.x * 0.5 - (180.0 if mode in ["pilot", "turret"] else 0.0)  # the ship's radar is in the middle
-	_add(out, Vector2(mid - 105.0, 36.0), 29.0, "tap", &"pause_menu")
-	_add(out, Vector2(mid - 35.0, 36.0), 29.0, "tap", &"galaxy_map")
+	var top: Array = [["tap", &"pause_menu", ""], ["tap", &"galaxy_map", ""], ["tray", &"", "More"]]
 	if mode in ["foot", "vehicle"]:
-		_add(out, Vector2(mid + 35.0, 36.0), 29.0, "tap", &"inventory")
-	_add(out, Vector2(mid + (35.0 if mode in ["pilot", "turret"] else 105.0), 36.0), 29.0, "tray", &"", "More")
-	_add(out, br + Vector2(-160, -165), 62.0, "hold", &"attack_primary")
+		top = [["tap", &"pause_menu", ""], ["tap", &"galaxy_map", ""], ["tap", &"inventory", ""], ["wheel", &"weapon_wheel", ""], ["tray", &"", "More"]]
+	for i in top.size():
+		_add(out, Vector2(mid + (i - (top.size() - 1) * 0.5) * 70.0, 36.0), 29.0, top[i][0], top[i][1], top[i][2])
 	var hero: Node = w.get("_hero")
 	match mode:
-		"foot": _layout_foot(out, br, inset, hero)
+		"foot": _layout_foot(out, br, inset, hero, w)
 		"vehicle":
-			_add(out, br + Vector2(-292, -110), 43.0, "sticky", &"block_deflect")
-			_add(out, br + Vector2(-64, -285), 45.0, "hold", &"jump")
-			_add(out, br + Vector2(-178, -305), 40.0, "hold", &"force_push")
-			_add(out, br + Vector2(-286, -222), 38.0, "wheel", &"weapon_wheel")
+			var animal: bool = w._active_speeder is RideAnimal
+			if animal and w._active_speeder.has_weapon:
+				_add(out, br + SLOT_EXTRA, 42.0, "tap", &"slide", "Spit")
+			if int(hero.weapon_mode) != 2 or (w._active_speeder.has_weapon and not animal):
+				_add(out, br + SLOT_FIRE, 62.0, "hold", &"attack_primary")
+			if int(hero.weapon_mode) < 2:
+				_add(out, br + SLOT_AIM, 43.0, "sticky", &"block_deflect", "Block" if int(hero.weapon_mode) == 0 else "Aim")
+			_add(out, br + SLOT_UP, 46.0, "hold", &"jump")
+			_add(out, br + SLOT_USE, 42.0, "tap", &"force_push")
 		"pilot":
-			var ship: Node = w.get("_controlled_ship")
-			_add(out, br + Vector2(-292, -110), 43.0, "tap", &"block_deflect")
-			_add(out, br + Vector2(-60, -285), 42.0, "hold", &"jump")
-			_add(out, br + Vector2(-58, -60), 42.0, "hold", &"crouch")
-			_add(out, br + Vector2(-286, -222), 38.0, "sticky", &"sprint")
-			_add(out, br + Vector2(-178, -305), 38.0, "tap", &"grapple")
-			_add(out, br + Vector2(-392, -165), 36.0, "tap", &"ship_land")
-			_add(out, br + Vector2(-280, -330), 36.0, "tap", &"force_push")
-			if is_instance_valid(ship) and not ship.is_landed:
-				_add(out, Vector2(316.0 + inset.x, sz.y - 62.0), 34.0, "roll", &"move_left", "Roll L")
-				_add(out, Vector2(396.0 + inset.x, sz.y - 62.0), 34.0, "roll", &"move_right", "Roll R")
+			var ship: SixDofShip = w.get("_controlled_ship")
+			if not is_instance_valid(ship):
+				return out
+			_add(out, br + SLOT_UP, 46.0, "hold", &"jump")
+			# In a fast fighter there is nowhere to get out. Slow ones can dock, big ones have a deck to walk on
+			if ship.is_landed or ship.velocity.length() < 18.0 or ship.ship_spec.get("walkable", false) or ship.ship_spec.get("capital_class", false):
+				_add(out, br + SLOT_EXTRA, 40.0, "tap", &"force_push")
+			if not ship.is_landed:
+				_add(out, br + SLOT_FIRE, 62.0, "hold", &"attack_primary")
+				_add(out, br + SLOT_AIM, 43.0, "tap", &"block_deflect")
+				_add(out, br + SLOT_LOW, 42.0, "hold", &"crouch")
+				if ship.systems.landing_assist or (ship.global_position.y < 400.0 and ship.systems.ground_gap() < 150.0):
+					_add(out, br + SLOT_USE, 42.0, "tap", &"ship_land")
 		"turret":
-			_add(out, br + Vector2(-292, -110), 43.0, "sticky", &"block_deflect")
-			_add(out, br + Vector2(-178, -305), 38.0, "tap", &"force_push")
+			_add(out, br + SLOT_FIRE, 62.0, "hold", &"attack_primary")
+			_add(out, br + SLOT_AIM, 43.0, "sticky", &"block_deflect")
+			_add(out, br + SLOT_USE, 42.0, "tap", &"force_push")
 			_add_zoom(out, br)
 	if _tray_open:
 		_layout_tray(out, sz, hero, w)
 	return out
 
 
-func _layout_foot(out: Array[Dictionary], br: Vector2, inset: Vector4, hero: Node) -> void:
-	var force: bool = hero.has_force_access()
+# Only what can be used right now. Everything else is in the tray.
+func _layout_foot(out: Array[Dictionary], br: Vector2, inset: Vector4, hero: Node, w: Node) -> void:
 	var saber: bool = int(hero.weapon_mode) == 0
-	_add(out, br + Vector2(-292, -110), 43.0, "sticky", &"block_deflect", "Block" if saber else "Aim")
-	_add(out, br + Vector2(-64, -285), 46.0, "hold", &"jump")
-	_add(out, br + Vector2(-178, -305), 44.0, "hold", &"interact")
-	_add(out, br + Vector2(-286, -222), 38.0, "wheel", &"weapon_wheel")
-	_add(out, br + Vector2(-56, -58), 38.0, "sticky", &"crouch")
-	_add(out, br + Vector2(-388, -62), 34.0, "tap", &"slide")
-	_add(out, br + Vector2(-388, -148), 34.0, "tap", &"grapple")
-	if force:
-		_add(out, br + Vector2(-280, -328), 34.0, "tap", &"force_push")
-		_add(out, br + Vector2(-380, -240), 34.0, "sticky", &"force_telekinesis")
-		if saber:
-			_add(out, br + Vector2(-372, -330), 34.0, "tap", &"saber_throw")
+	_add(out, br + SLOT_FIRE, 62.0, "hold", &"attack_primary", "Hit" if int(hero.weapon_mode) in [0, 2] else "")
+	_add(out, br + SLOT_UP, 46.0, "hold", &"jump")
+	if _held.has(&"sprint"):
+		_add(out, br + SLOT_LOW, 38.0, "tap", &"slide")
+	else:
+		_add(out, br + SLOT_LOW, 38.0, "sticky", &"crouch")
+	if int(hero.weapon_mode) < 2:  # empty hands and grenades can't aim
+		_add(out, br + SLOT_AIM, 43.0, "sticky", &"block_deflect", "Block" if saber else "Aim")
+	if w._hud._interact_banner.visible or w._hud._revive_box.visible:  # something to use, talk to or revive is near
+		_add(out, br + SLOT_USE, 46.0, "hold", &"interact")
+	if hero.has_force_access() and (hero.stats == null or hero.stats.force_rank >= 1 or GameSettings.is_dev_unlock_active()):
+		_add(out, br + SLOT_EXTRA, 40.0, "force", &"force_push")
+	if hero.is_grappling or _hook_ok:
+		_add(out, br + SLOT_HOOK, 36.0, "tap", &"grapple")
 	if hero.can_lean():
 		_add(out, Vector2(316.0 + inset.x, br.y - 62.0), 34.0, "hold", &"lean_left")
 		_add(out, Vector2(396.0 + inset.x, br.y - 62.0), 34.0, "hold", &"lean_right")
@@ -275,20 +322,26 @@ func _layout_tray(out: Array[Dictionary], sz: Vector2, hero: Node, w: Node) -> v
 	var acts: Array[StringName] = [&"character_sheet", &"camera_toggle"]
 	match mode:
 		"foot":
-			acts.append_array([&"throw_grenade", &"saber_ignite"] if int(hero.weapon_mode) == 0 else [&"throw_grenade"])
-			acts.append_array([&"helmet_wheel", &"gadget_pulse", &"gadget_cloak", &"animal_whistle"])
+			acts.append_array([&"throw_grenade", &"interact", &"grapple", &"helmet_wheel", &"animal_whistle"])
+			if int(hero.weapon_mode) == 0:
+				acts.append_array([&"saber_ignite", &"saber_throw"])
+			if hero.equipped_gadgets.has("sensor_pulse"):
+				acts.append(&"gadget_pulse")
+			if hero.equipped_gadgets.has("cloak"):
+				acts.append(&"gadget_cloak")
 		"vehicle":
-			acts.append_array([&"throw_grenade", &"slide"])
+			acts.append(&"throw_grenade")
 		"pilot":
-			acts = [&"camera_toggle", &"ship_hyperdrive", &"ship_scan", &"ship_repair", &"ship_lights", &"ship_ramp", &"gadget_cloak",
-				&"power_wep", &"power_eng", &"power_shd", &"power_bal"]
-			var ship: Node = w.get("_controlled_ship")
+			var ship: SixDofShip = w.get("_controlled_ship")
+			acts = [&"camera_toggle", &"grapple", &"ship_hyperdrive", &"ship_scan", &"ship_repair", &"ship_lights", &"ship_ramp", &"gadget_cloak",
+				&"power_wep", &"power_eng", &"power_shd", &"power_bal", &"force_push"]
 			if is_instance_valid(ship) and bool(ship.ship_spec.get("has_sfoils", false)):
 				acts.append(&"gadget_pulse")
 		"turret":
 			acts = []
 	if HolonetNet.is_online_coop():
 		acts.append(&"voice_ptt")
+	acts = acts.filter(func(a: StringName) -> bool: return not out.any(func(b: Dictionary) -> bool: return b["action"] == a))
 	var cols: int = 4
 	for i in acts.size():
 		var at := Vector2(sz.x * 0.5 + (i % cols - 1.5) * 92.0, 150.0 + floorf(i / float(cols)) * 92.0)
@@ -388,7 +441,7 @@ func _finger_move(i: int, p: Vector2) -> void:
 				_stick = _stick.normalized() * 1.6
 		"look": _look(rel)
 		"btn":
-			if f["btn"]["kind"] in ["hold", "sticky"]:
+			if f["btn"]["kind"] in ["hold", "sticky", "force"]:
 				_look(rel)  # aim while the same thumb fires
 		"mouse": _mouse_motion(p, rel, MOUSE_BUTTON_MASK_LEFT if _wheel == &"" else 0)
 		"wheel": _mouse_motion(p, rel, 0)
@@ -454,9 +507,6 @@ func _button_down(b: Dictionary) -> void:
 			var dir: MouseButton = MOUSE_BUTTON_WHEEL_UP if a == &"zoom_in" else MOUSE_BUTTON_WHEEL_DOWN
 			_mouse_button(_ui.size * 0.5, dir, true)
 			_mouse_button(_ui.size * 0.5, dir, false)
-		"roll":
-			for n in 2:
-				_tap(a)
 		"tray": _tray_open = not _tray_open
 		"skip": get_tree().current_scene.get("_intro_cutscene").skip()
 	if not b["kind"] in ["hold", "sticky"]:
@@ -465,7 +515,12 @@ func _button_down(b: Dictionary) -> void:
 
 func _button_up(b: Dictionary, held_ms: int) -> void:
 	var a: StringName = b["action"]
-	if b["kind"] == "hold" or (b["kind"] == "sticky" and held_ms > TAP_MS and not b.has("turned_off")):
+	if b["kind"] == "force":
+		if _held.has(&"force_telekinesis"):
+			_send(&"force_telekinesis", false)
+		elif held_ms <= TAP_MS:
+			_tap(a)
+	elif b["kind"] == "hold" or (b["kind"] == "sticky" and held_ms > TAP_MS and not b.has("turned_off")):
 		_sticky.erase(a)
 		_send(a, false)
 
@@ -629,10 +684,6 @@ func _draw_icon(id: StringName, at: Vector2, k: float) -> bool:
 		&"tray":
 			for x in [-0.65, 0.0, 0.65]:
 				_ui.draw_circle(at + Vector2(x * k, 0), k * 0.17, COL_INK)
-		&"move_left", &"move_right":
-			var s: float = -1.0 if id == &"move_left" else 1.0
-			_ui.draw_arc(at, k * 0.75, -PI * 0.9 if s > 0 else -PI * 0.9 + 0.35, PI * 0.35 if s > 0 else PI * 0.7, 20, COL_INK, 2.4, true)
-			_line(at, k, [v.call(s * 0.2, 0.35), v.call(s * 0.55, 0.65), v.call(s * 0.85, 0.2)])
 		_:
 			return false
 	return true
