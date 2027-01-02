@@ -116,6 +116,14 @@ func _go() -> void:
 	await _frames(4)
 	_check(not hero.is_blocking and not Input.is_action_pressed("block_deflect"), "Aim ends when the weapon is put away")
 
+	# At the helm of the Death Star the stick steers, so only getting up needs a button
+	var station: Node = w._mission_dir.station
+	station.at_helm = true
+	tc._process(0.0)
+	_check(_shown(&"interact") and not _shown(&"attack_primary"), "at the helm of the Death Star: only Get up")
+	station.at_helm = false
+	await _frames(2)
+
 	w._deploy_ship_by_id("xwing")
 	await _frames(10)
 	w._enter_pilot_mode()
