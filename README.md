@@ -6,8 +6,12 @@ A stylized **Clone Wars / 1977–1983 Original Trilogy "Used Future"** sandbox a
 
 1. Go to [**GitHub Releases**](https://github.com/KollTom/star-wars-wild-space/releases).
 2. Download either:
-   - **`Star-Wars-Wild-Space-v0.6.1-Setup.exe`** — Windows Setup Installer (adds Start Menu & Desktop shortcuts + uninstaller), or
-   - **`Star-Wars-Wild-Space-v0.6.1-win64-portable.zip`** — Portable build (unzip and run `StarWarsWildSpace.exe`).
+   - **`Star-Wars-Wild-Space-v0.7.5-Setup.exe`** — Windows Setup Installer (adds Start Menu & Desktop shortcuts + uninstaller, updates an older version and keeps its heroes), or
+   - **`Star-Wars-Wild-Space-v0.7.5-win64-portable.zip`** — Portable build (unzip and run `StarWarsWildSpace.exe`).
+
+### Playing with friends
+
+One of you also downloads **`Star-Wars-Wild-Space-v0.7.5-Server.exe`** and leaves it open. Its window shows the address the others type in under **Co-op Holonet**. Everyone needs the same version. The [guide](tools/installer/README.txt) explains ports, friends outside your home network and voice chat.
 
 ## Running from Source (Dev Run)
 
@@ -44,11 +48,12 @@ A stylized **Clone Wars / 1977–1983 Original Trilogy "Used Future"** sandbox a
 | `H` | Toggle Controls HUD |
 | `Esc` | Pause / Settings Menu |
 
-## Current Progress (Through Milestone 6.1)
+## Current Progress (Through Milestone 7.5)
 
 - **M0–M2:** Stylized Clone Wars combat & parkour, lightsaber deflection & throw, slide/climb, ENet co-op server & room codes, proximity/radio voice chat, remote hero replication.
 - **M3–M3.5:** 3D Modular Blueprint Outfitter (weapons, armor, ships, droids with snap previews & INT-gated unlocks), physical Fabrication Workbench, RPG stats & inventory sharing.
 - **M4–M5:** Seamless single-world flight (Mos Vespera ↔ walkable hollow Frontier Freighter ↔ atmosphere ↔ orbital planet sphere ↔ hyperspace to Ignis Prime & Virelia), multi-crew co-op turrets, hover speeders, crash physics, Corellian Sabacc, Bounty Guild, Imperial Heat, Force Shrines, Companion Droids, and Outpost Grid Building.
 - **M6.1:** Mos Vespera Gold-Bar City Showcase & Core Cast Overhaul — 3-tier terraced bazaar, twin hammered bronze domes, cantilevered octagonal landing pad & gantry crane, sculpted weathered walkable Freighter, richly furnished Cantina interior, luminous twin crescent moons, seamless Clone Wars character sculpts, running at **~82 FPS (`12.15 ms` GPU)** on AMD Radeon iGPU.
+- **M7.1–M7.5:** Rebuilt planets with new towns, a Mission Table with 30 missions up to Darth Vader and the Death Star, ownership economy and shops, slicing terminals, living townspeople, camps and animals, big ships with crew seats, shared enemies, team missions and voice chat in co-op.
 
 See [`docs/implementation_plan.md`](docs/implementation_plan.md) for the full roadmap.
