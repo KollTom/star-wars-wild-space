@@ -1,8 +1,9 @@
 ; Star Wars: Wild Space — Inno Setup 6 Installer Script (Per-user, no UAC required)
-; Compile with: ISCC.exe tools\installer\wild_space_setup.iss
+; .github/workflows/release.yml builds the game and compiles this. By hand: ISCC.exe tools\installer\wild_space_setup.iss
 
 #define MyAppName "Star Wars: Wild Space"
-#define MyAppVersion "0.6.1-alpha"
+#define MyVersionNumber "0.7.5"
+#define MyAppVersion MyVersionNumber + "-alpha"
 #define MyAppPublisher "Wild Space Studio"
 #define MyAppURL "https://github.com/KollTom/star-wars-wild-space"
 #define MyAppExeName "StarWarsWildSpace.exe"
@@ -22,7 +23,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\..\build\release
-OutputBaseFilename=Star-Wars-Wild-Space-v0.6.1-Setup
+OutputBaseFilename=Star-Wars-Wild-Space-v{#MyVersionNumber}-Setup
 Compression=lzma2/fast
 SolidCompression=no
 ArchitecturesAllowed=x64compatible
@@ -30,7 +31,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 SetupIconFile=..\..\assets\icon\wild_space.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=0.6.1.0
+VersionInfoVersion={#MyVersionNumber}.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription={#MyAppName} Windows Setup Installer
 
@@ -42,13 +43,15 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\..\build\windows\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\build\portable_stage\StarWarsWildSpace\README.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\build\windows\StarWarsWildSpace.pck"; DestDir: "{app}"; Flags: ignoreversion
+Source: "README.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+; No colon in these names, Windows cannot have it in a file name
+Name: "{group}\Star Wars Wild Space"; Filename: "{app}\{#MyAppExeName}"
 Name: "{group}\Read Me"; Filename: "{app}\README.txt"
-Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{group}\{cm:UninstallProgram,Star Wars Wild Space}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Star Wars Wild Space"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

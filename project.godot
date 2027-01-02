@@ -13,9 +13,10 @@ config_version=5
 config/name="Star Wars: Wild Space"
 config/description="Stylized Clone Wars / Used Future sandbox action-adventure built in Godot 4.7.2"
 run/main_scene="res://scenes/boot/main.tscn"
-config/version="0.6.1"
+config/version="0.7.5"
 config/icon="res://assets/icon/wild_space.png"
 config/windows_native_icon="res://assets/icon/wild_space.ico"
+config/windows_native_icon.wild_space_server=""
 config/features=PackedStringArray("4.7", "Mobile")
 
 [audio]

@@ -1,0 +1,150 @@
+name: Release build
+
+# Builds the Windows game, its server and the setup.exe from one commit, tries them on Windows, and puts them into a
+# DRAFT release. Publishing the draft is done by hand.
+# New release: change the version in project.godot, export_presets.cfg, wild_space_setup.iss, README.md and
+# release_notes.md, and open a pull request.
+on:
+  pull_request:
+    branches: [ main ]
+    paths: [ 'tools/installer/**', '.github/workflows/release.yml' ]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GODOT: https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Check that the version is the same everywhere
+        id: version
+        run: |
+          V=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
+          test "$(grep -c "_version=\"$V.0\"" export_presets.cfg)" = 4
+          grep -q "MyVersionNumber \"$V\"" tools/installer/wild_space_setup.iss
+          grep -q "v$V-Setup.exe" README.md
+          grep -q "v$V-Setup.exe" tools/installer/release_notes.md
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Install Godot and the Windows export templates
+        run: |
+          cd "$RUNNER_TEMP"
+          wget -q "${GODOT}_linux.x86_64.zip" "${GODOT}_export_templates.tpz"
+          unzip -q Godot_*_linux.x86_64.zip
+          sudo mv Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates
+          unzip -q Godot_*_export_templates.tpz 'templates/windows_*_x86_64*' templates/version.txt
+          mv templates ~/.local/share/godot/export_templates/4.7.2.stable
+          rm Godot_*
+
+      - name: Export the game and the server
+        run: |
+          mkdir -p build/windows
+          # Twice: in the first round some scenes are read before the models they use
+          for i in 1 2; do godot --headless --path . --import > import.log 2>&1 || { tail -50 import.log; exit 1; }; done
+          godot --headless --path . --export-release "Windows Desktop" build/windows/StarWarsWildSpace.exe 2>&1 | tee export.log | grep -v '\[.*%' | tail -30
+          godot --headless --path . --export-release "Windows Server" build/windows/WildSpaceServer.exe 2>&1 | tee -a export.log | grep -v '\[.*%' | tail -30
+          ! grep -E "SCRIPT ERROR|Parse Error" export.log
+          cd build/windows
+          python3 ../../tools/installer/slim_pck.py StarWarsWildSpace.pck slim.pck
+          mv slim.pck StarWarsWildSpace.pck
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/windows
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: build/windows
+
+      - name: Build the setup.exe, the server and the portable zip
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp tools\installer\wild_space_setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          $name = "build\release\Star-Wars-Wild-Space-v$env:VERSION"
+          Copy-Item build\windows\WildSpaceServer.exe "$name-Server.exe"
+          New-Item -ItemType Directory build\portable\StarWarsWildSpace | Out-Null
+          Copy-Item build\windows\StarWarsWildSpace.*, tools\installer\README.txt build\portable\StarWarsWildSpace
+          7z a -tzip -mx=5 "$name-win64-portable.zip" .\build\portable\StarWarsWildSpace | Out-Null
+          if ($LASTEXITCODE) { exit 1 }
+          Get-FileHash build\release\* | Format-List Path, Hash
+
+      # One step each: if a program freezes the machine, its log is lost and only the step names tell where
+      - name: Install v0.6.1
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part old
+
+      - name: Play v0.6.1 for a moment, to have a save
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part play-old
+
+      - name: Update to the new version
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part update; Start-Sleep 15 # so that GitHub shows this step as done
+
+      - name: Play the new version with the old save
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part play-new
+
+      - name: Start the server and connect to it
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part server
+
+      - name: Uninstall
+        timeout-minutes: 6
+        shell: pwsh
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part uninstall
+
+      - name: Put the files into a draft release
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          TAG="v$VERSION-alpha"
+          DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$DRAFT" = false ]; then echo "::notice::$TAG is already published, nothing uploaded"; exit 0; fi
+          if [ "$DRAFT" = true ]; then gh release delete "$TAG" --yes; fi
+          gh release create "$TAG" build/release/* --draft --prerelease --target "$COMMIT" \
+            --title "Star Wars: Wild Space $TAG" --notes-file tools/installer/release_notes.md
