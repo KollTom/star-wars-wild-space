@@ -121,7 +121,7 @@ jobs:
       - name: Update to the new version
         timeout-minutes: 6
         shell: pwsh
-        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part update
+        run: tools\installer\try_release.ps1 -Version $env:VERSION -Part update; Start-Sleep 15 # so that GitHub shows this step as done
 
       - name: Play the new version with the old save
         timeout-minutes: 6

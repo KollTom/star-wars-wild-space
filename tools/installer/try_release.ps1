@@ -20,16 +20,25 @@ function Launch([string]$exe, [string]$arguments) {
     Write-Host "$(Get-Date -Format HH:mm:ss) starting: $(Split-Path $exe -Leaf) $arguments"
     $p = Start-Process $exe $arguments -PassThru -RedirectStandardOutput "out$n.txt" -RedirectStandardError "err$n.txt"
     $null = $p.Handle  # without it ExitCode stays empty
+    $p.PriorityClass = 'BelowNormal'  # leaves the machine able to report
     return $p
 }
 
 function Run([string]$exe, [string]$arguments, [int]$seconds) {
     $p = Launch $exe $arguments
-    if ($p.WaitForExit($seconds * 1000)) { return $p.ExitCode }
+    $end = (Get-Date).AddSeconds($seconds)
+    for ($i = 0; (Get-Date) -lt $end; $i++) {
+        if ($p.WaitForExit(500)) { return $p.ExitCode }
+        $p.Refresh()
+        $mb = [int]($p.PrivateMemorySize64 / 1MB)
+        if ($i % 10 -eq 0) { Write-Host "  $(Get-Date -Format HH:mm:ss) $mb MB, $([int]$p.CPU) s of CPU, $((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB -as [int]) MB free" }
+        # A machine without memory freezes, and the log with it
+        if ($mb -gt 6000) { Write-Host "  stopped at $mb MB"; break }
+    }
     Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $p.Id -or $_.ParentProcessId -eq $p.Id } | Format-List Name, CommandLine | Out-Host
     taskkill /PID $p.Id /T /F | Out-Host
     Get-Content "out$n.txt", "err$n.txt" | Select-Object -Last 60 | Out-Host
-    throw "FAILED: $exe $arguments still runs after $seconds s"
+    throw "FAILED: $exe $arguments did not end by itself within $seconds s and 6000 MB"
 }
 
 function Log([string]$file, [string]$what) {
