@@ -20,7 +20,7 @@ const COL_ACCENT := FrontierTheme.COL_BRASS
 const COL_CYAN := Color(0.32, 0.78, 0.96, 0.96)
 const COL_SEPIA := Color(0.22, 0.14, 0.08, 0.95)
 
-const HINT_TEXT: String = "Scroll to zoom · Drag to pan · Click a mission to track it · Double-click to set or remove your marker"
+static var HINT_TEXT: String = "Two fingers to zoom · Drag to pan · Tap a mission to track it · Tap twice to set or remove your marker" if GameSettings.touch else "Scroll to zoom · Drag to pan · Click a mission to track it · Double-click to set or remove your marker"
 
 const MIN_ZOOM: float = 0.85
 const MAX_ZOOM: float = 4.0
@@ -307,7 +307,7 @@ func _build_ui() -> void:
 	trow.add_child(clr_btn)
 
 	var close_btn := Button.new()
-	close_btn.text = "Close [M]"
+	close_btn.text = "Close" if GameSettings.touch else "Close [M]"
 	close_btn.pressed.connect(func() -> void: closed.emit())
 	trow.add_child(close_btn)
 
@@ -462,7 +462,7 @@ func _toggle_marker(px: Vector2) -> void:
 	waypoint_world = uv_to_world((px - mr.position) / mr.size)
 	(_filter_box.get_node("pin") as CheckBox).button_pressed = true  # a new marker must not be invisible
 	waypoint_changed.emit(true, planet_id, waypoint_world)
-	_hover_lbl.text = "Marker set at X %.0f, Z %.0f (double-click it to remove it)" % [waypoint_world.x, waypoint_world.y]
+	_hover_lbl.text = "Marker set at X %.0f, Z %.0f (click it twice to remove it)" % [waypoint_world.x, waypoint_world.y]
 	_canvas.queue_redraw()
 
 

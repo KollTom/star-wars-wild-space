@@ -138,7 +138,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = FrontierTheme.build_global_theme()
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 	if HolonetNet != null:
 		HolonetNet.release_hero_lock()
 	if AudioDirector != null:

@@ -163,7 +163,7 @@ func _build_ui() -> void:
 
 	_continue_btn = Button.new()
 	_continue_btn.name = "DialogueContinueButton"
-	_continue_btn.text = "[Space] Continue"
+	_continue_btn.text = ("Continue" if GameSettings.touch else "[Space] Continue")
 	_continue_btn.flat = true
 	_continue_btn.focus_mode = Control.FOCUS_NONE  # or Space would click it after a mouse click, and the hero would jump
 	_continue_btn.add_theme_font_override("font", book_font)
@@ -243,7 +243,7 @@ func _update_prompt_label() -> void:
 	if _continue_btn == null:
 		return
 	var is_last: bool = (_line_idx >= _lines.size() - 1)
-	_continue_btn.text = "[Space] Close" if is_last else "[Space] Continue"
+	_continue_btn.text = ("Close" if GameSettings.touch else "[Space] Close") if is_last else ("Continue" if GameSettings.touch else "[Space] Continue")
 	var asks: bool = is_last and not _answers.is_empty()
 	_continue_btn.visible = not asks
 	_diamond_pip.visible = not asks

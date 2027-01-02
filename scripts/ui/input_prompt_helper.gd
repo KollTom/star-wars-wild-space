@@ -8,6 +8,8 @@ extends RefCounted
 static func key_label(action_name: StringName, fallback: String = "") -> String:
 	if not InputMap.has_action(action_name):
 		return fallback
+	if GameSettings.touch:
+		return TouchControls.label_of(action_name)
 	var evs: Array[InputEvent] = InputMap.action_get_events(action_name)
 	if evs.is_empty():
 		return fallback if fallback != "" else "Unbound"

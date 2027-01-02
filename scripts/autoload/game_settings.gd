@@ -4,6 +4,10 @@ extends Node
 # Persistent user preferences for controls, live keybindings (conflict-swap),
 # graphics presets, camera FOV, accessibility toggles, and all 6 audio buses.
 
+## True on a phone or tablet, or with "-- --touch" to try the touch controls on a computer
+static var touch: bool = (OS.has_feature("mobile") or "--touch" in OS.get_cmdline_user_args()) and not DisplayServer.get_name().begins_with("headless")
+static var _touch_playing: bool = false  # touch screens have no mouse to capture, so the state is kept here
+
 signal settings_changed()
 signal keybindings_changed()
 
@@ -114,12 +118,21 @@ func _exit_tree() -> void:
 	release_mouse()
 
 
+## False while a menu is open and the mouse or finger points at things
+static func mouse_captured() -> bool:
+	return _touch_playing if touch else Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+
 static func release_mouse() -> void:
-	if not DisplayServer.get_name().begins_with("headless"):
+	_touch_playing = false
+	if not touch and not DisplayServer.get_name().begins_with("headless"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 static func capture_mouse_if_focused() -> void:
+	if touch:
+		_touch_playing = true
+		return
 	if DisplayServer.get_name().begins_with("headless"):
 		return
 	if DisplayServer.window_is_focused():
@@ -221,8 +234,11 @@ func apply_graphics_preset(preset: String, persist: bool = true) -> void:
 			"igpu":
 				vp.msaa_3d = Viewport.MSAA_DISABLED
 				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-				vp.scaling_3d_scale = 0.85
+				# Phones have very fine screens: draw 3D at about 600 lines, TouchControls lowers it further if needed
+				vp.scaling_3d_scale = clampf(600.0 / DisplayServer.window_get_size().y, 0.4, 0.85) if touch else 0.85
 				RenderingServer.directional_shadow_atlas_set_size(1024, true)
+				if touch:
+					vp.mesh_lod_threshold = 4.0  # models get simpler sooner, hardly visible on a small screen
 			"balanced":
 				vp.msaa_3d = Viewport.MSAA_DISABLED if dense_forest else Viewport.MSAA_2X
 				vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
@@ -296,6 +312,8 @@ func get_primary_event(action: StringName) -> InputEvent:
 
 
 func get_action_binding_label(action: StringName) -> String:
+	if touch:
+		return TouchControls.label_of(action)
 	var ev: InputEvent = get_primary_event(action)
 	if ev == null:
 		return "Unbound"

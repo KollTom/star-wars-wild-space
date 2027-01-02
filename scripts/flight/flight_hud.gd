@@ -163,7 +163,7 @@ func _refresh_keybind_prompts() -> void:
 		var k_s: String = InputPromptHelper.key_label(&"power_shd", "F3")
 		var k_b: String = InputPromptHelper.key_label(&"power_bal", "F4")
 		var cur_prefix: String = _power_lbl.text.split("·")[0].strip_edges() if _power_lbl.text.contains("·") else "PWR: BAL"
-		_power_lbl.text = "%s · %s WEP %s ENG %s SHD %s BAL" % [cur_prefix, k_w, k_e, k_s, k_b]
+		_power_lbl.text = cur_prefix if GameSettings.touch else "%s · %s WEP %s ENG %s SHD %s BAL" % [cur_prefix, k_w, k_e, k_s, k_b]
 
 
 func set_action_hint(text: String) -> void:
@@ -453,6 +453,12 @@ func _build_ui() -> void:
 	_torp_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.90))
 	_torp_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	bot_r.add_child(_torp_lbl)
+
+	if GameSettings.touch:  # the thumbs cover the lower corners, and the buttons carry their names
+		frame.move_child(bot, 1)
+		for part: Control in [bot_l, bot_r, _radar_holder]:
+			part.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_hint_lbl.visible = false
 
 	# Toast Banner
 	_toast_lbl = Label.new()
@@ -765,7 +771,7 @@ func _set_paused(p: bool) -> void:
 		_pause_resume_btn.grab_focus()
 	if not DisplayServer.get_name().begins_with("headless"):
 		if p or _map_open:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameSettings.release_mouse()
 		else:
 			GameSettings.capture_mouse_if_focused()
 
@@ -780,7 +786,7 @@ func _set_map_open(open: bool) -> void:
 		_ship_ref.controls_locked = open or _paused or _is_turret_mode
 	if not DisplayServer.get_name().begins_with("headless"):
 		if open or _paused:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameSettings.release_mouse()
 		else:
 			GameSettings.capture_mouse_if_focused()
 
@@ -866,7 +872,7 @@ func _on_telemetry(data: Dictionary) -> void:
 	_hull_bar.value = float(data.get("hull", 100.0))
 	_shd_bar.max_value = float(data.get("max_shields", 100.0))
 	_shd_bar.value = float(data.get("shields", 100.0))
-	_power_lbl.text = "PWR: %s · F1 WEP F2 ENG F3 SHD F4 BAL" % str(data.get("power_mode", "BAL"))
+	_power_lbl.text = ("PWR: %s" if GameSettings.touch else "PWR: %s · F1 WEP F2 ENG F3 SHD F4 BAL") % str(data.get("power_mode", "BAL"))
 	_torp_lbl.text = "TORP: %d" % int(data.get("torpedoes", 0))
 
 

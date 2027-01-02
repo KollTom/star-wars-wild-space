@@ -194,7 +194,7 @@ func _draw() -> void:
 	draw_arc(ctr, WHEEL_INNER_R - 6.0, 0.0, TAU, 36, FrontierTheme.COL_HAIRLINE, 1.0)
 	if font != null:
 		var htitle: String = "WEAPONS"
-		var hsub: String = "Hold %s / %s" % [InputPromptHelper.key_label(&"weapon_wheel", "B"), InputPromptHelper.key_label(&"weapon_swap", "Q")]
+		var hsub: String = "Tap a slice" if GameSettings.touch else "Hold %s / %s" % [InputPromptHelper.key_label(&"weapon_wheel", "B"), InputPromptHelper.key_label(&"weapon_swap", "Q")]
 		if _hovered_idx >= 0 and _hovered_idx < count:
 			htitle = str(slices[_hovered_idx]["label"]).to_upper()
 			hsub = "Release to pick"

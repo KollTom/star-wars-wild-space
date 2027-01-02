@@ -369,7 +369,7 @@ func get_aim_pitch() -> float:
 func _unhandled_input(event: InputEvent) -> void:
 	if not pilot_active or controls_locked or is_destroyed:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and GameSettings.mouse_captured():
 		var mm := event as InputEventMouseMotion
 		var g_sens: float = GameSettings.ground_sensitivity if GameSettings != null else 1.0
 		if _scoped:
