@@ -108,6 +108,7 @@ jobs:
           Get-FileHash build\release\* | Format-List Path, Hash
 
       - name: Try the installer and the server
+        timeout-minutes: 20
         shell: pwsh
         run: tools\installer\try_release.ps1 -Version $env:VERSION
 

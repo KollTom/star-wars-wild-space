@@ -7,17 +7,29 @@ if (-not $env:CI) { throw 'Only for the build machine: this touches the installe
 $app = "$env:LOCALAPPDATA\Programs\Star Wars Wild Space"
 $game = "$app\StarWarsWildSpace.exe"
 $data = "$env:APPDATA\Godot\app_userdata"
+$script:n = 0
 
 function Check([bool]$ok, [string]$what) {
     if (-not $ok) { throw "FAILED: $what" }
     Write-Host "ok: $what"
 }
 
-function Run([string]$exe, [string]$arguments, [int]$seconds) {
-    $p = Start-Process $exe $arguments -PassThru
+# Starts a program with its own output files: one that hangs must not hold on to the output of the whole build step
+function Launch([string]$exe, [string]$arguments) {
+    $script:n++
+    Write-Host "$(Get-Date -Format HH:mm:ss) starting: $(Split-Path $exe -Leaf) $arguments"
+    $p = Start-Process $exe $arguments -PassThru -RedirectStandardOutput "out$n.txt" -RedirectStandardError "err$n.txt"
     $null = $p.Handle  # without it ExitCode stays empty
-    if (-not $p.WaitForExit($seconds * 1000)) { $p.Kill(); throw "FAILED: $exe $arguments still runs after $seconds s" }
-    return $p.ExitCode
+    return $p
+}
+
+function Run([string]$exe, [string]$arguments, [int]$seconds) {
+    $p = Launch $exe $arguments
+    if ($p.WaitForExit($seconds * 1000)) { return $p.ExitCode }
+    Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $p.Id -or $_.ParentProcessId -eq $p.Id } | Format-List Name, CommandLine | Out-Host
+    taskkill /PID $p.Id /T /F | Out-Host
+    Get-Content "out$n.txt", "err$n.txt" | Select-Object -Last 60 | Out-Host
+    throw "FAILED: $exe $arguments still runs after $seconds s"
 }
 
 function Log([string]$file, [string]$what) {
@@ -28,25 +40,25 @@ function Log([string]$file, [string]$what) {
 
 # The last release is installed and played first, so that this is an update with a real save
 gh release download v0.6.1-alpha --pattern '*Setup.exe' --dir build\old
-Check ((Run (Get-Item build\old\*.exe).FullName '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 300) -eq 0) 'v0.6.1 installs'
-$null = Run $game '--headless --quit-after 300 --log-file old.log -- --quickplay' 300
+Check ((Run (Get-Item build\old\*.exe).FullName '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 180) -eq 0) 'v0.6.1 installs'
+$null = Run $game '--headless --quit-after 300 --log-file old.log -- --quickplay' 180
 $save = Get-ChildItem $data -Recurse -Filter offline_save.json
 Check (@($save).Count -eq 1) "v0.6.1 wrote a save"
 $hero = [regex]::Match((Get-Content $save.FullName -Raw), '"hero_id"\s*:\s*"([^"]+)"').Groups[1].Value
 Check ($hero -ne '') "the save has a hero ($hero)"
 
 $setup = (Resolve-Path "build\release\Star-Wars-Wild-Space-v$Version-Setup.exe").Path
-Check ((Run $setup '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 600) -eq 0) "v$Version installs over it"
+Check ((Run $setup '/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER' 240) -eq 0) "v$Version installs over it"
 Check ((Get-Item $game).VersionInfo.FileVersion -like "$Version*") "the installed game is v$Version"
 Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Star Wars Wild Space\Star Wars*.lnk") 'it is in the start menu'
 
-$null = Run $game "--headless --quit-after 1500 --log-file `"$PWD\new.log`" -- --quickplay" 600
+$null = Run $game "--headless --quit-after 1500 --log-file `"$PWD\new.log`" -- --quickplay" 300
 $null = Log new.log 'the game'
 Check (@(Get-ChildItem $data -Recurse -Filter offline_save.json).Count -eq 1) 'the update uses the same save folder'
 Check ((Get-Content $save.FullName -Raw).Contains($hero)) 'the hero from v0.6.1 is still there'
 
 # No --headless: the server is a window, as for players
-$server = Start-Process "build\release\Star-Wars-Wild-Space-v$Version-Server.exe" "--log-file `"$PWD\server.log`"" -PassThru
+$server = Launch (Resolve-Path "build\release\Star-Wars-Wild-Space-v$Version-Server.exe").Path "--log-file `"$PWD\server.log`""
 Start-Sleep 15
 Check (-not $server.HasExited) 'the server program runs'
 Check ($null -ne (Get-NetUDPEndpoint -LocalPort 7777 -ErrorAction SilentlyContinue)) 'the server listens on port 7777'
@@ -58,7 +70,7 @@ Start-Sleep 2
 Get-Content server.log
 $null = Log server.log 'the server'
 
-Check ((Run "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' 300) -eq 0) 'it uninstalls'
+Check ((Run "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' 120) -eq 0) 'it uninstalls'
 Start-Sleep 5
 Check (-not (Test-Path $game)) 'the game is gone'
 Check (Test-Path $save.FullName) 'the save stays'
