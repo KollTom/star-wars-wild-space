@@ -88,7 +88,7 @@ func _ready() -> void:
 	_refresh_saved_list()
 	_sync_preview_update_modes(visible)
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 
 
 func set_hero(hero: HeroController) -> void:
@@ -133,7 +133,7 @@ func open_mode(workbench_mode: bool) -> void:
 	visible = true
 	_sync_preview_update_modes(true)
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 	if _smith_guide != null and _hero_ref != null and _hero_ref.stats != null:
 		if _smith_guide.open_unseen(_effective_eng_level(), _hero_ref.stats.seen_studio_guides):
 			_guide_backdrop.visible = true

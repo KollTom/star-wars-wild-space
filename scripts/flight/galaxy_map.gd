@@ -299,7 +299,7 @@ func _build_ui() -> void:
 	_engage_btn.pressed.connect(_confirm)
 	dv.add_child(_engage_btn)
 
-	_close_btn = _make_btn("Close [M]")
+	_close_btn = _make_btn("Close" if GameSettings.touch else "Close [M]")
 	_close_btn.pressed.connect(func() -> void: closed.emit())
 	dv.add_child(_close_btn)
 

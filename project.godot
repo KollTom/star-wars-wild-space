@@ -13,6 +13,7 @@ config_version=5
 config/name="Star Wars: Wild Space"
 config/description="Stylized Clone Wars / Used Future sandbox action-adventure built in Godot 4.7.2"
 run/main_scene="res://scenes/boot/main.tscn"
+config/version="0.6.1"
 config/icon="res://assets/icon/wild_space.png"
 config/windows_native_icon="res://assets/icon/wild_space.ico"
 config/features=PackedStringArray("4.7", "Mobile")
@@ -31,6 +32,7 @@ HitStopManager="*res://scripts/autoload/hit_stop_manager.gd"
 HolonetNet="*res://scripts/autoload/holonet_net.gd"
 GameSettings="*res://scripts/autoload/game_settings.gd"
 TooltipFollower="*res://scripts/autoload/tooltip_follower.gd"
+TouchControls="*res://scripts/touch/touch_controls.gd"
 
 [display]
 
@@ -39,6 +41,7 @@ window/size/viewport_height=720
 window/size/viewport_width.wild_space_server=560
 window/size/viewport_height.wild_space_server=420
 window/size/resizable=true
+window/handheld/orientation=4
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
@@ -293,6 +296,7 @@ common/physics_interpolation=true
 
 [rendering]
 
+textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="mobile"
 renderer/rendering_method.wild_space_server="gl_compatibility"
 anti_aliasing/quality/msaa_3d=0

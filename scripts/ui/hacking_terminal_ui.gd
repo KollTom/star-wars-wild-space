@@ -308,7 +308,7 @@ func _build_ui() -> void:
 
 	_lock_btn = Button.new()
 	_lock_btn.name = "LockFrequencyButton"
-	_lock_btn.text = "LOCK FREQUENCY [Space]"
+	_lock_btn.text = "LOCK FREQUENCY" if GameSettings.touch else "LOCK FREQUENCY [Space]"
 	_lock_btn.custom_minimum_size = Vector2(210, 36)
 	_lock_btn.visible = false
 	FrontierTheme.apply_button(_lock_btn, true, 14, 7)
@@ -505,7 +505,7 @@ func _sync_controls_for_phase() -> void:
 	var has_target: bool = not _selected_target.is_empty()
 	_start_btn.visible = (_phase in ["idle", "success", "failed"])
 	_start_btn.disabled = not has_target
-	_start_btn.text = "TRY AGAIN [Space]" if _phase == "failed" else ("DONE [Space]" if _phase == "success" else "START [Space]")
+	_start_btn.text = ("TRY AGAIN" if _phase == "failed" else ("DONE" if _phase == "success" else "START")) + ("" if GameSettings.touch else " [Space]")
 	_seq_btn_row.visible = (_phase == "sequence")
 	_lock_btn.visible = (_phase == "frequency")
 	if _target_opt != null:
@@ -526,7 +526,7 @@ func _sync_controls_for_phase() -> void:
 				parts.append(" %s " % _sequence[i])
 		_seq_lbl.text = "   ".join(parts)
 	elif _phase == "frequency":
-		_phase_lbl.text = _round_text("press [Space] while the needle is in the green band")
+		_phase_lbl.text = _round_text(("tap LOCK" if GameSettings.touch else "press [Space]") + " while the needle is in the green band")
 		_seq_lbl.text = "CARRIER LOCK"
 	elif _phase == "success":
 		_phase_lbl.text = "All 3 rounds done. The hack is complete."

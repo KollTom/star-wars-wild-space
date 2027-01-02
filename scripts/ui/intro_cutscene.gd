@@ -112,7 +112,7 @@ func _build_overlay() -> void:
 	bot_v.add_child(_caption_lbl)
 
 	_skip_lbl = Label.new()
-	_skip_lbl.text = "Press Space or Esc to skip"
+	_skip_lbl.text = "" if GameSettings.touch else "Press Space or Esc to skip"
 	_skip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_skip_lbl.add_theme_font_size_override("font_size", 14)
 	_skip_lbl.add_theme_color_override("font_color", FrontierTheme.COL_BRASS)

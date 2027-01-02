@@ -1143,13 +1143,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			_start_block()
 		elif event.is_action_released("block_deflect"):
 			_end_block()
-		elif event.is_action_pressed("attack_primary") and not event.is_echo() and weapon_mode != WeaponMode.UNARMED and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		elif event.is_action_pressed("attack_primary") and not event.is_echo() and weapon_mode != WeaponMode.UNARMED and GameSettings.mouse_captured():
 			_handle_primary_attack()
 		else:
 			_scope_wheel(event)
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if not studio_open and not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and not GameSettings.mouse_captured():
 			GameSettings.capture_mouse_if_focused()
 	if event is InputEventMouseButton and _tk_active:
 		var mbt := event as InputEventMouseButton
@@ -1163,7 +1163,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if _scope_wheel(event):
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and GameSettings.mouse_captured():
 		apply_look_delta((event as InputEventMouseMotion).screen_relative)
 		return
 
@@ -1225,9 +1225,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			switch_weapon(WeaponMode.UNARMED if weapon_mode == WeaponMode.BLASTER else WeaponMode.BLASTER)
 	elif event.is_action_pressed("saber_ignite") and weapon_mode == WeaponMode.LIGHTSABER:
 		toggle_saber_ignition()
-	elif event.is_action_pressed("attack_primary") and not event.is_echo() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif event.is_action_pressed("attack_primary") and not event.is_echo() and GameSettings.mouse_captured():
 		_handle_primary_attack()
-	elif event.is_action_pressed("block_deflect") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif event.is_action_pressed("block_deflect") and GameSettings.mouse_captured():
 		_start_block()
 	elif event.is_action_released("block_deflect"):
 		_end_block()
@@ -2660,7 +2660,7 @@ func _physics_process(delta: float) -> void:
 			_step_timer = clampf(0.46 - h_speed * 0.022, 0.22, 0.44)
 			AudioDirector.play_sfx("footstep_sand", -8.0, 0.12)
 
-	if weapon_mode == WeaponMode.BLASTER and not _tk_active and not studio_open and not is_downed and climb_state == ClimbState.NONE and Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if weapon_mode == WeaponMode.BLASTER and not _tk_active and not studio_open and not is_downed and climb_state == ClimbState.NONE and Input.is_action_pressed("attack_primary") and GameSettings.mouse_captured():
 		fire_blaster()
 	_update_grenade_aim_arc()
 	_update_locomotion_anim(h_speed, want_sprint)
@@ -3504,7 +3504,7 @@ func _process(delta: float) -> void:
 			if _attack_timer <= _attack_active_end and saber_3p != null:
 				saber_3p.end_swing()
 		if weapon_mode == WeaponMode.BLASTER and not studio_open and not is_downed and not get_tree().paused:
-			if Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _blaster_cooldown <= 0.0:
+			if Input.is_action_pressed("attack_primary") and GameSettings.mouse_captured() and _blaster_cooldown <= 0.0:
 				fire_blaster()
 	var h_speed: float = Vector2(velocity.x, velocity.z).length()
 	if fp_rig != null:

@@ -550,7 +550,7 @@ func _build_ui() -> void:
 	_revive_box.add_theme_constant_override("separation", 4)
 	bot_center.add_child(_revive_box)
 	_revive_label = Label.new()
-	_revive_label.text = "Hold E to revive"
+	_revive_label.text = "Hold %s to revive" % InputPromptHelper.key_label(&"interact", "E")
 	_revive_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_revive_label.add_theme_font_size_override("font_size", 14)
 	_revive_label.add_theme_color_override("font_color", COL_ACCENT)
@@ -696,6 +696,13 @@ func _build_ui() -> void:
 		kl.add_theme_font_size_override("font_size", 10)
 		kl.add_theme_color_override("font_color", COL_INK_MUTED)
 		key_strip.add_child(kl)
+
+	if GameSettings.touch:  # the thumbs cover the lower corners
+		frame.move_child(bot_row, 1)
+		bot_left_wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		bot_center.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		bot_right_wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		key_strip.visible = false
 
 	_waypoint_blockers.append_array([vitals_plaque, _interact_banner, loadout_plaque, credits_plaque])
 
@@ -1059,12 +1066,12 @@ func _build_character_sheet() -> void:
 	tab_row.add_theme_constant_override("separation", 6)
 	sv.add_child(tab_row)
 	_sheet_tab_stats_btn = Button.new()
-	_sheet_tab_stats_btn.text = "Hero & Stats [Tab]"
+	_sheet_tab_stats_btn.text = "Hero & Stats" if GameSettings.touch else "Hero & Stats [Tab]"
 	_sheet_tab_stats_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sheet_tab_stats_btn.pressed.connect(func() -> void: _set_sheet_tab(0))
 	tab_row.add_child(_sheet_tab_stats_btn)
 	_sheet_tab_inv_btn = Button.new()
-	_sheet_tab_inv_btn.text = "Inventory [I]"
+	_sheet_tab_inv_btn.text = "Inventory" if GameSettings.touch else "Inventory [I]"
 	_sheet_tab_inv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sheet_tab_inv_btn.pressed.connect(func() -> void: _set_sheet_tab(1))
 	tab_row.add_child(_sheet_tab_inv_btn)
@@ -1365,7 +1372,7 @@ func _set_sheet_open(open: bool) -> void:
 			_sheet_close_btn.grab_focus()
 	if not DisplayServer.get_name().begins_with("headless"):
 		if open:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameSettings.release_mouse()
 		else:
 			GameSettings.capture_mouse_if_focused()
 
@@ -1569,7 +1576,7 @@ func _on_dialogue_requested(speaker: String, role: String, lines: PackedStringAr
 		_bottom_hud_row.visible = false
 	_dialogue_box.open_dialogue(speaker, role, lines, answers, picked)
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 
 
 func _on_resources_changed(_res: Dictionary, credits: int) -> void:
@@ -1611,7 +1618,7 @@ func _set_paused(p: bool) -> void:
 		_pause_resume_btn.grab_focus()
 	if not DisplayServer.get_name().begins_with("headless"):
 		if p:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameSettings.release_mouse()
 		elif not is_dialogue_open() and not (_hero_ref != null and _hero_ref.studio_open):
 			GameSettings.capture_mouse_if_focused()
 
@@ -1798,7 +1805,7 @@ func _open_helmet_wheel() -> void:
 		_hero_ref.studio_open = true
 	_helmet_wheel.open_wheel(_hud_chips, _chip_enabled)
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 
 
 func _close_helmet_wheel(commit_hovered: bool = true) -> void:
@@ -1826,7 +1833,7 @@ func _open_weapon_wheel() -> void:
 	var b2_name: String = str(w2_d.get("name", "")) if not w2_d.is_empty() else ""
 	_weapon_wheel.open_wheel(_hero_ref.has_force_access(), int(_hero_ref.weapon_mode), b1_name, gname, _hero_ref.grenade_count, kcol, b2_name, _hero_ref.active_blaster_slot, not w1_d.is_empty())
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 
 
 func _close_weapon_wheel(commit_hovered: bool = true) -> void:
@@ -2258,11 +2265,11 @@ func _on_player_death_state_changed(is_dead: bool, timer_sec: float, is_coop: bo
 		_death_respawn_btn.text = "Extract now" if is_coop else "Respawn now"
 	if not DisplayServer.get_name().begins_with("headless"):
 		if is_dead:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameSettings.release_mouse()
 		elif not _paused and not _sheet_open and not _weapon_wheel_open and not _wheel_open:
 			GameSettings.capture_mouse_if_focused()
 	if is_dead and _death_sub_lbl != null:
-		var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] or Space" if is_coop else "Respawning in %.1fs · Press [R] or Space") % _death_timer
+		var dtxt: String = ("Waiting for squad revive · %.1fs · %s" if is_coop else "Respawning in %.1fs · %s") % [_death_timer, "Tap Jump" if GameSettings.touch else "Press [R] or Space"]
 		_last_death_text = dtxt
 		_death_sub_lbl.text = dtxt
 
@@ -2281,7 +2288,7 @@ func _process(delta: float) -> void:
 	if _death_overlay != null and _death_overlay.visible:
 		_death_timer = maxf(0.0, _death_timer - delta)
 		if _death_sub_lbl != null:
-			var dtxt: String = ("Waiting for squad revive · %.1fs · Press [R] or Space" if _death_coop else "Respawning in %.1fs · Press [R] or Space") % _death_timer
+			var dtxt: String = ("Waiting for squad revive · %.1fs · %s" if _death_coop else "Respawning in %.1fs · %s") % [_death_timer, "Tap Jump" if GameSettings.touch else "Press [R] or Space"]
 			if dtxt != _last_death_text:
 				_last_death_text = dtxt
 				_death_sub_lbl.text = dtxt

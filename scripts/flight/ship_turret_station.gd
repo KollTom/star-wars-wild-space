@@ -140,7 +140,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and not GameSettings.mouse_captured():
 				GameSettings.capture_mouse_if_focused()
 		elif is_zoomed and mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_zoom_fov = clampf(_zoom_fov - 3.5, FOV_ZOOM_MIN, FOV_ZOOM_MAX)
@@ -155,7 +155,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_released("block_deflect"):
 		is_zoomed = false
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseMotion and GameSettings.mouse_captured():
 		var mm := event as InputEventMouseMotion
 		var fov_scale: float = (_gun_cam.fov / FOV_DEFAULT) if _gun_cam != null else 1.0
 		var sens: float = 0.0042 * (GameSettings.flight_sensitivity if GameSettings != null else 1.0) * maxf(0.16, fov_scale)
@@ -163,7 +163,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		aim_yaw = fmod(aim_yaw - mm.screen_relative.x * sens + PI, TAU) - PI
 		aim_pitch = clamp_pitch(aim_pitch - mm.screen_relative.y * sens * inv_y)
 		_apply_aim_angles()
-	elif event.is_action_pressed("attack_primary") and not event.is_echo() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif event.is_action_pressed("attack_primary") and not event.is_echo() and GameSettings.mouse_captured():
 		fire_turret()
 
 
@@ -173,7 +173,7 @@ func _physics_process(delta: float) -> void:
 	if _gun_cam != null:
 		var target_fov: float = _zoom_fov if (is_active and is_zoomed) else FOV_DEFAULT
 		_gun_cam.fov = lerpf(_gun_cam.fov, target_fov, 1.0 - exp(-12.0 * delta))
-	if is_active and Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if is_active and Input.is_action_pressed("attack_primary") and GameSettings.mouse_captured():
 		fire_turret()
 
 

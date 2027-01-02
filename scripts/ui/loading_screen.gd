@@ -51,8 +51,20 @@ const TIPS: PackedStringArray = [
 	"Visit a Fabrication Workbench and press E to open the Studio and craft custom gear.",
 ]
 
+const TOUCH_TIPS: PackedStringArray = [
+	"Left thumb walks, right thumb looks around. Push the stick to the edge to sprint.",
+	"Tap Aim once to keep aiming, or hold it and let go to stop.",
+	"Keep your thumb on Fire and slide it to aim while you shoot.",
+	"Tap Weapons and pick a slice to change your weapon.",
+	"More holds everything you need less often: hero, camera, grenades, helmet and scanner.",
+	"Spread two fingers on a map to zoom. Tap twice to set a marker.",
+	"Use boards ships, turrets and speeder bikes, Exit gets you out again.",
+	"Visit a Fabrication Workbench and tap Use to open the Studio and craft custom gear.",
+]
+
 static var pending_target_scene: String = DEFAULT_TARGET_SCENE
 
+var _tips: PackedStringArray = TIPS
 var external_progress_mode: bool = false
 var _external_ratio: float = 0.0
 var _slides: Array[TextureRect] = []
@@ -250,7 +262,8 @@ func _build_ui() -> void:
 	vb.add_child(_bar_draw)
 
 	_tip_lbl = Label.new()
-	_tip_lbl.text = TIPS[0]
+	_tips = TOUCH_TIPS if GameSettings.touch else TIPS
+	_tip_lbl.text = _tips[0]
 	_tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tip_lbl.add_theme_font_size_override("font_size", 12)
@@ -294,10 +307,10 @@ func _process(delta: float) -> void:
 	_tip_timer += delta
 	if _tip_timer >= 5.0 and _tip_lbl != null:
 		_tip_timer = 0.0
-		_tip_idx = (_tip_idx + 1) % TIPS.size()
-		if TIPS[_tip_idx].contains("Force") and HolonetNet != null and not HolonetNet.active_hero.is_empty() and not HeroStats.dict_has_force_access(HolonetNet.active_hero):
-			_tip_idx = (_tip_idx + 1) % TIPS.size()
-		_tip_lbl.text = TIPS[_tip_idx]
+		_tip_idx = (_tip_idx + 1) % _tips.size()
+		if _tips[_tip_idx].contains("Force") and HolonetNet != null and not HolonetNet.active_hero.is_empty() and not HeroStats.dict_has_force_access(HolonetNet.active_hero):
+			_tip_idx = (_tip_idx + 1) % _tips.size()
+		_tip_lbl.text = _tips[_tip_idx]
 
 	if _done:
 		return

@@ -454,6 +454,12 @@ func _build_ui() -> void:
 	_torp_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	bot_r.add_child(_torp_lbl)
 
+	if GameSettings.touch:  # the thumbs cover the lower corners, and the buttons carry their names
+		frame.move_child(bot, 1)
+		for part: Control in [bot_l, bot_r, _radar_holder]:
+			part.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_hint_lbl.visible = false
+
 	# Toast Banner
 	_toast_lbl = Label.new()
 	_toast_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -765,7 +771,7 @@ func _set_paused(p: bool) -> void:
 		_pause_resume_btn.grab_focus()
 	if not DisplayServer.get_name().begins_with("headless"):
 		if p or _map_open:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameSettings.release_mouse()
 		else:
 			GameSettings.capture_mouse_if_focused()
 
@@ -780,7 +786,7 @@ func _set_map_open(open: bool) -> void:
 		_ship_ref.controls_locked = open or _paused or _is_turret_mode
 	if not DisplayServer.get_name().begins_with("headless"):
 		if open or _paused:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			GameSettings.release_mouse()
 		else:
 			GameSettings.capture_mouse_if_focused()
 

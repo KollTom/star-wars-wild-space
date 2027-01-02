@@ -228,7 +228,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_slicing_backdrop.visible = true
 					_hero.studio_open = true
 					if not DisplayServer.get_name().begins_with("headless"):
-						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+						GameSettings.release_mouse()
 			"mission_table":
 				if _mission_ui != null and _slicing_backdrop != null:
 					if _slicing_ui != null:
@@ -239,7 +239,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_slicing_backdrop.visible = true
 					_hero.studio_open = true
 					if not DisplayServer.get_name().begins_with("headless"):
-						Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+						GameSettings.release_mouse()
 			"ramp":
 				GameEvents.interact_prompt_changed.emit(false, "")
 				get_tree().change_scene_to_file("res://scenes/worlds/kessara/mos_vespera.tscn")

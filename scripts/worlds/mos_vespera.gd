@@ -518,7 +518,7 @@ func _apply_graphics_preset_to_world() -> void:
 	if _sun_light != null:
 		if is_igpu:
 			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-			_sun_light.directional_shadow_max_distance = 62.0
+			_sun_light.directional_shadow_max_distance = 34.0 if GameSettings.touch else 62.0
 		else:
 			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			_sun_light.directional_shadow_max_distance = 110.0
@@ -2572,7 +2572,7 @@ func _open_surface_map() -> void:
 	if _active_speeder != null:
 		_active_speeder.controls_locked = true
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 
 
 func _close_surface_map() -> void:
@@ -3440,7 +3440,7 @@ func _slip_into_orbit(pos: Vector3) -> void:
 
 func _process(delta: float) -> void:
 	if get_window().has_focus():
-		_mouse_free = Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
+		_mouse_free = not GameSettings.mouse_captured()
 	if _hero == null or _active_ship == null:
 		return
 	if _heat_sys != null and _heat_sys.heat_pips > 0:
@@ -4769,7 +4769,7 @@ func _open_m5_modal(target: Control) -> void:
 	if _hero != null:
 		_hero.studio_open = true
 	if not DisplayServer.get_name().begins_with("headless"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		GameSettings.release_mouse()
 
 
 func _close_m5_modals() -> void:

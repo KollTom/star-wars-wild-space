@@ -1121,14 +1121,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_destroyed or not pilot_active or controls_locked or remote_driven:
 		return
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if not get_tree().paused and not DisplayServer.get_name().begins_with("headless") and not GameSettings.mouse_captured():
 			GameSettings.capture_mouse_if_focused()
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
+	if event is InputEventMouseMotion and GameSettings.mouse_captured() and not is_landed:
 		var mm := event as InputEventMouseMotion
 		_mouse_dx += mm.screen_relative.x
 		_mouse_dy += mm.screen_relative.y
 		return
-	if event is InputEventMouseButton and not is_cockpit_cam and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton and not is_cockpit_cam and GameSettings.mouse_captured():
 		var turn: int = int(event.button_index == MOUSE_BUTTON_WHEEL_DOWN) - int(event.button_index == MOUSE_BUTTON_WHEEL_UP)
 		if turn != 0:
 			if event.pressed:
@@ -1159,9 +1159,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_power_mode(PowerRouter.Mode.SHD)
 	elif event.is_action_pressed("power_bal"):
 		set_power_mode(PowerRouter.Mode.BAL)
-	elif event.is_action_pressed("attack_primary") and not event.is_echo() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
+	elif event.is_action_pressed("attack_primary") and not event.is_echo() and GameSettings.mouse_captured() and not is_landed:
 		fire_laser()
-	elif event.is_action_pressed("block_deflect") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not is_landed:
+	elif event.is_action_pressed("block_deflect") and GameSettings.mouse_captured() and not is_landed:
 		fire_torpedo()
 
 
@@ -1191,7 +1191,7 @@ func trigger_liftoff(level: bool = false) -> void:
 	landed_changed.emit(false)
 	if bool(ship_spec.get("has_sfoils", false)) and not sfoils_open:
 		set_sfoils_open(true, false)
-	GameEvents.toast_message.emit("Liftoff — hold W for gas, S to brake")
+	GameEvents.toast_message.emit("Liftoff — hold %s for gas, %s to brake" % [InputPromptHelper.key_label(&"move_forward", "W"), InputPromptHelper.key_label(&"move_back", "S")])
 
 
 func _ground_pad() -> float:
@@ -1267,7 +1267,7 @@ func _check_touchdown() -> void:
 		gear_down = false
 		if not _gear_hint_shown:
 			_gear_hint_shown = true
-			GameEvents.toast_message.emit("Gear auto-retracted — press G to deploy for landing")
+			GameEvents.toast_message.emit("Gear auto-retracted — press %s to deploy for landing" % InputPromptHelper.key_label(&"grapple", "G"))
 
 	var max_hit_y: float = _ground_top_y()
 	if max_hit_y == -INF:
@@ -1305,7 +1305,7 @@ func _check_touchdown() -> void:
 		velocity.x *= 0.88
 		velocity.z *= 0.88
 		if (clearance <= 1.8 or is_on_floor()) and velocity.length() <= 8.5 and absf(vsi) <= 8.5 and (throttle <= 0.25 or Input.is_action_pressed("crouch")):
-			_touch_down("Smooth touchdown — press F to exit seat")
+			_touch_down("Smooth touchdown — press %s to exit seat" % InputPromptHelper.key_label(&"force_push", "F"))
 	elif not gear_down and clearance <= 0.25 and vsi < -4.0:
 		# Gear-up belly slam triggers real crash physics!
 		apply_crash_impact(Vector3.UP, Vector3(global_position.x, max_hit_y, global_position.z), maxf(absf(vsi) * 1.8, velocity.length() * 0.72), velocity)
@@ -1673,7 +1673,7 @@ func _physics_process(delta: float) -> void:
 						rotation.x = lerp_angle(rotation.x, 0.0, 0.35)
 						rotation.z = lerp_angle(rotation.z, 0.0, 0.35)
 						if velocity.length() <= 14.0:
-							_touch_down("Touchdown — press F to exit seat")
+							_touch_down("Touchdown — press %s to exit seat" % InputPromptHelper.key_label(&"force_push", "F"))
 						break
 					if _crash_cooldown <= 0.0:
 						apply_crash_impact(cn, col.get_position(), impact_spd, pre_vel)
@@ -1684,7 +1684,7 @@ func _physics_process(delta: float) -> void:
 					break
 			_check_touchdown()
 
-			if Input.is_action_pressed("attack_primary") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if Input.is_action_pressed("attack_primary") and GameSettings.mouse_captured():
 				fire_laser()
 
 	if is_landed or systems.landing_assist:
