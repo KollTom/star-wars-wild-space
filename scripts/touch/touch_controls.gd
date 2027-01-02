@@ -160,11 +160,12 @@ func _process(delta: float) -> void:
 
 
 # A wall or roof edge above the head, near enough for try_grapple()
-func _hook_reaches(hero: HeroController) -> bool:
+# (This autoload must not name HeroController or other world classes: the server program has it too, but not their models)
+func _hook_reaches(hero: CharacterBody3D) -> bool:
 	var cam: Camera3D = hero.get_active_camera()
 	if cam == null or hero._grapple_cooldown > 0.0 or -cam.global_basis.z.y < 0.05:
 		return false
-	var reach: float = HeroController.GRAPPLE_RANGE + hero._custom_grapple_reach_bonus
+	var reach: float = hero.GRAPPLE_RANGE + hero._custom_grapple_reach_bonus
 	var q := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_basis.z * reach, (1 << 0) | (1 << 6), [hero.get_rid()])
 	var hit: Dictionary = hero.get_world_3d().direct_space_state.intersect_ray(q)
 	return not hit.is_empty() and hit["position"].y > hero.global_position.y + 3.0
@@ -252,12 +253,13 @@ func _layout(w: Node, playing: bool) -> Array[Dictionary]:
 	for i in top.size():
 		_add(out, Vector2(mid + (i - (top.size() - 1) * 0.5) * 70.0, 36.0), 29.0, top[i][0], top[i][1], top[i][2])
 	var hero: Node = w.get("_hero")
+	var station: Variant = (load("res://scripts/missions/death_star.gd") as GDScript).get("now")
 	match mode:
-		"foot" when DeathStar.now != null and DeathStar.now.at_helm:  # the stick steers the station
+		"foot" when is_instance_valid(station) and station.at_helm:  # the stick steers the station
 			_add(out, br + SLOT_USE, 46.0, "tap", &"interact", "Get up")
 		"foot": _layout_foot(out, br, inset, hero, w)
 		"vehicle":
-			var animal: bool = w._active_speeder is RideAnimal
+			var animal: bool = is_instance_of(w._active_speeder, load("res://scripts/creatures/ride_animal.gd"))
 			if animal and w._active_speeder.has_weapon:
 				_add(out, br + SLOT_EXTRA, 42.0, "tap", &"slide", "Spit")
 			if int(hero.weapon_mode) != 2 or (w._active_speeder.has_weapon and not animal):
@@ -267,7 +269,7 @@ func _layout(w: Node, playing: bool) -> Array[Dictionary]:
 			_add(out, br + SLOT_UP, 46.0, "hold", &"jump")
 			_add(out, br + SLOT_USE, 42.0, "tap", &"force_push")
 		"pilot":
-			var ship: SixDofShip = w.get("_controlled_ship")
+			var ship: CharacterBody3D = w.get("_controlled_ship")
 			if not is_instance_valid(ship):
 				return out
 			_add(out, br + SLOT_UP, 46.0, "hold", &"jump")
@@ -334,7 +336,7 @@ func _layout_tray(out: Array[Dictionary], sz: Vector2, hero: Node, w: Node) -> v
 		"vehicle":
 			acts.append(&"throw_grenade")
 		"pilot":
-			var ship: SixDofShip = w.get("_controlled_ship")
+			var ship: CharacterBody3D = w.get("_controlled_ship")
 			acts = [&"camera_toggle", &"grapple", &"ship_hyperdrive", &"ship_scan", &"ship_repair", &"ship_lights", &"ship_ramp", &"gadget_cloak",
 				&"power_wep", &"power_eng", &"power_shd", &"power_bal", &"force_push"]
 			if is_instance_valid(ship) and bool(ship.ship_spec.get("has_sfoils", false)):
