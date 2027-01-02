@@ -28,6 +28,7 @@ var _nameplate: Label3D
 var _talk_symbol: Sprite3D
 var _has_state: bool = false
 var fire: HeroFire
+var seat: Array = []  # what CrewSeats got from them
 
 
 func setup(pid: int, hero_data: Dictionary) -> void:
@@ -108,9 +109,14 @@ func apply_net_state(pos: Vector3, yaw: float, pitch: float, loco: StringName, w
 		reset_physics_interpolation()
 	if _animator != null:
 		_animator.set_aim_pitch(pitch)
-		_animator.set_seated(loco == &"seated")
-		_animator.set_astride(loco == &"astride")
-		_animator.update_locomotion(&"crouch_idle" if downed else (&"idle_unarmed" if loco in [&"seated", &"astride"] else loco))
+		var sits: bool = not seat.is_empty() and seat[0] == place and not downed
+		var how: StringName = loco if loco in [&"seated", &"astride"] else &""
+		if sits and (how != &"" or seat[1] == &"helm"):
+			how = seat[1]
+		_animator.set_sitting(how, seat[4] if sits else 0.45)
+		_animator.set_look(seat[5] if sits and seat[3] < 0 else 0.0, seat[6] if sits else 0.0)
+		_animator.set_armed(how != &"" and weap != HeroController.WeaponMode.UNARMED)
+		_animator.update_locomotion(&"crouch_idle" if downed else (loco if how == &"" else (&"blaster_idle_aim" if weap == HeroController.WeaponMode.BLASTER else &"idle_unarmed")))
 	if _saber != null:
 		var show_saber: bool = _has_force and (weap == 0)
 		_saber.visible = show_saber

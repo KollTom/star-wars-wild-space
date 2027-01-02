@@ -24,6 +24,7 @@ var _zoom_fov: float = FOV_ZOOM_DEFAULT
 var _yaw_pivot: Node3D
 var _pitch_pivot: Node3D
 var _gun_cam: Camera3D
+var _chair: MeshInstance3D  # not where the gunners sit inside the ship
 var _fire_cd: float = 0.0
 var _barrel_side: int = 1
 
@@ -71,6 +72,7 @@ func _ready() -> void:
 	_gun_cam.fov = 74.0
 	_gun_cam.near = 0.1
 	_gun_cam.far = 2200.0
+	_gun_cam.cull_mask &= ~(1 << 2)  # not the gunner's own body and chair
 	_gun_cam.position = Vector3(0.0, 0.92 * float(hemisphere_dir), 0.42)
 	_pitch_pivot.add_child(_gun_cam)
 	_apply_aim_angles()
@@ -86,6 +88,22 @@ func configure(idx: int, spec: Dictionary) -> void:
 		_pitch_pivot.position = Vector3(0.0, 0.28 * float(hemisphere_dir), 0.0)
 	if _gun_cam != null:
 		_gun_cam.position = Vector3(0.0, 0.92 * float(hemisphere_dir), 0.42)
+	if bool(spec.get("chair", false)):
+		_chair = CrewSeats.chair(CrewSeats.GUNNER)
+		_yaw_pivot.add_child(_chair)
+		# The yoke the gunner holds, between the knees
+		for bar: Array in [[0.40, Vector3(0.0, 0.34, -0.44), 90.0], [0.80, Vector3(0.0, -0.05, -0.46), 0.0]]:
+			var rod := MeshInstance3D.new()
+			var tube := CylinderMesh.new()
+			tube.top_radius = 0.022
+			tube.bottom_radius = 0.022
+			tube.height = bar[0]
+			tube.radial_segments = 10
+			tube.material = _chair.mesh.surface_get_material(0)
+			rod.mesh = tube
+			rod.position = bar[1]
+			rod.rotation_degrees.z = bar[2]
+			_chair.add_child(rod)
 	_apply_aim_angles()
 
 
@@ -95,6 +113,9 @@ func get_camera() -> Camera3D:
 
 func set_active(active: bool) -> void:
 	is_active = active
+	if _chair != null:
+		for part: VisualInstance3D in [_chair] + _chair.get_children():
+			part.layers = 1 << 2 if active else 1
 	if not active:
 		is_zoomed = false
 		_zoom_fov = FOV_ZOOM_DEFAULT

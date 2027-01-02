@@ -66,6 +66,7 @@ class Run:
 
 
 var world: Node  # mos_vespera.gd
+var station: DeathStar  # only for "The Death Star Approaches"
 var runs: Dictionary = {}
 var docked: Run
 var _docked_ship: SixDofShip
@@ -151,6 +152,8 @@ func _ready() -> void:
 	_wall_mat = ShaderMaterial.new()
 	_wall_mat.shader = load("res://assets/shaders/seen_through_walls.gdshader")
 	add_to_group("mission_director")
+	station = DeathStar.new(self)
+	add_child(station)
 	HolonetNet.world_received.connect(_on_barge_news)
 	if world._canyon_gas != null:
 		world._canyon_gas.post_opened.connect(_on_post_opened)
@@ -198,6 +201,8 @@ func _process(delta: float) -> void:
 			_tick_step(run, delta)
 		if run.sc.has("cork") and run.step >= 0:
 			_tick_cork(run)
+		if run.mid == DeathStar.MID:
+			station.tick(run, delta)
 	_tick_comms(delta)
 	_update_panel()
 
@@ -261,7 +266,7 @@ func _sync_runs() -> void:
 
 func _should_exist(m: Dictionary, sc: Dictionary, run: Run) -> bool:
 	if sc.has("space"):
-		if not world._in_orbit_view:
+		if not world._in_orbit_view or (str(sc["space"]) == "death_star" and not UnifiedSpaceSector.station_here):
 			return false
 		var d: float = _space_pos(sc).distance_to(_observer())
 		return d < (SPACE_BUILD_DIST if run == null else SPACE_DROP_DIST)
@@ -390,7 +395,7 @@ func _place(run: Run, model: String, pos: Vector3, yaw: float, at: String = "", 
 	for n in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if solid and mi.mesh != null:
+		if solid and mi.mesh != null and not (path.contains("death_star_interior") and (mi.name.begins_with("Detail") or mi.name == "PipeFan")):
 			mi.create_trimesh_collision()
 			for b in mi.get_children():
 				if b is StaticBody3D:
@@ -473,7 +478,7 @@ func _spawn_step(run: Run) -> void:
 			for i in maxi(left, spots.size() - _step_progress(run)):
 				var extra := Vector3(1.6, 0.0, 1.6) * float(i / spots.size())
 				_spawn_foe(run, d, (spots[i % spots.size()] as Vector3) + extra, true, bool(d.get("alert", false)))
-		"use", "song":
+		"use", "song", "infiltrate", "steer":
 			_spawn_points(run, d)
 		"massiffs":
 			if _nila != null:
@@ -533,6 +538,8 @@ func _spawn_step(run: Run) -> void:
 	if d.has("guards"):
 		for s in (d["guards"]["spots"] as Array):
 			_spawn_foe(run, d["guards"], s, false, bool(d["guards"].get("alert", false)))
+	if run.mid == DeathStar.MID:
+		station.after_spawn(run)
 
 
 func _spawn_points(run: Run, d: Dictionary) -> void:
@@ -632,6 +639,10 @@ func _tick_step(run: Run, delta: float) -> void:
 			_tick_escape(run, d, delta)
 		"flee":
 			_tick_flee(run, d, delta)
+		"infiltrate":
+			station.tick_infiltrate(run)
+		"steer":
+			station.tick_steer(run, delta)
 
 
 func _animals() -> CreatureWorld:
@@ -945,13 +956,14 @@ func _offer_loaner(run: Run, d: Dictionary) -> void:
 
 
 func _tick_escape(run: Run, d: Dictionary, delta: float) -> void:
+	if world._intro_cutscene.is_playing():
+		return
 	if run.timer <= 0.0:
 		if docked != run:
 			return
 		run.timer = float(d["secs"])
-	if docked != run and run.host.global_position.distance_to(_observer()) > float(d["dist"]):
+	if docked != run and run.host.global_position.distance_to(_observer()) > float(d["dist"]) and station.may_blow(run):
 		run.timer = 0.0
-		_blow_up(run.host.to_global(Vector3(0.0, 8.0, 20.0)))
 		_progress(run)
 		return
 	run.timer -= delta
@@ -963,10 +975,10 @@ func _tick_escape(run: Run, d: Dictionary, delta: float) -> void:
 		AudioDirector.play_sfx("ship_explosion", 0.0)
 		if docked == run:
 			world._hero.health.take_damage(55.0, false, world._hero.global_position, "explosion")
-		elif is_instance_valid(world._controlled_ship):
+		elif is_instance_valid(world._controlled_ship) and run.host.global_position.distance_to(_observer()) < float(d["dist"]):
 			world._controlled_ship.receive_projectile_hit(90.0, world._controlled_ship.global_position, "heavy_cannon")
-		run.timer = float(d["secs"])
-		say("Holonet Priority Alert", "The first blast was contained, but the column is still climbing. Move!")
+		run.timer = float(d["secs"]) * 0.6
+		say("Holonet Priority Alert", "The first blast was contained, but the reactor is still climbing. Move!")
 
 
 func _blow_up(at: Vector3) -> void:
@@ -1706,6 +1718,8 @@ func use_near() -> void:
 	if str(p["kind"]) == "song":
 		_touch_crystal(run, p)
 		return
+	if run.mid == DeathStar.MID and station.use(run, p):
+		return
 	p["done"] = true
 	AudioDirector.play_sfx("force_push" if bool(def.get("crystal", false)) else "sfoil_actuate", -4.0)
 	if bool(def.get("hide", false)):
@@ -1823,6 +1837,7 @@ func try_dock(ship: SixDofShip) -> bool:
 		return false
 	docked = run
 	_docked_ship = ship
+	ship.moored = true
 	var h: Dictionary = run.sc["host"]
 	ship.velocity = Vector3.ZERO
 	ship.throttle = 0.0
@@ -1834,7 +1849,8 @@ func try_dock(ship: SixDofShip) -> bool:
 		ship.global_transform = run.host.global_transform * Transform3D(Basis(Vector3.UP, 0.0), _pad(run) + Vector3.UP * (ship.bottom_offset + 0.05))
 	else:
 		ship.is_landed = false
-		ship.global_position = run.host.to_global(Vector3(120.0 if bool(ship.ship_spec.get("capital_class", false)) else 46.0, 4.0, 40.0))
+		var big: bool = bool(ship.ship_spec.get("capital_class", false))
+		ship.global_position = run.host.to_global(h["moor"] * (4.0 if big else 1.0) if h.has("moor") else Vector3(120.0 if big else 46.0, 4.0, 40.0))
 	ship.reset_physics_interpolation()
 	_flash()
 	if str(_step_def(run.sc, run.step).get("type", "")) == "dock":
@@ -1862,6 +1878,7 @@ func before_pilot(ship: SixDofShip) -> void:
 		return
 	var run: Run = docked
 	docked = null
+	ship.moored = false
 	if run.prize:
 		run.prize = false
 		_flying_prize = false
@@ -1970,7 +1987,8 @@ func _return_to_fight(run: Run) -> void:
 func respawn_aboard() -> bool:
 	if docked == null:
 		return false
-	world._hero.respawn_at_start(_entry_pos(docked))
+	var d: Dictionary = _step_def(docked.sc, docked.step)
+	world._hero.respawn_at_start(docked.host.to_global(d["respawn"]) if d.has("respawn") else _entry_pos(docked))
 	return true
 
 
@@ -2247,7 +2265,14 @@ func _update_panel() -> void:
 	elif type == "race":
 		info = "Mount the loaner bike and cross the first gate" if best.race_idx <= 0 else "Gate %d/%d  ·  %.1f s" % [best.race_idx, (d["gates"] as Array).size(), best.timer]
 	elif type == "escape" and best.timer > 0.0:
-		info = "Core blows in %d s" % int(ceil(best.timer))
+		info = "Reactor blows in %d s" % int(ceil(best.timer))
+		if docked != best:
+			var left: int = int(d["dist"]) - int(best.host.global_position.distance_to(_observer()))
+			info += "  ·  %d m to go" % left if left > 0 else "  ·  waiting for your friends"
+	elif type == "infiltrate":
+		info = "Blow the blast door open, or find another way" if station.open_ways.is_empty() else ("Through the corridor and up the ramp" if station.open_ways.has("door") else "Crouch and crawl through the pipe")
+	elif type == "steer":
+		info = station.helm_info()
 	elif type == "flee" and best.timer > 0.0:
 		info = "Get away from here!  ·  %d s" % int(ceil(best.timer))
 	elif type == "ride" and best.sailed >= 0.0:

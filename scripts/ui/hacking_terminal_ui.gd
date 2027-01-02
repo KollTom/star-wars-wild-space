@@ -43,11 +43,11 @@ const SLICING_TARGETS: Dictionary = {
 	"death_star_bay_327": {
 		"target_id": "death_star_bay_327",
 		"mission_id": "q_death_star",
-		"label": "Death Star Docking Bay 327 Forcefield",
+		"label": "Docking Bay 327 Hangar Codes",
 		"ship_id": "death_star",
 		"subsystem": "bay_327_forcefield",
 		"difficulty": 4,
-		"desc": "Bypass Imperial battle-station command relays to drop Bay 327 magnetic containment.",
+		"desc": "Steal the approach codes of Docking Bay 327 off the military net, so that its force field opens for your ship.",
 	},
 }
 

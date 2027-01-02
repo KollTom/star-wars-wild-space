@@ -114,10 +114,14 @@ var _selected_ship_id: String = "yt1300"
 var _ship_station_near: String = ""
 var _near_pickup_node: WorldItemPickup
 var _hero_aboard_ship: bool = false
-var _player_mode: String = "foot"  # "foot" | "pilot" | "turret"
+var _player_mode: String = "foot"  # "foot" (also as a passenger, see CrewSeats) | "pilot" | "turret" | "vehicle"
 var _world_pickups: Dictionary[String, WorldItemPickup] = {}
 var _active_turret_idx: int = -1
-var _seat_local := Vector3.INF
+var _crew: CrewSeats
+var _seat_local := Vector3.INF  # where the hero stood, relative to the ship
+var _seat_beside := Vector3.INF  # the same outside of a ship that stood at _seat_ship_at
+var _seat_ship_at := Vector3.ZERO
+var _seat_yaw := 0.0
 var _current_system_planet: String = "kessara"
 var _jumping: bool = false
 var _hyperdrive: Hyperdrive
@@ -357,6 +361,8 @@ func _run_build_step(step_idx: int) -> void:
 			add_child(_keeper)
 			_jawas = JawaKeeper.new(self)
 			add_child(_jawas)
+			_crew = CrewSeats.new(self)
+			add_child(_crew)
 			var look := Timer.new()  # once a second: is there a camp the hero has not seen before?
 			look.autostart = true
 			look.timeout.connect(_look_for_camps)
@@ -1961,7 +1967,7 @@ func _rebuild_planet_corridor_beacons() -> void:
 	if _unified_space == null:
 		return
 	var origin_local := Vector3(0.0, ORBIT_CENTER_Y, 0.0)
-	for bid_var in UnifiedSpaceSector.SECTOR_BODIES.keys():
+	for bid_var in UnifiedSpaceSector.body_ids():
 		var bid: String = str(bid_var)
 		if bid == _current_system_planet:
 			continue
@@ -2429,6 +2435,7 @@ func _reset_character_full() -> void:
 		_climb_off_animal()
 		if _hero != null:
 			_hero.set_mounted_vehicle_pose(false)
+			_hero.animator.set_sitting(&"")
 	elif _player_mode == "turret" and _active_turret_idx >= 0 and _active_turret_idx < _active_ship.turrets.size():
 		_active_ship.turrets[_active_turret_idx].set_active(false)
 	elif _player_mode == "pilot":
@@ -2696,22 +2703,33 @@ func _enter_pilot_mode(target_ship: SixDofShip = null) -> void:
 	_flight_hud.bind_ship(ship_ref)
 	_flight_hud.set_camera_override(null)
 	_flight_hud.set_seat_mode(false)
+	_crew.take(ship_ref, -1)
 	ship_ref.enter_pilot_seat()
 
 
-# Remembers where the hero stood inside the ship when sitting down, to stand up at the same place
+# Remembers where the hero stood when sitting down, to stand up at the same place: inside the ship, or beside one that still stands there
 func _note_seat(ship_ref: SixDofShip) -> void:
 	_seat_local = Vector3.INF
+	_seat_beside = Vector3.INF
+	_seat_yaw = _hero._yaw - (0.0 if is_instance_valid(_hero._gravity_ship) else ship_ref.rotation.y)
 	var cb: Dictionary = ship_ref.ship_spec.get("cabin_bounds", {})
-	if not bool(ship_ref.ship_spec.get("walkable", false)) or cb.is_empty():
-		return
 	var at: Vector3 = ship_ref.to_local(_hero.global_position)
-	if AABB(cb["min"], cb["max"] - cb["min"]).grow(0.5).has_point(at):
-		_seat_local = at.clamp(cb["min"], cb["max"])
+	if not bool(ship_ref.ship_spec.get("walkable", false)) or cb.is_empty():
+		if at.length() < 8.0:
+			_seat_beside = at
+			_seat_ship_at = ship_ref.global_position
+	elif AABB(cb["min"], cb["max"] - cb["min"]).grow(0.5).has_point(at):
+		_seat_local = at
 
 
 func _seat_exit_pos(ship_ref: SixDofShip, fallback: Vector3) -> Vector3:
-	return ship_ref.to_global(_seat_local) if _seat_local != Vector3.INF else fallback
+	var at: Vector3 = _seat_local
+	if at == Vector3.INF and ship_ref.is_landed and ship_ref.global_position.distance_to(_seat_ship_at) < 0.5:
+		at = _seat_beside
+	if at == Vector3.INF:
+		return fallback
+	_hero._yaw = _seat_yaw + (ship_ref.rotation.y if ship_ref.is_landed else 0.0)
+	return ship_ref.to_global(at)
 
 
 func _enter_turret_mode(idx: int) -> void:
@@ -2728,6 +2746,7 @@ func _enter_turret_mode(idx: int) -> void:
 	_hero.studio_open = true
 	_hud.visible = false
 	_flight_hud.visible = true
+	_crew.take(_active_ship, idx)
 	var ts: ShipTurretStation = _active_ship.turrets[idx]
 	ts.set_active(true)
 	_flight_hud.set_turret_ref(ts)
@@ -2904,7 +2923,9 @@ func _dock(sh: SixDofShip, big: SixDofShip) -> void:
 
 # The friend's ship this player is in or flies along with right now
 func _friends_ship() -> SixDofShip:
-	var big: SixDofShip = _boarded_ship if _player_mode == "foot" else _carrier
+	var big: SixDofShip = _carrier
+	if _player_mode == "foot":
+		big = _crew.host as SixDofShip if _hero.is_sitting else _boarded_ship
 	return big if is_instance_valid(big) and big.remote_driven else null
 
 
@@ -2973,6 +2994,7 @@ func _exit_seat_to_foot() -> void:
 	if _flight_hud != null and _active_ship != null:
 		_flight_hud.bind_ship(_active_ship)
 	_player_mode = "foot"
+	_crew.leave()
 	_hero.visible = true
 	_hero.set_physics_process(true)
 	_hero.studio_open = false
@@ -3035,6 +3057,8 @@ func _on_hyperspace_jump(planet_id: String, point: Dictionary = {}) -> void:
 	if _mission_dir != null and _mission_dir._flying_prize:
 		GameEvents.toast_message.emit("The hacked cruiser's hyperdrive is locked")
 		return
+	if planet_id == "death_star" and not UnifiedSpaceSector.station_here:
+		return
 	_jumping = true
 	if _flight_hud != null:
 		_flight_hud.play_hyperspace_effect(2.2)
@@ -3067,7 +3091,7 @@ func _on_hyperspace_jump(planet_id: String, point: Dictionary = {}) -> void:
 		elif is_landable:
 			GameEvents.toast_message.emit("Arrived in %s — descend to land or fight in orbit" % str(spec["name"]))
 		else:
-			GameEvents.toast_message.emit("Arrived at %s — slice Docking Bay 327 or engage perimeter" % str(spec["name"])))
+			GameEvents.toast_message.emit("Arrived at %s" % str(spec["name"])))
 	get_tree().create_timer(2.25).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			_jumping = false)
@@ -3362,7 +3386,7 @@ func _ride_along() -> SixDofShip:
 		return null
 	var ship: SixDofShip = _friends_ship()
 	if ship == null and (not is_instance_valid(_boarded_ship) or _boarded_ship.is_landed):
-		for big: SixDofShip in _coop.big_ships():
+		for big: SixDofShip in _coop.walkable_ships():
 			var cb: Dictionary = big.ship_spec["cabin_bounds"]
 			if AABB(cb["min"], cb["max"] - cb["min"]).grow(0.7).has_point(big.to_local(_hero.global_position)):
 				ship = big
@@ -3666,7 +3690,7 @@ func _process(delta: float) -> void:
 	elif space_blend < 0.85:
 		phase_lbl = "%s · Upper Atmosphere" % pname
 	elif deep_space:
-		var near_station: bool = _unified_space.get_body_distance("death_star", obs_pos) < PLANET_ARRIVAL_DIST
+		var near_station: bool = UnifiedSpaceSector.station_here and _unified_space.get_body_distance("death_star", obs_pos) < PLANET_ARRIVAL_DIST
 		phase_lbl = "DS-1 Battle Station" if near_station else "Deep Space"
 	if _flight_hud != null and (phase_lbl != _last_flight_phase or fly_ship.is_landed != _last_flight_landed):
 		_last_flight_phase = phase_lbl
@@ -3687,6 +3711,12 @@ func _process(delta: float) -> void:
 		if _ship_station_near != "":
 			_ship_station_near = ""
 			GameEvents.interact_prompt_changed.emit(false, "")
+		_set_interact_highlight(null)
+		return
+	if _hero.is_sitting:
+		if _ship_station_near != "stand_up":
+			_ship_station_near = "stand_up"
+			GameEvents.interact_prompt_changed.emit(true, "Stand up" if _crew.host is SixDofShip else "Get off")
 		_set_interact_highlight(null)
 		return
 	_interact_scan_accum += delta
@@ -3841,6 +3871,7 @@ func _process(delta: float) -> void:
 	if _near_broken_ship != null:
 		try_cand.call("patch_ship", "Patch up %s" % str(_near_broken_ship.ship_spec.get("name", "Ship")), 2.0, 3.0)
 
+	_crew.offer(try_cand, hpos)
 	_mission_dir.offer_interactions(try_cand, hpos)
 	_hijack.offer(try_cand, hpos)
 	_keeper.offer(try_cand, hpos)
@@ -3850,7 +3881,7 @@ func _process(delta: float) -> void:
 
 	var next_near: String = str(best["id"])
 	var prompt: String = str(best["prompt"])
-	if next_near != _ship_station_near or (next_near == "mission_use" and _mission_dir.near_node() != _highlighted_node) or (next_near == "animal" and _keeper.near_node() != _highlighted_node) or (next_near in ["jawa", "hijack_helm"] and prompt != _near_prompt):
+	if next_near != _ship_station_near or (next_near == "mission_use" and _mission_dir.near_node() != _highlighted_node) or (next_near == "animal" and _keeper.near_node() != _highlighted_node) or (next_near in ["jawa", "hijack_helm", "sit"] and prompt != _near_prompt):
 		_ship_station_near = next_near
 		_near_prompt = prompt
 		GameEvents.interact_prompt_changed.emit(next_near != "", prompt)
@@ -3980,6 +4011,8 @@ func _resolve_highlight_node(near_id: String, hpos: Vector3) -> Node3D:
 			return _near_droid
 		"speeder":
 			return _active_speeder
+		"sit":
+			return _crew.near_node()
 		"hangar_pilot":
 			if is_instance_valid(_near_hangar_ship):
 				var hs_spec: Dictionary = _near_hangar_ship.ship_spec
@@ -4101,6 +4134,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_forget_near()
 			"hijack_helm":
 				_hijack.take_helm()
+				_forget_near()
+			"sit":
+				_crew.sit_down()
+				_forget_near()
+			"stand_up":
+				_crew.stand_up()
 				_forget_near()
 			"animal":
 				_forget_near()
@@ -4942,14 +4981,12 @@ func ride(animal: RideAnimal) -> void:
 	_left_speeder = _active_speeder
 	_active_speeder = animal
 	_enter_speeder_mode()
-	_hero.animator.set_astride(true)
 
 
 func _climb_off_animal() -> void:
 	if _keeper != null and _keeper.riding != null:
 		_active_speeder = _left_speeder
 		_left_speeder = null
-		_hero.animator.set_astride(false)
 		_keeper.dismounted()
 
 
@@ -4964,6 +5001,7 @@ func _enter_speeder_mode() -> void:
 	_hero.set_physics_process(false)
 	_hero.studio_open = false
 	_hero.set_mounted_vehicle_pose(true)
+	_crew.mount(_active_speeder)
 	_active_speeder.attach_rider(_hero)
 	_active_speeder.enter_vehicle()
 
@@ -4974,21 +5012,12 @@ func _exit_speeder_mode() -> void:
 	if _active_speeder != null and is_instance_valid(_active_speeder):
 		speeder_exit = _active_speeder.get_exit_world_position()
 		speeder_yaw = _active_speeder.rotation.y
-		if get_world_3d() != null and get_world_3d().direct_space_state != null:
-			var q := PhysicsRayQueryParameters3D.create(speeder_exit + Vector3(0.0, 4.0, 0.0), speeder_exit + Vector3(0.0, -10.0, 0.0))
-			q.collision_mask = 1 << 0
-			q.exclude = [_active_speeder.get_rid(), _hero.get_rid()]
-			var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
-			if not hit.is_empty():
-				speeder_exit = (hit["position"] as Vector3) + Vector3(0.0, 0.12, 0.0)
-			else:
-				speeder_exit = _clamp_above_surface(speeder_exit)
-		else:
-			speeder_exit = _clamp_above_surface(speeder_exit)
+		speeder_exit = _ground_under(speeder_exit, _active_speeder)
 		_active_speeder.detach_rider(self, speeder_exit)
 		_climb_off_animal()
 	_player_mode = "foot"
 	_hero.set_mounted_vehicle_pose(false)
+	_hero.animator.set_sitting(&"")
 	_hero.visible = true
 	_hero.set_physics_process(true)
 	_hero.studio_open = false
@@ -5001,6 +5030,18 @@ func _exit_speeder_mode() -> void:
 	_hero.sync_camera_preference()
 	_hud.visible = true
 	GameSettings.capture_mouse_if_focused()
+
+
+# Where to stand beside a speeder
+func _ground_under(pos: Vector3, speeder: HoverVehicle) -> Vector3:
+	if get_world_3d() != null and get_world_3d().direct_space_state != null:
+		var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0.0, 4.0, 0.0), pos + Vector3(0.0, -10.0, 0.0))
+		q.collision_mask = 1 << 0
+		q.exclude = [speeder.get_rid(), _hero.get_rid()]
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			return (hit["position"] as Vector3) + Vector3(0.0, 0.12, 0.0)
+	return _clamp_above_surface(pos)
 
 
 func _on_vehicle_pilot_damage(amount: float, lethal: bool) -> void:

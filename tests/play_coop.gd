@@ -6,7 +6,7 @@ extends SceneTree
 # The first player starts the others and tells them what to do through ask(), they answer over the game's own connection.
 # With a window (not headless) every picture() is saved to user://coop/.
 
-const ALL := ["ships", "damage", "cuts", "lean", "voice", "animals", "mount", "life", "missions", "camp", "foes", "barge", "canyon", "team", "bounty", "calf", "jawas", "boss", "hangar", "space", "ties", "hijack", "fire", "virelia"]
+const ALL := ["ships", "damage", "cuts", "lean", "seats", "voice", "animals", "mount", "life", "missions", "camp", "foes", "barge", "canyon", "team", "bounty", "calf", "jawas", "boss", "hangar", "space", "ties", "hijack", "fire", "virelia", "station"]  # the station last, it leaves everybody in space
 
 var net: Node
 var world: Node3D
@@ -598,6 +598,90 @@ func play_lean() -> void:
 	ok(c._animator._lean_mod.amount < -0.8, "and to the left (%.2f)" % c._animator._lean_mod.amount)
 	await ask("cleo", "press('lean_left', false)")
 	await ask("cleo", "put(h, 'is_blocking', false)")
+
+
+# Riding along in a friend's speeder and ship, and the gunner on the hull
+func play_seats() -> void:
+	await ask("bert", "w._deploy_speeder_by_id('landspeeder_x34', w.SPEEDER_BAY_POS)")
+	await ask("bert", "w._enter_speeder_mode()")
+	ok(await until(func() -> bool: return ghost("bert", "speeder") != null and ghost("bert", "speeder").vehicle_spec.has("passenger_seats"), 5.0), "I see Bert in a speeder with a second seat")
+	var car: Node3D = ghost("bert", "speeder")
+	if car == null:
+		return
+	await wait(1.0)
+	var beside: Vector3 = car.to_global(Vector3(2.0, 0.3, 0.5))
+	hero.global_position = beside
+	ok(await until(func() -> bool: return world._ship_station_near == "sit", 2.0), "Beside it I may ride along (%s)" % world._ship_station_near)
+	use()
+	ok(await until(func() -> bool: return hero.is_sitting, 1.0), "I sit down")
+	await wait(0.5)
+	ok(car.to_local(hero.global_position).distance_to(Vector3(0.42, -0.1, 0.48)) < 0.3, "in the right seat %s" % car.to_local(hero.global_position))
+	ok(await ask("cleo", "w._crew._is_taken(w._coop.fleets[%d]['speeder']['ghost'], 0)" % others["bert"]) == true, "Cleo knows that it is taken")
+	ok(await ask("bert", "w._remote_heroes[%d]._animator.get_sitting()" % root.multiplayer.get_unique_id()) == &"rider", "Bert sees me sit")
+	use()
+	ok(await until(func() -> bool: return not hero.is_sitting, 1.0) and hero.global_position.distance_to(beside) < 0.6, "I get off where I stood (%.2f m)" % hero.global_position.distance_to(beside))
+	await wait(0.8)  # the key rests a moment after each use
+	await until(func() -> bool: return world._ship_station_near == "sit", 2.0)
+	use()
+	await wait(0.5)
+	var from: Vector3 = car.global_position
+	await ask("bert", "press('move_forward')")
+	await until(func() -> bool: return car.global_position.distance_to(from) > 6.0, 4.0)
+	ok(car.global_position.distance_to(from) > 3.0 and car.to_local(hero.global_position).distance_to(Vector3(0.42, -0.1, 0.48)) < 0.3, "He drives %.0f m and I ride along" % car.global_position.distance_to(from))
+	await picture("ride_along", car, Vector3(2.6, 2.4, -2.8), Vector3(0, 0.9, 0.3))
+	await ask("bert", "press('move_forward', false)")
+	await wait(1.5)
+	use()
+	await wait(0.3)
+	var off: Vector3 = car.to_local(hero.global_position)
+	ok(not hero.is_sitting and absf(off.x) > 1.0 and absf(off.x) < 4.0 and absf(off.z) < 2.0, "and get off beside it %s" % off)
+	await ask("bert", "w._exit_speeder_mode()")
+	# In Bert's ship while it flies
+	await ask("bert", "w._spawn_active_ship('yt1300')")
+	await ask("bert", "w._enter_pilot_mode(w._pad_ship)")
+	await ask("bert", "put(w._pad_ship, 'global_position', Vector3(0, 300, 200))")
+	await ask("bert", "put(w._pad_ship, 'is_landed', false)")
+	ok(await until(func() -> bool: return ghost("bert", "pad") != null and not ghost("bert", "pad").is_landed, 8.0), "Bert flies a ship with seats")
+	var ship: Node3D = ghost("bert", "pad")
+	if ship == null:
+		return
+	await wait(1.0)
+	var seat: Vector3 = ship.ship_spec["passenger_seats"][0]["pos"]
+	var stood := Vector3(0.5, 0.5, -3.0)
+	hero.global_position = ship.to_global(stood)
+	ok(await until(func() -> bool: return world._ship_station_near == "sit" and world._crew._near[0] == ship, 2.0), "On board a free seat is offered (%s)" % world._ship_station_near)
+	stood = ship.to_local(hero.global_position)
+	use()
+	await until(func() -> bool: return hero.is_sitting, 1.0)
+	from = ship.global_position
+	await ask("bert", "press('move_forward')")
+	await wait(2.0)
+	ok(ship.global_position.distance_to(from) > 10.0 and ship.to_local(hero.global_position).distance_to(seat) < 1.0, "I sit next to Bert for %.0f m" % ship.global_position.distance_to(from))
+	await picture("copilot", ship, Vector3(-0.3, 1.9, -5.2), Vector3(-0.3, 0.9, -3.6))
+	use()
+	await wait(0.4)
+	ok(not hero.is_sitting and world._riding and ship.to_local(hero.global_position).distance_to(stood) < 0.6, "and stand up where I stood (%.2f m), still on board" % ship.to_local(hero.global_position).distance_to(stood))
+	await ask("bert", "press('move_forward', false)")
+	# At the guns
+	await ask("bert", "w._enter_turret_mode(0)")
+	await ask("bert", "put(w._pad_ship.turrets[0], 'aim_yaw', 1.2)")
+	await wait(1.5)
+	var gun: Node3D = ship.turrets[0]
+	ok(absf(gun.aim_yaw - 1.2) < 0.15 and friend("bert").visible and friend("bert").global_position.distance_to(gun.global_position) < 1.2, "Bert sits at the guns and turns with them (%.2f, %.1f m)" % [gun.aim_yaw, friend("bert").global_position.distance_to(gun.global_position)])
+	await picture("gunner", gun, Vector3(2.6, 2.2, -2.6), Vector3(0, 0.6, 0))
+	safe(Vector3(0, 0, 8))
+	await ask("bert", "w._exit_seat_to_foot()")
+	await ask("bert", "w._spawn_active_ship('xwing')")
+	await ask("bert", "h.respawn_at_start(w._city_spot('hero_spawn'))")
+	await ask("bert", "w._deploy_speeder_by_id('speeder_74z', w.SPEEDER_BAY_POS)")
+
+
+# The interact key
+func use() -> void:
+	var e := InputEventAction.new()
+	e.action = "interact"
+	e.pressed = true
+	world._unhandled_input(e)
 
 
 func play_fire() -> void:
@@ -1575,6 +1659,7 @@ func play_boss() -> void:
 	var hp: float = await ask("bert", "h.health.hp")
 	var hurt := false
 	for i in 40:
+		await ask("bert", "put(h.health, 'invulnerable', false)")  # a scene of the mission before may just have ended and put it back
 		await wait(0.25)
 		if float(await ask("bert", "h.health.hp")) < hp:
 			hurt = true
@@ -1783,3 +1868,146 @@ func play_jawas() -> void:
 	ok(await ask("bert", "h.stats.credits") == 45, "and gets the reward")
 	await wait(1.0)
 	ok(theft_news().is_empty() or theft_news()[0].has(5), "Anna sees that it is back")
+
+
+# ---------------------------------------------------------------- the Death Star: I steer, Bert defends, Cleo stays in the town
+
+const DS1 := "q_death_star"
+
+
+func station() -> Node3D:
+	return world._mission_dir.station
+
+
+func ds_run() -> RefCounted:
+	return world._mission_dir.runs.get(DS1)
+
+
+func ds_to(step: int) -> void:
+	for m: Dictionary in hero.stats.active_missions:
+		if m["mission_id"] == DS1:
+			for i in m["steps"].size():
+				m["steps"][i]["progress"] = m["steps"][i]["target"] if i < step else 0
+	_missions_changed()
+
+
+func ds_jump() -> void:
+	safe(Vector3(0, 0, 8))
+	world._enter_pilot_mode(world._pad_ship)
+	world._pad_ship.is_landed = false
+	world._pad_ship.global_position = world._unified_space.from_sector(above_home)
+	world._pad_ship.hull = 1e9
+
+
+func ds_dock() -> void:
+	world._controlled_ship.velocity = Vector3.ZERO
+	world._controlled_ship.global_position = ds_run().host.to_global(Vector3(0, 12, 100))
+	world._exit_seat_to_foot()
+
+
+func ds_stand(x: float, y: float, z: float) -> void:
+	hero.health.invulnerable = true
+	hero.velocity = Vector3.ZERO
+	hero.global_position = ds_run().host.to_global(Vector3(x, y, z))
+
+
+func ds_way_open(part: String) -> bool:
+	return ds_run().host.find_child(part, true, false).has_meta("open")
+
+
+func play_station() -> void:
+	await everyone_away()
+	var before: Array = ["q_first_blaster", "q_grapple_rig", "q_kyber_awakening", "q_cr90_heist", "q_arquitens_board", "q_venator_coup", "q_darth_vader"]
+	set_missions(before)
+	for who: String in others:
+		await ask(who, "set_missions(%s)" % str(before))
+	await wait(0.5)
+	ok(world._mission_mgr.team.choose({"mission_id": DS1, "track": "A"}), "The Death Star is our team mission")
+	await wait(1.0)
+	ok(not load("res://scripts/flight/unified_space_sector.gd").station_here, "It is not there yet")
+	net.broadcast_slice_success("death_star_bay_327", "", "")
+	await wait(2.5)
+	ok(steps_of(DS1)[0] == 1 and (await ask("cleo", "steps_of('%s')" % DS1))[0] == 1, "My slicing counts for all")
+	for who: String in others:
+		ok(await ask(who, "w._unified_space._body_nodes['death_star'].visible"), "It arrives for %s" % who)
+	for what: String in ["ds_jump()", "w._on_hyperspace_jump('death_star')"]:
+		await ask("bert", what)
+	ds_jump()
+	world._on_hyperspace_jump("death_star")
+	await wait(5.0)
+	for who: String in others:
+		await ask(who, "ds_to(2)")
+	ds_to(2)
+	await wait(1.5)
+	ds_dock()
+	await ask("bert", "ds_dock()")
+	await wait(2.0)
+	ok(steps_of(DS1)[2] == 1 and world._mission_dir.docked != null and await ask("bert", "w._mission_dir.docked != null"), "Both are inside")
+	await wait(1.5)
+	station()._open("door")
+	ok(await until(func() -> bool: return ds_way_open("DoorA"), 2.0), "I blow the door open")
+	await wait(1.5)
+	ok(await ask("bert", "ds_way_open('DoorA')"), "It is open for Bert too")
+	ds_stand(0, 0.5, -84.5)
+	await ask("bert", "ds_stand(4, 0.5, -82)")
+	await wait(3.0)
+	var bridge := "m:%s:4:foe" % DS1
+	ok(steps_of(DS1)[3] == 1 and foes(bridge).size() == 6 and await ask("bert", "foes('%s').size()" % bridge) == 6, "Six enemies on the overbridge, not twelve (%d and %s)" % [foes(bridge).size(), str(await ask("bert", "foes('%s').size()" % bridge))])
+	hit_all(bridge, 9999.0)
+	await wait(2.5)
+	ok(steps_of(DS1)[4] == 6 and (await ask("cleo", "steps_of('%s')" % DS1))[4] == 6, "The bridge is ours")
+	ds_stand(1.6, 5.8, -114.4)
+	await ask("bert", "ds_stand(-6, 5.6, -106)")
+	await wait(1.0)
+	while world._intro_cutscene.is_playing():
+		world._intro_cutscene.skip()
+		await wait(0.3)
+	await ask("bert", "w._intro_cutscene.skip()")
+	station().take_helm()
+	await wait(1.5)
+	ok(await ask("bert", "friend('anna')._animator.get_sitting() == 'seated'") == true, "Bert sees me sit at the helm")
+	var off: float = (await ask("bert", "ds_run().host.to_local(friend('anna').global_position)") as Vector3).distance_to(ds_run().host.to_local(hero.global_position))
+	ok(off < 0.4, "in the same chair (%.2f m off)" % off)
+	await ask("bert", "station().take_helm()")
+	ok(not await ask("bert", "station().at_helm"), "There is only one helm")
+	station()._part = 0.97
+	for i in 60:
+		station().needle = Vector2.ZERO
+		await physics_frame
+	await wait(5.0)
+	ok(steps_of(DS1)[5] >= 1 and (await ask("bert", "steps_of('%s')" % DS1))[5] == steps_of(DS1)[5], "My steering counts for both (%s)" % str(steps_of(DS1)))
+	ok(world._unified_space.station_shift.length() > 100.0 and float(await ask("bert", "w._unified_space.station_shift.length()")) > 100.0, "and the station moves for both (%.0f and %.0f m)" % [world._unified_space.station_shift.length(), float(await ask("bert", "w._unified_space.station_shift.length()"))])
+	off = (await ask("bert", "ds_run().host.to_local(friend('anna').global_position)") as Vector3).distance_to(ds_run().host.to_local(hero.global_position))
+	ok(off < 0.4, "I still sit in the chair for Bert (%.2f m off)" % off)
+	var storm := "m:%s:5:w0" % DS1
+	ok(foes(storm).size() == 3 and await ask("bert", "foes('%s').size()" % storm) == 3, "Three troopers storm the bridge, the same for both (%d and %s)" % [foes(storm).size(), str(await ask("bert", "foes('%s').size()" % storm))])
+	station().laser_t = 0.05
+	await wait(1.0)
+	ok(is_instance_valid(station()._beam) and await ask("bert", "is_instance_valid(station()._beam)"), "Both see the superlaser")
+	hit_all("m:%s:5" % DS1, 9999.0)
+	for who: String in others:
+		await ask(who, "ds_to(7)")
+	ds_to(7)
+	ok(await until(func() -> bool: return not station().at_helm, 3.0), "The helm lets go of me when the steering is done")
+	ds_stand(10, 0.5, -76)
+	await ask("bert", "ds_stand(8, 0.5, -74)")
+	await wait(1.5)
+	world._intro_cutscene.skip()
+	await ask("bert", "w._intro_cutscene.skip()")
+	await wait(3.0)
+	var v := "m:%s:7:vader" % DS1
+	ok(foes(v).size() == 1 and await ask("bert", "foes('%s').size()" % v) == 1, "One Vader for both")
+	world._enter_pilot_mode(world._mission_dir._docked_ship)
+	world._controlled_ship.velocity = Vector3.ZERO
+	world._controlled_ship.global_position = ds_run().host.to_global(Vector3(0, 200, 1800))
+	await wait(3.0)
+	ok(steps_of(DS1)[7] == 0, "It does not blow up while Bert is inside")
+	await ask("bert", "w._enter_pilot_mode(w._mission_dir._docked_ship)")
+	await ask("bert", "put(w._controlled_ship, 'global_position', ds_run().host.to_global(Vector3(60, 200, 1800)))")
+	ok(await until(func() -> bool: return steps_of(DS1)[7] == 1, 5.0), "but when both are out")
+	await wait(4.0)
+	ok(station()._blast != null and await ask("bert", "station()._blast != null"), "Both see the explosion")
+	await wait(12.0)
+	for who: String in others:
+		ok(not await ask(who, "w._unified_space._body_nodes['death_star'].visible"), "It is gone for %s" % who)
+	ok(not world._unified_space._body_nodes["death_star"].visible and not world._intro_cutscene.is_playing() and world._player_mode == "pilot", "and for me, and I fly on")

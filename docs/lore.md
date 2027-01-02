@@ -8,7 +8,7 @@
 You are a passenger of the **Meridian Star**, an old transport on which about sixty people fled from the Empire. Two Imperial fighters shot her down over the desert planet Kessara. You got out in the last escape pod, and a stall owner in the town of Mos Vespera took you in. You look for the other survivors: most are hidden safely on the forest moon Virelia, some were caught and sent to DS-1, the Death Star.
 
 ## When
-Shortly before the battle of Yavin, about nineteen years after the end of the Clone Wars (0 BBY). The Empire rules, Darth Vader hunts the last Jedi, and the Death Star is almost finished.
+Shortly before the battle of Yavin, about nineteen years after the end of the Clone Wars (0 BBY). The Empire rules, Darth Vader hunts the last Jedi, and the Death Star is almost finished. In this game it never gets to Yavin: you destroy it over Virelia.
 
 | When | What |
 | --- | --- |
@@ -33,7 +33,7 @@ Shortly before the battle of Yavin, about nineteen years after the end of the Cl
 
 ## The Meridian Star
 - **Captain Orsa Venn** flew her. Last words: "They all got out. That was the job." She did not survive the landing. **[new: her death]**
-- **Pell**, the engineer, scratched "Fly true, old girl" into the third engine. She pushed you into the last pod and stayed behind without a seat. **[new]** She survived the landing in the wreck, was caught by the Empire **[new]**, and gets free when you attack the Death Star. **[new]**
+- **Pell**, the engineer, scratched "Fly true, old girl" into the third engine. She pushed you into the last pod and stayed behind without a seat. **[new]** She survived the landing in the wreck, was caught by the Empire **[new]**, and gets free when you open the cell blocks from the overbridge of the Death Star. **[new]**
 - About sixty passengers **[new: the number]**, many of them families. Forty pairs of children's shoes were in the hold.
 - **Most survivors** live hidden at the Sanctuary on Virelia. **Some** were caught, taken aboard the cruiser *Ironclad* and sent to DS-1. **Some pods** are still missing: that is what the repeatable mission "Emergency Distress Beacon" is about. **[new]**
 
@@ -249,7 +249,7 @@ What people on Virelia say about theirs **[new]**:
 10. **Ironclad Coup** (needs The Deep Shift and Fires of Cinderforge): the list of prisoners. Pell and others were sent to DS-1.
 11. **Shadow of the Republic**: the lost *Resolute Dawn* comes back from the Empire.
 12. **Shadow of the Obsidian Sanctum**: the duel with Darth Vader. He withdraws, he does not die. **[new]**
-13. **The Death Star Approaches**: DS-1 is the Death Star. While Bay 327 burns, two prison ships escape, with Pell on board. The station itself survives, until Yavin.
+13. **The Death Star Approaches**: DS-1 is the Death Star, and it comes to Virelia. The Empire has learned who hides there and wants the kyber under the forest; it does not care what is left of the moon. **[new]** You slice the codes of Bay 327 before it arrives, take the overbridge (through the blast door or an air pipe), open the cell blocks, so that two prison ships escape with Pell on board, and steer the station away from the moon. Its superlaser fires and misses. **[new]** Then you pull the three regulators of its reactor, run from Darth Vader and blow it up. Tom decided that it is really destroyed. It can only be reached while this mission runs, and it is gone for good afterwards.
 
 **Side stories:** *The Smallest of the Herd* (Jorru's calf Nila). Repeatable: Convoy Interception, Raider Outpost Sweep, Orbital TIE Wing Purge, Ore Extraction Run, Shift Change at the Shipyard, Open the Cages, Emergency Distress Beacon, Hijack the Tyrant's Hand.
 
@@ -265,4 +265,4 @@ What people on Virelia say about theirs **[new]**:
 - The pod's recorder spoke of "deck nine", but the Meridian Star is a small transport. The line is gone.
 - The Rim Outfitter first said "a transport came down", as if it had nothing to do with you. It is your ship.
 - The Gambler said that Dace owes him money, Dace's log says the opposite. The log is right.
-- The field manual allows capturing or destroying the Death Star. In the story only Bay 327 is destroyed.
+- The field manual allowed capturing or destroying the Death Star, the story only burned Bay 327. Now the player destroys all of it, and the manual says the same. In the films the Rebels do it at Yavin; here it happens earlier and elsewhere.

@@ -331,7 +331,7 @@ flowchart LR
 
 ### Changes
 
-1. **The Death Star Crisis (`q_death_star`)**
+1. **The Death Star Crisis (`q_death_star`)** — *built 2027-01 with Tom's changes, which replace the two paths below: the station is only there while its mission runs; blast door or air pipe to the overbridge; steer it away from Virelia under fire; overload the reactor; escape from Vader; it is destroyed for good and cannot be flown. See `scripts/missions/death_star.gd` and `docs/lore.md`.*
    - **[NEW]** `assets/models/ships/death_star_exterior.glb`, `assets/models/ships/death_star_interior.glb`, `scripts/ships/death_star_controller.gd`
    - **Holonet News Alert:** Broadcasts when entering the sector once Tier 3 unlocks, announcing the Death Star approaching Kessara/Ignis/Virelia with a dramatic countdown timer.
    - **Fixed Persistent Space Location:** Lives at a fixed coordinate in Unified Space every time you join while active or captured (never spawned at a shipyard pad).

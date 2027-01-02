@@ -231,6 +231,8 @@ static func _describe(node: Node3D, kind: String) -> Dictionary:
 		"tie":
 			var t := node as AIStarfighter
 			return {"model_path": t.model_path, "ship_label": t.ship_label, "aggressive": t.aggressive, "ace": t.ace, "max_hull": t.max_hull, "fire_interval": t.fire_interval, "cruise_speed": t.cruise_speed, "orbit_radius": t.orbit_radius}
+		"boss":
+			return {"hunter": (node as DarthVaderBoss).hunter}
 	return {}
 
 
@@ -256,6 +258,7 @@ func _build(rec: Dictionary, xf: Transform3D) -> void:
 			node = n
 		"boss":
 			node = DarthVaderBoss.new()
+			node.hunter = info.get("hunter", false)
 			add_child(node)
 			node.said.connect(func(line: String) -> void:
 				if not rec["native"]:

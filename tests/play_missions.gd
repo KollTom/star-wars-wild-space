@@ -124,6 +124,8 @@ func _play(id: String, catalog: GDScript) -> void:
 		await _go_to_space(str(sc["space"]))
 	else:
 		await _go_to_planet(str(sc["planet"]))
+	if id == "q_death_star" and (load("res://scripts/flight/unified_space_sector.gd").station_here or dir._observer().distance_to(dir._space_pos(sc)) < 6000.0):
+		failures.append("the Death Star can be reached before it has arrived")
 	var steps: Array = m["steps"]
 	var defeated: bool = false
 	for i in steps.size():
@@ -152,6 +154,9 @@ func _play(id: String, catalog: GDScript) -> void:
 				await _act(m, steps[i], def)
 			else:
 				await _do_plain_step(steps[i])
+				if id == "q_death_star":  # only now it is there
+					await _wait(1.0)
+					await _go_to_space("death_star")
 			await _wait(0.4)
 			t += 0.4
 		if int(steps[i]["progress"]) < int(steps[i]["target"]):
@@ -162,6 +167,8 @@ func _play(id: String, catalog: GDScript) -> void:
 		failures.append(id + " finished all steps but is not ready to collect")
 	print("%s: %s" % [id, "ok" if bool(m.get("ready_to_claim", false)) else "FAILED"])
 	if dir.docked != null:
+		if dir._docked_ship.receive_projectile_hit(80.0, dir._docked_ship.global_position)["effective_damage"] > 0.0:
+			failures.append(id + ": stray shots wreck the waiting ship")
 		world._enter_pilot_mode(dir._docked_ship)
 		if world._controlled_ship != dir._docked_ship or dir._flying_prize:
 			failures.append(id + ": the hero did not get back into their own ship")
@@ -186,7 +193,7 @@ func _lose_once(id: String, run: RefCounted, step: Dictionary) -> void:
 	hero.health.invulnerable = false
 	hero.health.take_damage(99999.0)
 	await _wait(5.0)
-	var far: float = hero.global_position.distance_to(dir._entry_pos(run) if run.host != null else run.foes[0]["npc"].global_position)
+	var far: float = hero.global_position.distance_to((run.host.to_global(dir._step_def(run.sc, run.step)["respawn"]) if dir._step_def(run.sc, run.step).has("respawn") else dir._entry_pos(run)) if run.host != null else run.foes[0]["npc"].global_position)
 	print("  defeated once, back %d m from the fight" % far)
 	if hero.is_downed or far > (12.0 if run.host != null else 130.0) or int(step["progress"]) < before:
 		failures.append("%s: after a defeat the hero is %d m away, downed %s" % [id, far, hero.is_downed])
@@ -480,6 +487,13 @@ func _approach(sc: Dictionary, m: Dictionary, i: int, def: Dictionary) -> void:
 				world._active_speeder.global_position = run.marker.global_position
 		"escape":
 			pass
+		"infiltrate":
+			if not dir.station.open_ways.is_empty():
+				return
+			_put_hero(run.host.to_global(Vector3(-20.0, 0.3, -15.0)), false)
+		"steer":
+			if not dir.station.at_helm:
+				_put_hero(run.host.to_global(Vector3(1.6, 5.8, -114.4)), false)
 		"defend":
 			_put_hero(dir._frame(run).to_global(dir._local(run, def["pos"])), dir._frame(run) == run.root)
 		"flee":
@@ -556,10 +570,98 @@ func _act(m: Dictionary, step: Dictionary, def: Dictionary) -> void:
 			if run.boss.is_fighting():
 				run.boss.health.take_damage(700.0)
 		"escape":
+			if run.mid == "q_death_star" and dir.docked == run and not _vader_seen:
+				await _meet_vader(run)
 			if run.timer > 0.0 and dir.docked == run:
 				world._enter_pilot_mode(dir._docked_ship)
 			elif dir.docked == null:
-				world._controlled_ship.global_position = run.host.global_position + Vector3(0, 300, 900)
+				if is_instance_valid(run.host) and not _vader_seen and str(run.mid) == "q_death_star":
+					failures.append("Vader did not come after the hero")
+				world._controlled_ship.global_position = run.host.global_position + Vector3(0, 300, float(def["dist"]))
+		"infiltrate":
+			if dir.station.open_ways.is_empty():
+				if world._ship_station_near != "mission_use":
+					failures.append("no prompt at the air pipe")
+				dir.use_near()
+			else:
+				await _crawl(run, step)
+		"steer":
+			if not dir.station.at_helm:
+				if world._ship_station_near == "mission_use":
+					dir.use_near()
+				return
+			await _steer(run, step)
+
+
+var _vader_seen: bool = false
+
+
+# On hands and knees through the air pipe with the real controls
+func _crawl(run: RefCounted, step: Dictionary) -> void:
+	var way: Array = [Vector3(-27, 0, -15), Vector3(-27, 0, -66), Vector3(-27, 5, -99), Vector3(-27, 5, -105), Vector3(-17, 5, -105)]
+	Input.action_press("crouch")
+	Input.action_press("move_forward")
+	var t: float = 0.0
+	for i in way.size():
+		while t < 90.0:
+			var to: Vector3 = way[i] - run.host.to_local(hero.global_position)
+			to.y = 0.0
+			if to.length() < 0.5 or (i < way.size() - 1 and to.length() < 0.7):
+				break
+			hero._yaw = atan2(-to.x, -to.z)
+			await physics_frame
+			t += 1.0 / 60.0
+	Input.action_release("move_forward")
+	Input.action_release("crouch")
+	await _wait(0.5)
+	print("  crawled through the pipe in %d s, now at %s" % [t, run.host.to_local(hero.global_position)])
+	if int(step["progress"]) == 0:
+		failures.append("the air pipe does not lead to the overbridge, the hero is at %s" % run.host.to_local(hero.global_position))
+		hero.global_position = run.host.to_global(Vector3(0, 5.5, -104))
+
+
+# Keeps the needle in the green ring as a player would
+func _steer(run: RefCounted, step: Dictionary) -> void:
+	var t: float = 0.0
+	var before: int = int(step["progress"])
+	var green: float = 0.0
+	while int(step["progress"]) == before and t < 40.0 and dir.station.at_helm:
+		var want: Vector2 = -dir.station.needle * 3.0 - dir.station._needle_v * 1.5
+		for a: Array in [["move_right", want.x], ["move_left", -want.x], ["move_back", want.y], ["move_forward", -want.y]]:
+			if a[1] > 0.05:
+				Input.action_press(a[0], minf(a[1], 1.0))
+			else:
+				Input.action_release(a[0])
+		for f in run.foes:
+			if is_instance_valid(f["npc"]) and not f["dead"] and t > 4.0:
+				f["npc"].health.take_damage(9999.0)
+		await physics_frame
+		t += 1.0 / 60.0
+		green += 1.0 / 60.0 if dir.station.pace() == 1.0 else 0.0
+	for a in ["move_right", "move_left", "move_back", "move_forward"]:
+		Input.action_release(a)
+	print("  steered a tenth in %.0f s, %.0f%% of it green, station moved %d m, laser in %d s" % [t, 100.0 * green / t, world._unified_space.station_shift.length(), dir.station.laser_t])
+	if dir.station.at_helm and (not hero.visible or hero.is_physics_processing()):
+		failures.append("the hero does not sit at the helm")
+
+
+# Stands in the hall until he comes, then runs for the ship with him behind
+func _meet_vader(run: RefCounted) -> void:
+	while world._intro_cutscene.is_playing():
+		await process_frame
+	_put_hero(run.host.to_global(Vector3(14, 0.3, -75)), false)
+	await _wait(3.0)
+	var vader: Node3D = dir.station._vader
+	if not is_instance_valid(vader):
+		return
+	_vader_seen = true
+	var from: float = vader.global_position.distance_to(hero.global_position)
+	for p: Vector3 in [Vector3(-13, 0.3, -60), Vector3(-13, 0.3, -30), Vector3(-6, 0.3, 14)]:
+		_put_hero(run.host.to_global(p), false)
+		await _wait(9.0)
+	print("  Vader was %d m away, followed to %s" % [from, run.host.to_local(vader.global_position)])
+	if run.host.to_local(vader.global_position).z < -30.0:
+		failures.append("Vader does not find the way, he is at %s" % run.host.to_local(vader.global_position))
 
 
 # Falls off once, boards again and stays on deck until the other pier
